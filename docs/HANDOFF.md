@@ -3,7 +3,7 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-12-12 · version 0.7.0 · branch `iggy/daily-use-fixes`, pushed as PR #1 (not merged)._
+_Last updated: 2026-12-12 · version 0.7.0 · PR #1 merged to `main` by the owner (workflow files uploaded by the owner); Dependabot PRs #2–#9 reviewed and merged; Dependabot reconfigured to one grouped monthly PR per ecosystem (security updates still immediate)._
 
 ## Where things stand
 
