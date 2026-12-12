@@ -4,12 +4,12 @@
     <string name="title_activity_main">OmniCore</string>
     <string name="package_name">app.omnicore.mobile</string>
     <string name="custom_url_scheme">app.omnicore.mobile</string>
-    <string name="widget_today_desc">Today's tasks and next reminder</string>
+    <string name="widget_today_desc">Today\'s tasks and next reminder</string>
     <string name="widget_quick_desc">One tap to voice capture</string>
     <string name="shortcut_voice">Voice</string>
     <string name="shortcut_voice_long">Voice capture</string>
     <string name="shortcut_today">Today</string>
-    <string name="shortcut_today_long">Today's tasks</string>
+    <string name="shortcut_today_long">Today\'s tasks</string>
     <string name="shortcut_agenda">Agenda</string>
     <string name="shortcut_agenda_long">Week agenda</string>
 </resources>
