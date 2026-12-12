@@ -42,8 +42,16 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          # v3 defaults to 'tools platform-tools'; Google removed the legacy
+          # 'tools' package, which makes sdkmanager exit 1. Install only
+          # platform-tools here; platform/build-tools are installed next.
+          packages: platform-tools
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          # API 37 packages carry a minor version: there is no bare
+          # 'platforms;android-37'. compileSdk is 37 (variables.gradle).
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - run: npm ci
       - name: Build web app and sync Capacitor
         run: |
