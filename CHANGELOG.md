@@ -5,7 +5,7 @@ section for a tag as the GitHub Release notes.
 
 ## [Unreleased]
 
-- **Security**: fastify updated to 5.12.9 (advisories published 2026-12-11); Telegram bot now uses Node's native fetch instead of node-fetch (CVE-2026-146588, no fixed release); a distributed password-guessing attack can no longer lock the owner out — existing sessions and logins from recently-used networks keep working while fresh-IP guessing stays throttled.
+- **Security**: fastify updated to 5.12.9, @fastify/static to 10.1.12, glob to 14.0.9, and other production dependencies refreshed within their declared ranges (advisories published Nov–Dec 2026); Telegram bot now uses Node's native fetch instead of node-fetch (CVE-2026-146588, no fixed release); a distributed password-guessing attack can no longer lock the owner out — existing sessions and logins from recently-used networks keep working while fresh-IP guessing stays throttled.
 
 ## [0.7.0] — 2026-12-12 · Voice capture, notifications, widgets, daily use
 

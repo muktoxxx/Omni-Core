@@ -20,7 +20,7 @@ are with the owner to add to the branch; until then the Android APK workflow
 does not appear in Actions.
 
 CI hardening (2026-12-12, after PR #1's security step failed with gated logs):
-fastify 5.12.8 → 5.12.9 (three advisories published 2026-12-11); grammY now
+fastify 5.12.8 → 5.12.9 (advisories published 2026-12-11), @fastify/static → 10.1.12 (CVE-2026-130811), glob → 14.0.9 (CVE-2026-144291), plus within-range production dependency updates (`npm update --omit=dev` equivalent of audit fix); grammY now
 uses Node native fetch (`telegramFetch` in `apps/server/src/telegram/bot.ts`)
 so node-fetch's unpatched CVE-2026-146588 path is never exercised — the audit
 check allowlists that one advisory with a review date and verifies the
