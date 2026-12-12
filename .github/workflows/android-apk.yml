@@ -1,0 +1,122 @@
+name: Android APK
+
+# Builds an installable OmniCore APK (Capacitor shell around the web app).
+# - No secrets needed: you always get a debug APK artifact (installable, for testing/daily use).
+# - Optional release signing: add these repo secrets (Settings -> Secrets and variables -> Actions)
+#   and the workflow also builds a signed release APK:
+#     OMNICORE_KEYSTORE_BASE64   base64 of your .jks keystore file
+#     OMNICORE_KEYSTORE_PASSWORD keystore password
+#     OMNICORE_KEY_ALIAS         key alias inside the keystore
+#     OMNICORE_KEY_PASSWORD      key password
+#   Create a keystore once with:
+#     keytool -genkeypair -v -keystore omnicore.jks -alias omnicore -keyalg RSA -keysize 2048 -validity 10000
+#   then base64-encode it (Linux: base64 -w0 omnicore.jks) into OMNICORE_KEYSTORE_BASE64.
+#   Keep the .jks file itself backed up somewhere private — losing it means you can't update the app.
+# No other API keys are needed: the APK contains no server address or password; you enter
+# your server URL + web password on first launch.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: npm ci
+      - name: Build web app and sync Capacitor
+        run: |
+          npm run build
+          cd apps/web && npx cap sync android
+      # Binary assets (launcher/splash PNGs, gradle-wrapper.jar) may be absent
+      # when the branch was uploaded through a text-only route. Regenerate
+      # placeholders/wrapper only when missing; real committed assets are
+      # never overwritten. Commit the real icons from a normal checkout to
+      # replace the placeholders.
+      - name: Bootstrap missing Android binary assets
+        run: |
+          python3 .github/scripts/bootstrap-android-assets.py .
+          cd apps/web/android
+          chmod +x gradlew || true
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            VERSION=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-bin\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties)
+            echo "gradle-wrapper.jar missing — regenerating wrapper for Gradle $VERSION"
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${VERSION}-bin.zip" -o "$RUNNER_TEMP/gradle.zip"
+            unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP/gradle-dist"
+            "$RUNNER_TEMP/gradle-dist/gradle-${VERSION}/bin/gradle" wrapper --gradle-version "$VERSION"
+            chmod +x gradlew
+          fi
+          ls -l gradle/wrapper/gradle-wrapper.jar
+      - name: Build debug APK (no secrets needed)
+        working-directory: apps/web/android
+        run: ./gradlew assembleDebug
+      - name: Build signed release APK (only when signing secrets exist)
+        working-directory: apps/web/android
+        env:
+          OMNICORE_KEYSTORE_BASE64: ${{ secrets.OMNICORE_KEYSTORE_BASE64 }}
+          OMNICORE_KEYSTORE_PASSWORD: ${{ secrets.OMNICORE_KEYSTORE_PASSWORD }}
+          OMNICORE_KEY_ALIAS: ${{ secrets.OMNICORE_KEY_ALIAS }}
+          OMNICORE_KEY_PASSWORD: ${{ secrets.OMNICORE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$OMNICORE_KEYSTORE_BASE64" ]; then
+            echo "$OMNICORE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/omnicore.jks"
+            OMNICORE_KEYSTORE_FILE="$RUNNER_TEMP/omnicore.jks" ./gradlew assembleRelease
+            rm -f "$RUNNER_TEMP/omnicore.jks"
+          else
+            echo "No signing secrets set — skipping signed release APK (debug APK above still works)."
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: omnicore-apk
+          path: |
+            apps/web/android/app/build/outputs/apk/debug/*.apk
+            apps/web/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  # On a version tag, attach the APK to the GitHub Release so the app's update
+  # check (Settings -> App & updates) can offer it as a download. The signed
+  # release APK is preferred; without signing secrets the debug APK is attached.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the APK built above
+        run: gh run download "${{ github.run_id }}" --name omnicore-apk --dir apk-out
+      - name: Attach APK to the GitHub Release
+        run: |
+          APK=$(find apk-out -path '*release*' -name '*.apk' | head -1)
+          [ -z "$APK" ] && APK=$(find apk-out -name '*.apk' | head -1)
+          echo "Attaching $APK"
+          cp "$APK" "omnicore-${{ github.ref_name }}.apk"
+          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || \
+            gh release create "${{ github.ref_name }}" --title "OmniCore ${{ github.ref_name }}" --generate-notes
+          gh release upload "${{ github.ref_name }}" "omnicore-${{ github.ref_name }}.apk" --clobber
