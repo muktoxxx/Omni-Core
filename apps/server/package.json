@@ -11,16 +11,18 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.4.1",
-    "@fastify/static": "^10.1.10",
+    "@fastify/static": "^10.1.12",
     "bullmq": "^6.7.4",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "grammy": "^1.46.0",
     "ioredis": "^6.0.0",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/web-push": "^3.6.4",
     "tsx": "^4.23.15",
     "vitest": "^3.2.7"
   }

@@ -37,6 +37,8 @@ export const SETTINGS: SettingDef[] = [
   { key: "everyPartial", group: "reminders", label: "Partly done: remind every", help: "After you mark a task partly done (e.g. 50%) but not finished.", type: "minutes", restart: true, default: "60" },
   { key: "everyUpdate", group: "reminders", label: "After an update: check back every", help: "After you add an update like “waiting for parts”, I ask how it's going this often.", type: "minutes", restart: true, default: "120" },
   { key: "quietHours", group: "reminders", label: "Quiet hours", help: "No reminders in this window; they wait until it ends.", type: "quiet-hours", env: "NAG_QUIET_HOURS", restart: true, default: "23:00-07:00" },
+  { key: "notifyLead", group: "reminders", label: "Phone/browser alert before due", help: "Android and browser notifications also fire this many minutes before a task is due (quiet hours still apply).", type: "minutes", default: "15" },
+  { key: "notifyChannels", group: "reminders", label: "Notification channels", help: "Telegram keeps nagging either way. This controls the polite phone/browser alerts.", type: "select", options: [{ value: "all", label: "Phone + browser" }, { value: "phone", label: "Phone only" }, { value: "browser", label: "Browser only" }, { value: "off", label: "Off" }], default: "all" },
   { key: "tomorrowTime", group: "reminders", label: "“Tomorrow” means", help: "The time a task moves to when you tap 🌅 Tomorrow.", type: "time", env: "TOMORROW_TIME", default: "08:00" },
   // Daily summaries
   { key: "morning", group: "summaries", label: "Morning summary", help: "What you finished yesterday and what's on today, sent to Telegram and saved in the day's note.", type: "optional-time", env: "DIGEST_TIME", restart: true, default: "08:00" },

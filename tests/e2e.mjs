@@ -10,7 +10,7 @@ const TZ = "Asia/Riyadh";
 const ME = 111;
 const STRANGER = 999;
 const TOKEN = "4242:E2E-TEST-TOKEN";
-const API_TOKEN = "e2e-" + Math.random().toString(36).slice(2);
+const API_TOKEN = "test-token-0123456789" + Math.random().toString(36).slice(2);
 const PORT = 3930, TG_PORT = 3931, HOOK_PORT = 3932;
 const RUN = freshDir(join(ROOT, "tests/.run/e2e"));
 const VAULT = join(RUN, "vault");

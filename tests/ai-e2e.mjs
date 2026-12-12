@@ -12,7 +12,7 @@ const TZ = "Asia/Riyadh";
 const ME = 111;
 const STRANGER = 999;
 const TOKEN = "4242:AI-E2E-TOKEN";
-const API_TOKEN = "ai-e2e-" + Math.random().toString(36).slice(2);
+const API_TOKEN = "test-token-0123456789" + Math.random().toString(36).slice(2);
 const CLOUD_KEY = "sk-ant-NEVER-SHOW-THIS-" + Math.random().toString(36).slice(2);
 const PORT = 3940, TG_PORT = 3941, AI_PORT = 3942;
 const RUN = freshDir(join(ROOT, "tests/.run/ai-e2e"));

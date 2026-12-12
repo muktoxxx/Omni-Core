@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, CalendarDays, ChevronRight, FolderOpen, HelpCircle, LayoutGrid, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Trash2 } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChevronRight, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, Mic, MoonStar, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, refreshAll } from "../lib/api";
@@ -34,6 +34,18 @@ export function TodayScreen() {
           <button type="button" className="font-semibold underline" onClick={async () => { await api.pause(0); await refreshAll(); }}>Resume now</button>
         </div>
       )}
+      <div className="px-4">
+        <div className="flex items-center gap-3 rounded-[18px] px-4 py-3.5" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-[15.5px] font-semibold">{d.attention.length} need you · {d.later.length} later · {d.done.length} done</span>
+            <span className="truncate text-[13.5px]" style={hint}>{d.attention[0] ? `Next: ${d.attention[0].title}` : d.later[0] ? `Next: ${d.later[0].title}` : "All clear — say something to capture it."}</span>
+          </span>
+          <button type="button" onClick={() => navigate(to("/capture"))} className="flex flex-none items-center gap-1.5 rounded-[12px] px-3.5 py-2.5 text-[14.5px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+            <Mic size={16} aria-hidden />Voice
+          </button>
+          <button type="button" onClick={() => navigate(to("/agenda"))} className="flex-none rounded-[12px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Agenda</button>
+        </div>
+      </div>
       {d.attention.length > 0 && (
         <Group title="Needs you now" warn help="Tasks whose time has come (or passed), and ones you marked as partly done or waiting. I keep reminding you about these until you act.">
           <Card>{d.attention.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
@@ -236,6 +248,13 @@ export function MoreScreen() {
   const to = useTo();
   const { tg } = usePlatform();
   const items: [string, string, string, typeof Sun][] = [
+    ["/capture", "Voice & quick add", "Say it — tasks, reminders, projects and notes, checked by you first", Mic],
+    ["/agenda", "Agenda", "Your week at a glance", CalendarDays],
+    ["/focus", "Focus", "Today's top 3 and a focus timer", Target],
+    ["/notifications", "Notifications", "Due, overdue, upcoming, and this device's alerts", Bell],
+    ["/habits", "Habits", "Daily streaks", Flame],
+    ["/review", "Daily review", "Done today, still open, tomorrow's first things", MoonStar],
+    ["/triage", "Overdue triage", "Clear the backlog in a few taps", ListChecks],
     ["/notes", "Notes", "Your Markdown notes (the same files Obsidian sees)", BookOpen],
     ["/search", "Search", "Find tasks and notes, or ask a question about them", Search],
     ["/board", "Board", "All tasks as columns: To do, Doing, Waiting, Done", LayoutGrid],

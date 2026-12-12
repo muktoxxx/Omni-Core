@@ -1,0 +1,57 @@
+/* OmniCore service worker: offline app shell, Web Push display, update prompt.
+   API calls are never cached — your data always comes from your server. */
+const CACHE = "omnicore-shell-v1";
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg"])).catch(() => undefined));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "SKIP_WAITING") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
+  // Pages: network first (fresh code wins), cache fallback when offline.
+  if (event.request.mode === "navigate") {
+    event.respondWith(fetch(event.request).then((r) => {
+      const copy = r.clone();
+      caches.open(CACHE).then((c) => c.put("/", copy));
+      return r;
+    }).catch(() => caches.match("/")));
+    return;
+  }
+  // Static assets: cache first, then network (hashed names make this safe).
+  event.respondWith(caches.match(event.request).then((hit) => hit ?? fetch(event.request).then((r) => {
+    const copy = r.clone();
+    caches.open(CACHE).then((c) => c.put(event.request, copy));
+    return r;
+  })));
+});
+
+self.addEventListener("push", (event) => {
+  let data = { title: "OmniCore", body: "Something needs your attention.", url: "/notifications" };
+  try { data = { ...data, ...event.data.json() }; } catch { /* plain-text push */ }
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body, icon: "/icon.svg", badge: "/icon.svg", data: { url: data.url },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || "/";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    const open = clients.find((c) => "focus" in c);
+    if (open) { open.navigate(url); return open.focus(); }
+    return self.clients.openWindow(url);
+  }));
+});

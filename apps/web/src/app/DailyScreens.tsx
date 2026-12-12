@@ -1,0 +1,301 @@
+import { useQuery } from "@tanstack/react-query";
+import { Bell, CalendarDays, Check, Flame, ListChecks, MoonStar, Play, Square, Target } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { api, refreshAll } from "../lib/api";
+import type { MiniTask } from "../lib/types";
+import { disableWebPush, enableWebPush, isNative, syncNativeNotifications } from "./native";
+import { useBack, usePrimary, useTo } from "./platform";
+import { Card, Group, hint, PageTitle, useToast } from "./ui";
+
+function useScreenBack() {
+  const navigate = useNavigate();
+  const to = useTo();
+  useBack(() => navigate(to("/more")));
+  usePrimary(null, []);
+  return { navigate, to };
+}
+
+function TaskLine({ t, sub }: { t: MiniTask; sub?: string }) {
+  const { navigate, to } = useScreenBack();
+  const toast = useToast();
+  return (
+    <div className="flex items-center gap-3 px-4 py-3">
+      <button type="button" aria-label={`Mark done: ${t.title}`}
+        onClick={async () => { await api.action(t.id, "done"); await refreshAll(); toast.show({ text: `Done: ${t.title}` }); }}
+        className="flex h-6 w-6 flex-none items-center justify-center rounded-full" style={{ border: "2px solid var(--tg-check)", color: "transparent" }}>
+        <Check size={14} aria-hidden />
+      </button>
+      <button type="button" onClick={() => navigate(to(`/task/${t.id}`))} className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="truncate text-[15.5px] font-medium">{t.title}</span>
+        <span className="text-[13px]" style={hint}>{sub ?? [t.dueDate, t.dueTime].filter(Boolean).join(" ")}</span>
+      </button>
+      {t.priority === 1 && <span className="text-[12.5px] font-bold" style={{ color: "var(--tg-danger)" }}>URGENT</span>}
+    </div>
+  );
+}
+
+const Empty = ({ text }: { text: string }) => <div className="px-4 py-3.5 text-[14.5px]" style={hint}>{text}</div>;
+
+// ---------------------------------------------------------------- agenda
+export function AgendaScreen() {
+  useScreenBack();
+  const q = useQuery({ queryKey: ["agenda"], queryFn: () => api.agenda(7) });
+  const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<CalendarDays size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Agenda" sub="Your week at a glance. Export it any time from Settings → calendar (.ics)." />
+      {q.data && q.data.overdue.length > 0 && (
+        <Group title={`Overdue (${q.data.overdue.length})`} warn><Card>{q.data.overdue.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>
+      )}
+      {q.data?.days.map((d) => (
+        <Group key={d.date} title={d.date === q.data!.today ? `Today · ${fmt(d.date)}` : fmt(d.date)}>
+          <Card>
+            {d.timed.map((t) => <TaskLine key={t.id} t={t} sub={t.dueTime ?? undefined} />)}
+            {d.untimed.map((t) => <TaskLine key={t.id} t={t} sub="Any time" />)}
+            {!d.timed.length && !d.untimed.length && <Empty text="Nothing scheduled." />}
+          </Card>
+        </Group>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- focus
+export function FocusScreen() {
+  useScreenBack();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["focus"], queryFn: api.focus });
+  const [minutes, setMinutes] = useState(25);
+  const [left, setLeft] = useState<number | null>(null);
+  const [current, setCurrent] = useState<{ id?: string; title: string } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearInterval(timer.current), []);
+  function start(title: string, id?: string) {
+    setCurrent({ id, title });
+    setLeft(minutes * 60);
+    window.clearInterval(timer.current);
+    timer.current = window.setInterval(() => setLeft((s) => {
+      if (s === null) return null;
+      if (s <= 1) { window.clearInterval(timer.current); void finish(true); return 0; }
+      return s - 1;
+    }), 1000);
+  }
+  async function finish(completed: boolean) {
+    window.clearInterval(timer.current);
+    if (current) {
+      await api.focusSession(current.title, minutes, completed, current.id).catch(() => undefined);
+      await refreshAll();
+      toast.show({ text: completed ? `Focus done: ${current.title}` : "Focus session stopped — logged anyway." });
+    }
+    setCurrent(null);
+    setLeft(null);
+  }
+  const mmss = left === null ? "" : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<Target size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Focus" sub={`Today's plan, in order. ${q.data ? `${q.data.focusMinutesToday} focused minutes so far today.` : ""}`} />
+      <Group title="Session length">
+        <Card><div className="flex gap-2 px-4 py-3.5">
+          {[15, 25, 45, 60].map((m) => (
+            <button key={m} type="button" onClick={() => setMinutes(m)} aria-pressed={minutes === m}
+              className="flex-1 rounded-[10px] py-2 text-[14.5px] font-semibold"
+              style={minutes === m ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+              {m} min
+            </button>
+          ))}
+        </div></Card>
+      </Group>
+      {current && (
+        <Group title="Focusing now">
+          <Card><div className="flex flex-col items-center gap-2 px-4 py-5">
+            <span className="font-display text-[44px] font-extrabold tabular-nums">{mmss}</span>
+            <span className="text-[15px] font-medium">{current.title}</span>
+            <button type="button" onClick={() => void finish(false)} className="mt-1 flex items-center gap-2 rounded-[10px] px-4 py-2 text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>
+              <Square size={14} aria-hidden />Stop
+            </button>
+          </div></Card>
+        </Group>
+      )}
+      <Group title="Top 3 — start here">
+        <Card>
+          {q.data?.top.map((t) => (
+            <div key={t.id} className="flex items-center gap-2 pr-3">
+              <div className="min-w-0 flex-1"><TaskLine t={t} sub={t.why} /></div>
+              <button type="button" aria-label={`Focus on ${t.title}`} onClick={() => start(t.title, t.id)}
+                className="flex h-9 w-9 flex-none items-center justify-center rounded-full" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
+                <Play size={16} aria-hidden />
+              </button>
+            </div>
+          ))}
+          {q.data && !q.data.top.length && <Empty text="Nothing open. Enjoy it — or capture something by voice." />}
+        </Card>
+      </Group>
+      {q.data && q.data.next.length > 0 && (
+        <Group title="Then"><Card>{q.data.next.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- triage + review
+export function TriageScreen() {
+  useScreenBack();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["triage"], queryFn: api.triage });
+  const act = async (t: MiniTask, action: "tomorrow" | "done") => {
+    await api.action(t.id, action);
+    await refreshAll();
+    toast.show({ text: action === "done" ? `Done: ${t.title}` : `Moved to tomorrow: ${t.title}` });
+  };
+  const section = (title: string, rows: (MiniTask & { ageDays: number })[] | undefined) => rows && rows.length > 0 && (
+    <Group title={`${title} (${rows.length})`}>
+      <Card>{rows.map((t) => (
+        <div key={t.id} className="flex items-center gap-2 pr-3">
+          <div className="min-w-0 flex-1"><TaskLine t={t} sub={`${t.ageDays} day${t.ageDays === 1 ? "" : "s"} overdue`} /></div>
+          <button type="button" onClick={() => void act(t, "tomorrow")} className="flex-none rounded-[8px] px-2.5 py-1.5 text-[13px] font-semibold" style={{ background: "var(--tg-chip)" }}>Tomorrow</button>
+          <button type="button" onClick={() => void act(t, "done")} className="flex-none rounded-[8px] px-2.5 py-1.5 text-[13px] font-semibold" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>Done</button>
+        </div>
+      ))}</Card>
+    </Group>
+  );
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<ListChecks size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Overdue triage" sub="Clear the backlog in a few taps: do it, move it to a real day, or let it go." />
+      {q.data && q.data.total === 0 && <Group title="All clear"><Card><Empty text="Nothing overdue. Clean slate." /></Card></Group>}
+      {section("Stale — 2+ weeks", q.data?.stale)}
+      {section("Older — 1–2 weeks", q.data?.older)}
+      {section("This week", q.data?.thisWeek)}
+      {q.data?.suggestions.map((s) => <p key={s} className="m-0 px-6 text-[13.5px]" style={hint}>{s}</p>)}
+    </div>
+  );
+}
+
+export function ReviewScreen() {
+  useScreenBack();
+  const q = useQuery({ queryKey: ["review"], queryFn: api.review });
+  const [log, setLog] = useState("");
+  const toast = useToast();
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<MoonStar size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Daily review" sub={q.data?.prompt} />
+      <Group title={`Done today (${q.data?.doneToday.length ?? 0})`}>
+        <Card>{q.data?.doneToday.map((t) => <div key={t.id} className="px-4 py-3 text-[15px]"><Check size={15} className="mr-2 inline" aria-hidden style={{ color: "var(--tg-ok)" }} />{t.title}</div>)}
+          {q.data && !q.data.doneToday.length && <Empty text="Nothing marked done yet." />}</Card>
+      </Group>
+      <Group title="Still open"><Card>{q.data?.stillOpen.map((t) => <TaskLine key={t.id} t={t} />)}
+        {q.data && !q.data.stillOpen.length && <Empty text="All clear for today." />}</Card></Group>
+      <Group title="Tomorrow, first things"><Card>{q.data?.tomorrow.map((t) => <TaskLine key={t.id} t={t} />)}
+        {q.data && !q.data.tomorrow.length && <Empty text="Nothing scheduled tomorrow yet." />}</Card></Group>
+      <Group title="Log one line about today">
+        <Card><div className="flex flex-col gap-2 px-4 py-3.5">
+          <input value={log} onChange={(e) => setLog(e.target.value)} placeholder="e.g. Fixed the rack, called ISP, gym done"
+            className="w-full rounded-[10px] px-3 py-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} aria-label="Log entry" />
+          <button type="button" disabled={!log.trim()} onClick={async () => { await api.log(log.trim()); setLog(""); toast.show({ text: "Logged in today's note." }); }}
+            className="h-10 rounded-[10px] text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>Add to today's log</button>
+          <span className="text-[13px]" style={hint}>{q.data ? `${q.data.focusMinutesToday} focused minutes today.` : ""}</span>
+        </div></Card>
+      </Group>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- habits
+export function HabitsScreen() {
+  useScreenBack();
+  const q = useQuery({ queryKey: ["habits"], queryFn: api.habits });
+  const [name, setName] = useState("");
+  const toast = useToast();
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<Flame size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Habits" sub="Tap today when it's done. Streaks count consecutive days." />
+      <Group title="Your habits">
+        <Card>
+          {q.data?.habits.map((h) => (
+            <div key={h.id} className="flex items-center gap-3 px-4 py-3.5">
+              <button type="button" aria-pressed={h.doneToday} aria-label={`${h.name} today`}
+                onClick={async () => { await api.tickHabit(h.id); await refreshAll(); }}
+                className="flex h-9 w-9 flex-none items-center justify-center rounded-full"
+                style={h.doneToday ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { border: "2px solid var(--tg-check)", color: "transparent" }}>
+                <Check size={17} aria-hidden />
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[15.5px] font-semibold">{h.name}</span>
+                <span className="flex items-center gap-1 text-[13px]" style={hint}>
+                  <Flame size={13} aria-hidden />{h.streak} day streak · {h.totalDays} days total
+                </span>
+                <span className="mt-1 flex gap-1" aria-hidden>
+                  {h.last7.map((d) => <span key={d.date} className="h-2 w-2 rounded-full" style={{ background: d.done ? "var(--tg-accent)" : "var(--tg-chip)" }} />)}
+                </span>
+              </div>
+              <button type="button" onClick={async () => { await api.deleteHabit(h.id); await refreshAll(); toast.show({ text: `Removed ${h.name}` }); }}
+                className="text-[13px] font-medium" style={hint}>Remove</button>
+            </div>
+          ))}
+          {q.data && !q.data.habits.length && <Empty text="No habits yet — add your first below." />}
+        </Card>
+      </Group>
+      <Group title="New habit">
+        <Card><div className="flex gap-2 px-4 py-3.5">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Read Quran, Gym, No sugar"
+            className="min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} aria-label="Habit name" />
+          <button type="button" disabled={!name.trim()} onClick={async () => { await api.createHabit(name.trim()); setName(""); await refreshAll(); }}
+            className="flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
+        </div></Card>
+      </Group>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- notifications
+export function NotificationsScreen() {
+  useScreenBack();
+  const q = useQuery({ queryKey: ["notifications"], queryFn: api.notifications });
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const d = q.data;
+  return (
+    <div className="flex flex-col gap-4 pb-10 pt-2">
+      <PageTitle icon={<Bell size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Notifications"
+        sub={d ? `Alerts ${d.prefs.leadMinutes} min before due, quiet ${d.prefs.quietHours || "off"}${d.quietNow ? " (quiet right now)" : ""}. Telegram nagging is separate and unchanged.` : undefined} />
+      <Group title="This device">
+        <Card><div className="flex flex-col gap-2 px-4 py-3.5">
+          {isNative() ? (
+            <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await syncNativeNotifications(); setBusy(false); toast.show({ text: r.startsWith("scheduled") ? `Phone notifications synced (${r.split(":")[1]} scheduled).` : r === "denied" ? "Notification permission denied — enable it in Android settings." : "Couldn't sync phone notifications." }); }}
+              className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+              Sync phone notifications
+            </button>
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={async () => { setBusy(true); toast.show({ text: await enableWebPush() }); setBusy(false); await refreshAll(); }}
+                className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+                Enable browser notifications
+              </button>
+              <button type="button" onClick={async () => toast.show({ text: await disableWebPush() })}
+                className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
+              <span className="text-[13px] leading-snug" style={hint}>
+                {d?.prefs.webPushConfigured ? `${d.prefs.subscriptions} browser(s) subscribed.` : "Server needs VAPID keys for browser push: run `npx web-push generate-vapid-keys`, put VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env, restart."}
+              </span>
+            </>
+          )}
+          <button type="button" disabled={busy} onClick={async () => { const r = await api.testNotification(); toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test logged. Browser push needs VAPID keys (see above)." }); await refreshAll(); }}
+            className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Send test notification</button>
+        </div></Card>
+      </Group>
+      {d && d.overdue.length > 0 && <Group title={`Overdue (${d.overdue.length})`} warn><Card>{d.overdue.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>}
+      <Group title="Due today"><Card>{d?.dueToday.map((t) => <TaskLine key={t.id} t={t} />)}
+        {d && !d.dueToday.length && <Empty text="Nothing due today." />}</Card></Group>
+      <Group title="Coming up"><Card>{d?.upcoming.map((t) => <TaskLine key={t.id} t={t} />)}
+        {d && !d.upcoming.length && <Empty text="Nothing in the next 7 days." />}</Card></Group>
+      <Group title="Recently sent">
+        <Card>
+          {d?.history.map((h) => <div key={h.id} className="px-4 py-2.5 text-[14px]">{h.title}<span style={hint}> · {h.channel} · {new Date(h.sentAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>)}
+          {d?.telegramHistory.map((h) => <div key={h.id} className="px-4 py-2.5 text-[14px]">Telegram reminder<span style={hint}> · {new Date(h.sentAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>)}
+          {d && !d.history.length && !d.telegramHistory.length && <Empty text="No notifications sent yet." />}
+        </Card>
+      </Group>
+    </div>
+  );
+}

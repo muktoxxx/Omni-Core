@@ -28,12 +28,78 @@ export class AuthThrottle {
 
   fail(ip: string, now = Date.now()): void {
     let f = this.failures.get(ip);
+    // While locked, further failures neither extend the lock nor reset the
+    // window — otherwise a lock longer than the window could be cleared early
+    // by one more failure, or extended forever by a persistent attacker.
+    if (f && f.lockedUntil > now) return;
     if (!f || now - f.first > this.windowMs) f = { count: 0, first: now, lockedUntil: 0 };
     f.count++;
     if (f.count >= this.maxFailures) f.lockedUntil = now + this.lockMs;
     this.failures.set(ip, f);
     if (this.failures.size > 10_000) {
       for (const [k, v] of this.failures) if (v.lockedUntil < now && now - v.first > this.windowMs) this.failures.delete(k);
+    }
+  }
+}
+
+/**
+ * Per-IP throttle plus a global failure budget, so rotating IPs (or spoofed
+ * proxy headers) cannot reset the guessing budget.
+ *
+ * Tradeoff, deliberately: a global lock must not become a denial-of-service
+ * lever against the owner, but it also must not become a guessing oracle.
+ * So while the global budget is exhausted:
+ * - an IP that is itself locked stays locked, even with correct credentials
+ *   (no oracle for the attacking IP);
+ * - a valid signed session is always honoured (it cannot be guessed);
+ * - a valid bearer token is honoured only from an IP with a recent
+ *   successful authentication ("known-good"); from a fresh IP it gets the
+ *   same 429 as a wrong guess, so a distributed attacker gains no oracle
+ *   and no extra guesses during the lock.
+ * The owner on a new network during an active attack may have to wait out
+ * the (short) global lock or use an existing session/Telegram login.
+ */
+export class AuthGate {
+  private perIp = new AuthThrottle(10, 5 * 60_000, 15 * 60_000);
+  private global = new AuthThrottle(50, 5 * 60_000, 5 * 60_000);
+  private knownGood = new Map<string, number>(); // ip -> last successful auth (ms)
+  constructor(private knownGoodMs = 24 * 60 * 60_000) {}
+
+  /** The attacking IP itself is locked: reject everything, correct or not. */
+  ipLocked(ip: string, now = Date.now()): boolean {
+    return this.perIp.isLocked(ip, now);
+  }
+
+  globalLocked(now = Date.now()): boolean {
+    return this.global.isLocked("global", now);
+  }
+
+  /**
+   * May this request proceed despite an exhausted global budget?
+   * `credential` is what the request proved: a signed session, a correct
+   * bearer token, or nothing ("none" — wrong/missing credentials).
+   */
+  bypassesGlobalLock(ip: string, credential: "session" | "token" | "none", now = Date.now()): boolean {
+    if (!this.globalLocked(now)) return true;
+    if (credential === "session") return true;
+    if (credential === "token") {
+      const last = this.knownGood.get(ip);
+      return last !== undefined && now - last <= this.knownGoodMs;
+    }
+    return false;
+  }
+
+  fail(ip: string, now = Date.now()): void {
+    this.perIp.fail(ip, now);
+    // Failures during a global lock don't extend it (see AuthThrottle.fail),
+    // so the lock always expires on schedule.
+    this.global.fail("global", now);
+  }
+
+  succeed(ip: string, now = Date.now()): void {
+    this.knownGood.set(ip, now);
+    if (this.knownGood.size > 10_000) {
+      for (const [k, v] of this.knownGood) if (now - v > this.knownGoodMs) this.knownGood.delete(k);
     }
   }
 }

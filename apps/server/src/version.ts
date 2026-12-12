@@ -3,7 +3,8 @@
  *
  * Version comes from the root package.json. The commit comes from OMNICORE_GIT_SHA (set at
  * image build time) or, for a git checkout, from .git directly — no git binary needed.
- * The update check is opt-in: set UPDATE_CHECK_REPO=owner/repo.
+ * The update check defaults to the upstream repo (UPDATE_CHECK_REPO); set it empty to turn it off.
+ * It only reads release metadata — installing anything is always a deliberate user action.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -58,6 +59,9 @@ export interface LatestRelease {
   url: string;
   publishedAt: string | null;
   notes: string;
+  /** Direct download of the Android APK attached to the release, when there is one. */
+  apkUrl: string | null;
+  apkName: string | null;
 }
 
 const state: { latest: LatestRelease | null; checkedAt: string | null; error: string | null } = { latest: null, checkedAt: null, error: null };
@@ -80,14 +84,21 @@ export async function checkForUpdate(repo: string, apiRoot = "https://api.github
     let latest: LatestRelease | null = null;
     const rel = await fetch(`${base}/releases/latest`, { headers, signal: AbortSignal.timeout(10_000) });
     if (rel.ok) {
-      const r = (await rel.json()) as { tag_name: string; html_url: string; published_at: string | null; body: string | null };
-      latest = { version: r.tag_name.replace(/^v/, ""), url: r.html_url, publishedAt: r.published_at, notes: (r.body ?? "").slice(0, 2000) };
+      const r = (await rel.json()) as {
+        tag_name: string; html_url: string; published_at: string | null; body: string | null;
+        assets?: { name: string; browser_download_url: string }[];
+      };
+      const apk = (r.assets ?? []).find((a) => a.name.toLowerCase().endsWith(".apk"));
+      latest = {
+        version: r.tag_name.replace(/^v/, ""), url: r.html_url, publishedAt: r.published_at,
+        notes: (r.body ?? "").slice(0, 2000), apkUrl: apk?.browser_download_url ?? null, apkName: apk?.name ?? null,
+      };
     } else if (rel.status === 404) {
       const tags = await fetch(`${base}/tags?per_page=30`, { headers, signal: AbortSignal.timeout(10_000) });
       if (!tags.ok) throw new Error(`GitHub ${tags.status}`);
       const list = ((await tags.json()) as { name: string }[]).map((t) => t.name).filter((n) => /^v?\d+\.\d+\.\d+/.test(n));
       const top = list.sort((a, b) => (newerThan(a, b) ? -1 : newerThan(b, a) ? 1 : 0))[0];
-      if (top) latest = { version: top.replace(/^v/, ""), url: `https://github.com/${repo}/releases/tag/${top}`, publishedAt: null, notes: "" };
+      if (top) latest = { version: top.replace(/^v/, ""), url: `https://github.com/${repo}/releases/tag/${top}`, publishedAt: null, notes: "", apkUrl: null, apkName: null };
     } else {
       throw new Error(`GitHub ${rel.status}`);
     }

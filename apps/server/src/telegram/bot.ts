@@ -46,10 +46,35 @@ const COMMANDS = [
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // Bot API download limit
 
+/**
+ * Node's native fetch, adapted for grammY: grammY passes an abort-controller
+ * shim signal (undici rejects foreign AbortSignals) and node-fetch-only
+ * options (`agent`, `compress`). Translate the signal, drop the rest.
+ */
+export const telegramFetch: typeof fetch = (input, init) => {
+  const { signal, ...rest } = (init ?? {}) as RequestInit & { agent?: unknown; compress?: unknown };
+  delete (rest as { agent?: unknown }).agent;
+  delete (rest as { compress?: unknown }).compress;
+  if (!signal) return globalThis.fetch(input, rest);
+  const controller = new AbortController();
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  return globalThis.fetch(input, { ...rest, signal: controller.signal });
+};
+
 export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot {
   const { config, db } = app;
   const apiRoot = config.TELEGRAM_API_ROOT.replace(/\/+$/, "");
-  const bot = new Bot(config.TELEGRAM_BOT_TOKEN!, { ...botConfig, client: { apiRoot, ...botConfig?.client } });
+  // Native fetch, not grammY's bundled node-fetch: node-fetch (all versions,
+  // CVE-2026-146588 / GHSA-6xp2-w4qm-823q, no fixed release) keeps
+  // Authorization/Cookie headers on redirects to another port of the same
+  // host. Node >= 22 has a spec-compliant global fetch; use it so the
+  // vulnerable code path is never exercised. (InputFile URL downloads inside
+  // grammY would still use node-fetch — this app never uses InputFile.)
+  const bot = new Bot(config.TELEGRAM_BOT_TOKEN!, {
+    ...botConfig,
+    client: { apiRoot, fetch: telegramFetch, ...botConfig?.client },
+  });
   const allowed = new Set(config.TELEGRAM_ALLOWED_USER_IDS);
   const warned = new Set<number>();
 

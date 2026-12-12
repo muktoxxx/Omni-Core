@@ -79,7 +79,10 @@ export interface VersionInfo {
   version: string;
   sha: string | null;
   builtAt: string | null;
-  latest: { version: string; url: string; publishedAt: string | null } | null;
+  latest: { version: string; url: string; publishedAt: string | null; notes?: string; apkUrl?: string | null; apkName?: string | null } | null;
+  checkedAt?: string | null;
+  checkError?: string | null;
+  repo?: string | null;
   updateAvailable: boolean;
   updateCommand: string;
 }
@@ -129,3 +132,22 @@ export interface UpdaterStatus {
   error: string | null;
   log: string[];
 }
+
+export type CaptureKind = "task" | "reminder" | "project" | "note" | "log";
+export interface CaptureAction {
+  kind: CaptureKind; title: string; body?: string; dueDate?: string; dueTime?: string;
+  priority?: number; projectSlug?: string; projectName?: string; tags: string[];
+  recurrence?: string; confidence: number; source: string;
+}
+export interface CaptureResult {
+  id: string; transcript: string; audioPath: string | null; transcribedBy: string | null;
+  understoodBy: string; summary: string; actions: CaptureAction[];
+}
+export interface MiniTask { id: string; title: string; dueDate: string | null; dueTime: string | null; priority: number; tags: string[]; rolloverCount?: number; status?: string; pinned?: boolean }
+export interface NotificationCenter {
+  prefs: { leadMinutes: number; quietHours: string; pausedUntil: string | null; webPushConfigured: boolean; subscriptions: number };
+  quietNow: boolean; overdue: MiniTask[]; dueToday: MiniTask[]; upcoming: MiniTask[];
+  history: { id: string; channel: string; title: string; body: string | null; sentAt: string; ok: number }[];
+  telegramHistory: { id: string; channel: string; title: string; sentAt: string }[];
+}
+export interface Habit { id: string; name: string; doneToday: boolean; streak: number; totalDays: number; last7: { date: string; done: boolean }[] }

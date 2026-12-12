@@ -5,6 +5,18 @@ section for a tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+- **Security**: fastify updated to 5.12.9, @fastify/static to 10.1.12, glob to 14.0.9, and other production dependencies refreshed within their declared ranges (advisories published Nov–Dec 2026); Telegram bot now uses Node's native fetch instead of node-fetch (CVE-2026-146588, no fixed release); a distributed password-guessing attack can no longer lock the owner out — existing sessions and logins from recently-used networks keep working while fresh-IP guessing stays throttled.
+
+## [0.7.0] — 2026-12-12 · Voice capture, notifications, widgets, daily use
+
+- **Voice & quick add**: record or type in English/Arabic (mixed works); tasks, reminders, projects, notes and log entries are extracted with dates, times, priority, project, tags and recurrence, shown as an editable preview, and applied only on tap. Works with no keys and `AI_PROVIDER=none` (on-device speech + built-in parser); optional Whisper API (`STT_BASE_URL`/`STT_API_KEY`/`STT_MODEL`) or local command (`STT_COMMAND`) transcribes uploads; the AI model is used when configured, always validated, always with parser fallback. Original transcript + recording kept in the vault.
+- **Notifications**: Android local notifications with Done/Snooze actions, optional Web Push (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`), in-app center (overdue/due/upcoming/history), lead-time + channel settings, test button. Telegram unchanged.
+- **Android**: Today and Quick-add home-screen widgets, app shortcuts, share target, `omnicore://` deep links, on-device speech recognition.
+- **Daily use**: agenda week view, focus top-3 + timer, overdue triage, daily review, habit streaks, offline write queue, JSON export, PWA service worker (offline shell + push + update prompt).
+- **Updates**: GitHub release check defaults to `muktoxxx/Omni-Core` (empty `UPDATE_CHECK_REPO` = off), manual check, release notes, APK download prompt, Docker instructions; version tags attach the APK to the GitHub Release.
+- Calendar (.ics) export, Capacitor Android shell, PWA manifest, CI hardening, and validation fixes from the daily-use branch are included.
+
+
 - **Lists become separate tasks.** Type or paste `1. Buy milk 2. Call ISP`, `1 milk 2 eggs`, `1.milk 2.eggs`, a bulleted list, or one task per line, and each item is its own task instead of one long task. Each keeps its own `@date`, `!priority` and `#tags`. Works in the web app and Mini App (a preview shows "Adds 3 separate tasks" before saving; Undo removes all of them), with `+ …` and `/todo …` in Telegram, and in the ➕ New task card (its date, time, priority and project fill in what an item didn't say). A `…:` header line is dropped. Numbers must run 1, 2, 3, so "Buy 2 apples" or "1 hour meeting" stay one task. API: `POST /api/tasks/many`; `/api/parse` returns `items`.
 - **Update button in Settings → App & updates.** **Check for updates** and **Update now** (asks first), with progress, the result and "Show details" (the update log). It runs `scripts/update.sh` for you (backup first, health check, automatic rollback) through a small optional helper container: add `updater` to `COMPOSE_PROFILES` in `.env`, then `docker compose up -d` once. Without it, Settings shows the command as before and says how to turn the button on. The helper uses the Docker socket (so it controls Docker on that machine) and your home folder read-only (for git's SSH key or credentials); it works as the checkout's owner so `git pull` keeps working for you.
 - For contributors and AI assistants:

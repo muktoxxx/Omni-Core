@@ -7,6 +7,16 @@
 3. **Capture from anywhere**: Telegram text, voice and photos, plus the web app.
 4. **Runs on your own box**: Docker on one Linux host, no open ports (Cloudflare Tunnel), local AI by default.
 
+## Done in 0.7 (daily use)
+
+Voice capture with understanding + preview, Android widgets/shortcuts/share target,
+local + Web Push notifications, update system with release APKs, agenda/focus/triage/
+review/habits, offline queue. Deliberately not in 0.7 (candidates, in rough order):
+FCM push (needs Google services; local notifications cover the phone), native
+Dropbox/OneDrive sync, task attachments beyond voice recordings, calendar drag-to-
+reschedule, multi-user, iOS app, widget configuration screen, voice conversation
+(back-and-forth) beyond one-shot capture.
+
 ## Next: Phase 6, the work diary
 
 Approved direction (mockups: https://claude.ai/artifact/CjcuWhuNMbnrJMiUxky5vN). It's mostly a **work** diary: client sites, hours, work done.

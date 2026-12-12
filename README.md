@@ -17,6 +17,11 @@ Your data stays plain Markdown (Obsidian-compatible). The AI runs locally.
   - Links, backlinks and a graph.
 - **Reminders that don't give up.** When a task's time comes you get a Telegram message, and another every 30 min until you tap ✅ Done, say it's partly done, add an update ("waiting for parts") or push it later. Unfinished tasks move to the next day at midnight. Pause everything for a meeting or a holiday.
 - **Capture from your phone.** `/todo`, `+ quick task`, notes, voice notes (transcribed, and the tasks you mention are offered for one tap), photos (labels and specs read into a note).
+- **Voice capture that understands what's what.** Record a voice note (or type a sentence) in English, Arabic, or both mixed: *"Tomorrow 9am call the ISP, remind me to pay the bill Friday, create a project called Garden, note: gate code 1234"* becomes a task, a reminder, a project and a note — shown as an editable preview, added only when you tap. No API keys needed: on-device speech or typing plus a built-in parser; your local AI model and/or a Whisper server (`STT_*`) make it smarter when configured. Recordings are kept in your vault.
+- **Notifications everywhere.** Telegram nagging, Android local notifications (with Done/Snooze in the shade), optional browser Web Push (`VAPID_*`), and an in-app notification center — all sharing quiet hours and lead-time settings.
+- **Android widgets, shortcuts, share target.** Today/next-up and quick voice-capture home-screen widgets (refresh on app sync), long-press shortcuts, and share-text-into-capture.
+- **Daily-use screens.** Agenda (week view), Focus (top 3 + timer), overdue triage, daily review, habit streaks, natural-language quick add, offline queue, one-tap JSON export + calendar (.ics).
+- **Updates.** The app checks GitHub Releases (default `muktoxxx/Omni-Core`, `UPDATE_CHECK_REPO=` turns it off), shows release notes, offers the release APK on Android (never silent install), prompts to reload the PWA, and surfaces Docker/server update instructions. Tagging `vX.Y.Z` attaches the APK to the release automatically.
 - **One app on the web and in Telegram.** The same screens and plain words in both: Today, Upcoming, Projects, Notes, Board, Map, search. A welcome guide and a Help page explain everything.
 - **Settings in the app.** Reminder rhythm, quiet hours, daily summaries, time zone, light/dark and accent colour, backups, and how to update. No `.env` editing needed for any of these.
 - **Delete with Undo.** Tasks, projects (keep or delete their tasks) and notes (moved to the vault's `.trash`).
@@ -28,10 +33,27 @@ Your data stays plain Markdown (Obsidian-compatible). The AI runs locally.
   Cloud models are off unless you turn them on.
 - **Runs on one small Linux box** with Docker. Reach it from anywhere through Cloudflare Tunnel, with no open ports.
 
+
+## Android app (APK)
+
+The same web app ships as an Android app (Capacitor shell in `apps/web/android/`). It contains
+no server address or password: on first launch enter your server URL (your tunnel/domain
+`https://…`, or `http://<lan-ip>:3000` at home) and the web password.
+
+- **Get an APK:** GitHub → Actions → *Android APK* → Run workflow → download the
+  `omnicore-apk` artifact. No secrets are needed for the debug APK.
+- **Signed release APK (optional):** add repo secrets `OMNICORE_KEYSTORE_BASE64`,
+  `OMNICORE_KEYSTORE_PASSWORD`, `OMNICORE_KEY_ALIAS`, `OMNICORE_KEY_PASSWORD`
+  (see `.github/workflows/android-apk.yml` for how to create the keystore).
+- **Build locally:** `npm ci && npm run build && cd apps/web && npx cap sync android &&
+  cd android && ./gradlew assembleDebug` (needs JDK 21 + Android SDK 37).
+- You can also just open the web app in Chrome and *Install app* (PWA manifest included),
+  and Settings → *Download calendar (.ics)* exports dated tasks to any calendar app.
+
 ## Quick start (server)
 
 ```bash
-git clone https://github.com/<you>/omnicore.git /opt/omnicore && cd /opt/omnicore
+git clone https://github.com/muktoxxx/Omni-Core.git /opt/omnicore && cd /opt/omnicore
 cp .env.example .env      # fill in what you want; anything left empty stays off
 docker compose up -d      # first start builds the app (a few minutes)
 cat data/api-token        # your web password
@@ -59,7 +81,7 @@ scripts/update.sh          # shows what's new → backs up the DB → updates �
 
 (The bare-bones way also works: `git pull && docker compose up -d --build`. You just don't get the backup and automatic rollback.)
 
-It works for a git checkout built on the server (default), for prebuilt GitHub images (`OMNICORE_IMAGE`), and for plain Node + systemd. Set `UPDATE_CHECK_REPO=<you>/omnicore` and the app tells you when a release is out. Details: [docs/DEPLOY.md#3-update](docs/DEPLOY.md#3-update).
+It works for a git checkout built on the server (default), for prebuilt GitHub images (`OMNICORE_IMAGE`), and for plain Node + systemd. The app checks `muktoxxx/Omni-Core` releases by default (`UPDATE_CHECK_REPO=` turns it off) and tells you when a release — including the Android APK — is out. Details: [docs/DEPLOY.md#3-update](docs/DEPLOY.md#3-update).
 
 ## Develop
 
@@ -91,7 +113,7 @@ Working with an AI assistant (Claude, Antigravity/Gemini, Cursor…)? It should 
 
 ## Status
 
-v0.5.0 covers the data engine, Telegram + nag engine, web app + Mini App, local AI, and deploy/update tooling.
+v0.7.0 covers the data engine, Telegram + nag engine, web app + Mini App, local AI, and deploy/update tooling.
 - **Next**: a work diary (mockups done), then Drive/WebDAV/S3/git sync.
 - **Known gaps** (milestones UI, Gantt, filtered list view, `project_index.md`): [docs/PROGRESS.md](docs/PROGRESS.md).
 
