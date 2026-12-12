@@ -3,9 +3,20 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-11-14 · version 0.6.0 · by Claude (Anthropic) at the end of the build-out._
+_Last updated: 2026-12-12 · version 0.7.0 · branch `iggy/daily-use-fixes` (not pushed; owner said expand before pushing)._
 
 ## Where things stand
+
+0.7 adds voice capture (understand → preview → apply; `packages/core/src/capture/`,
+`apps/server/src/capture.ts`), notifications (`apps/server/src/notify.ts`), daily-use
+APIs (`apps/server/src/daily.ts`, migration 0005), Android widgets/shortcuts/share/
+local notifications (`apps/web/android/`, `apps/web/src/app/native.ts`), PWA service
+worker + Web Push, and a GitHub-Releases update system that attaches the APK on version
+tags. Optional env: `STT_*` (transcription), `VAPID_*` (browser push); signing secrets
+unchanged. Device-only behaviour (widgets, shade actions, on-device speech) still needs
+a real phone + a GitHub Actions run to verify.
+
+
 
 OmniCore is built, tested and running on the owner's server.
 

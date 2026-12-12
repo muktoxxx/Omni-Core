@@ -1,6 +1,16 @@
 # Progress
 
-_Last updated: 2026-11-12 · version 0.6.0._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-12 · version 0.7.0 (branch `iggy/daily-use-fixes`, not yet pushed)._ Update this file whenever you finish, start or drop something.
+
+## 0.7 daily-use expansion (2026-12-12)
+
+Voice/text capture with understanding + editable preview (EN/AR rule parser, AI when
+configured, pluggable transcription), Android widgets/shortcuts/share target/local
+notifications, Web Push + notification center, GitHub update check with release APKs,
+agenda/focus/triage/review/habits, offline queue, PWA service worker, JSON/calendar
+export. Verified: build, core 128 + server 83 unit tests, e2e 58/58, security 26/26,
+AI 25/25, live local deployment exercised. NOT verified: real Android device
+(widgets/notifications/speech), GitHub Actions APK run, live Web Push delivery.
 
 ## Status by phase
 

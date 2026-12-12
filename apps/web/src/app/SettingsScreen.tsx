@@ -322,6 +322,17 @@ function SystemSection() {
         <div className="flex flex-col gap-2 px-4 py-3.5">
           <span className="text-[15.5px] font-semibold">Version {v.version}{v.sha ? <span className="font-normal" style={hint}>{` · ${v.sha.slice(0, 7)}`}</span> : null}</span>
           {update && <span className="text-[14px]" style={{ color: "var(--tg-warn)" }}>Version {update.version} is available.</span>}
+          <span className="text-[13.5px] leading-snug" style={hint}>
+            {v.latest ? `Latest on GitHub: ${v.latest.version}${v.checkedAt ? ` · checked ${when(v.checkedAt)}` : ""}` : "No release info yet."}
+            {v.checkError ? ` Last check failed: ${v.checkError}` : ""}
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={async () => { const r = await api.checkVersion(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: r.updateAvailable ? `Version ${r.latest?.version} is available` : r.checkError ? `Check failed: ${r.checkError}` : "You're on the latest version" }); }}>Check GitHub now</Button>
+            {v.latest?.url && <Button onClick={() => window.open(v.latest!.url, "_blank", "noopener")}>Release notes</Button>}
+            {v.latest?.apkUrl && <Button tone="accent" onClick={() => window.open(v.latest!.apkUrl!, "_blank", "noopener")}>Download Android APK</Button>}
+          </div>
+          {v.latest?.notes && <span className="whitespace-pre-wrap text-[13px] leading-snug" style={hint}>{v.latest.notes.slice(0, 600)}</span>}
+          <span className="text-[13px] leading-snug" style={hint}>Docker update: <code>docker compose pull &amp;&amp; docker compose up -d</code> — or use the update button below when the helper is enabled. The Android app never installs silently; it downloads the APK and Android asks you.</span>
           {up.available ? (
             <>
               {stateLine && <span role="status" className="text-[13.5px] leading-snug" style={{ color: stateLine[1] }}>{up.busy && <RefreshCw size={13} className="mr-1 inline animate-spin" aria-hidden />}{stateLine[0]}</span>}
@@ -365,6 +376,8 @@ function SystemSection() {
             The app's database is backed up before every update. Your notes are plain files in the vault folder; copy that folder somewhere safe too.
             {s.backups[0] ? ` Latest: ${new Date(s.backups[0].at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : " No backups yet."}
           </span>
+          <Button onClick={async () => { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded — import it into your calendar app" }); }}>Download calendar (.ics)</Button>
+          <Button onClick={async () => { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); }}>Export everything (.json)</Button>
           <Button onClick={async () => { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); }}>Back up now</Button>
         </div>
       </Card>

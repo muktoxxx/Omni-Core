@@ -164,6 +164,14 @@ const Env = z.object({
   STT_MODEL: z.string().default("whisper-1"),
   /** Optional language hint for transcription, e.g. "en" or "ar". */
   STT_LANGUAGE: optional,
+  /** Optional local transcription command, run without a shell; "{file}" is replaced with the audio path and stdout is the transcript. E.g. "whisper-cli -f {file} -nt" or "faster-whisper {file}". */
+  STT_COMMAND: optional,
+  /** Web Push (browser notifications) VAPID public key. Generate a pair with: npx web-push generate-vapid-keys */
+  VAPID_PUBLIC_KEY: optional,
+  /** Web Push VAPID private key. Never logged or shown; keep it with your other secrets. */
+  VAPID_PRIVATE_KEY: optional,
+  /** Web Push contact sent to push services: a mailto: or https: URL. */
+  VAPID_SUBJECT: z.string().default("mailto:admin@example.com"),
   /** Give up on a model call after this long. */
   AI_TIMEOUT_SECONDS: z.coerce.number().int().min(5).default(90),
   /** Model calls at once; extra requests queue (max 6) and then get 429. */
@@ -175,11 +183,11 @@ const Env = z.object({
   /** Varied wording for reminders, from the local model. */
   AI_NAG_VARIATION: bool(false),
   // --- Updates ---
-  /** "owner/repo" on GitHub: check for new releases and show "Update available" in the app. Empty = off. */
+  /** "owner/repo" on GitHub: check for new releases (and the Android APK) and show "Update available". Defaults to upstream; empty = off. */
   UPDATE_CHECK_REPO: z
     .string()
     .optional()
-    .transform((v) => (v ? v.trim() : undefined))
+    .transform((v) => (v === undefined ? "muktoxxx/Omni-Core" : v.trim() || undefined))
     .refine((v) => v === undefined || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v), "expected owner/repo"),
   /** How often to ask GitHub for a new release. */
   UPDATE_CHECK_HOURS: z.coerce.number().min(1).default(12),
@@ -228,6 +236,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // Fail fast on a bad timezone instead of at midnight.
   new Intl.DateTimeFormat("en-CA", { timeZone: parsed.data.TIMEZONE });
   const c = parsed.data;
+  if (c.API_TOKEN && c.API_TOKEN.length < 16) {
+    throw new Error("API_TOKEN is too short (use at least 16 characters, or leave it empty in Docker to get a generated one).");
+  }
   if (c.CLOUD_MODE !== "off" && (!c.CLOUD_PROVIDER || !c.CLOUD_API_KEY)) {
     console.error("Invalid configuration: CLOUD_MODE needs CLOUD_PROVIDER and CLOUD_API_KEY.");
     process.exit(1);

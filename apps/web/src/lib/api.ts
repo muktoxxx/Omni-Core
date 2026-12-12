@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, SystemInfo, TaskAction, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, SystemInfo, TaskAction, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: unknown) {
@@ -7,14 +7,53 @@ export class ApiError extends Error {
   }
 }
 
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } },
+  set: (k: string, v: string) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* no storage */ } },
+};
+/** Android app / remote use: server address + password kept on this device (empty = same origin + cookie). */
+export const serverUrl = () => store.get("oc-server").replace(/\/+$/, "");
+export const savedServer = serverUrl;
+
+export interface QueuedItem { method: string; path: string; body: unknown; at: string }
+const QUEUE_KEY = "oc-offline-queue";
+export const queuedItems = (): QueuedItem[] => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "[]") as QueuedItem[]; } catch { return []; } };
+function queueOffline(method: string, path: string, body: unknown) {
+  const q = queuedItems(); q.push({ method, path, body, at: new Date().toISOString() });
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-50))); } catch { /* no storage */ }
+}
+/** Replay queued writes when connectivity returns. Returns how many landed. */
+export async function flushOfflineQueue(): Promise<number> {
+  const q = queuedItems();
+  if (!q.length) return 0;
+  const left: QueuedItem[] = [];
+  let done = 0;
+  for (const item of q) {
+    try { await req(item.method, item.path, item.body); done++; }
+    catch (e) { if (e instanceof ApiError && e.status !== 0) done++; else left.push(item); }
+  }
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(left)); } catch { /* no storage */ }
+  if (done) await refreshAll();
+  return done;
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
+  const token = store.get("oc-token");
+  let res: Response;
+  try {
+    res = await fetch(`${serverUrl()}/api${path}`, {
     method,
     credentials: "same-origin",
     // x-omnicore is required by the server for cookie-authenticated writes (CSRF defence).
-    headers: { "x-omnicore": "1", ...(body !== undefined && { "content-type": "application/json" }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+    headers: { "x-omnicore": "1", ...(token && { authorization: `Bearer ${token}` }), ...(body !== undefined && { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    // Offline: queue the writes that are safe to replay (new task, text capture).
+    const queueable = method === "POST" && (path === "/tasks" || (path === "/capture/understand" && !(body as { audioBase64?: string })?.audioBase64));
+    if (queueable) { queueOffline(method, path, body); throw new ApiError(0, { queued: true, message: "You're offline — saved on this device and will sync when you're back." }); }
+    throw e;
+  }
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) throw new ApiError(res.status, json);
@@ -23,9 +62,32 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const api = {
   me: () => req<{ authenticated: boolean; mode?: string }>("GET", "/me"),
-  login: (token: string) => req<{ ok: boolean }>("POST", "/session", { token }),
+  login: async (token: string, server = "") => {
+    const base = server.trim().replace(/\/+$/, "");
+    if (base && !/^https?:\/\//i.test(base)) throw new ApiError(0, { message: "Server address must start with https:// (or http:// on your home network)" });
+    store.set("oc-server", base);
+    store.set("oc-token", "");
+    try {
+      const r = await req<{ ok: boolean }>("POST", "/session", { token });
+      // Cross-origin (Android app) cookies won't stick, so keep the password as a bearer token.
+      if (base) store.set("oc-token", token);
+      return r;
+    } catch (e) {
+      if (base) store.set("oc-server", "");
+      throw e;
+    }
+  },
   loginTelegram: (initData: string) => req<{ ok: boolean; user: { id: number; firstName: string | null } }>("POST", "/session/telegram", { initData }),
-  logout: () => req("POST", "/logout"),
+  logout: async () => { store.set("oc-token", ""); return req("POST", "/logout").catch(() => ({ ok: true })); },
+  calendarUrl: () => `${serverUrl()}/api/calendar.ics`,
+  downloadCalendar: async () => {
+    const token = store.get("oc-token");
+    const res = await fetch(`${serverUrl()}/api/calendar.ics`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new ApiError(res.status, null);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a"); a.href = url; a.download = "omnicore-tasks.ics"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
   today: () => req<TodayBoard>("GET", "/today/board"),
   upcoming: (days = 14) => req<{ date: string; tasks: TaskCard[] }[]>("GET", `/upcoming?days=${days}`),
   inbox: () => req<{ tasks: TaskCard[]; notes: NoteListItem[] }>("GET", "/inbox"),
@@ -69,6 +131,36 @@ export const api = {
   breakdown: (id: string, hint?: string) => req<{ subtasks: string[]; provider: string; model: string }>("POST", `/tasks/${encodeURIComponent(id)}/breakdown`, hint ? { hint } : {}),
   addSubtasks: (id: string, titles: string[]) => req<TaskCard[]>("POST", `/tasks/${encodeURIComponent(id)}/subtasks`, { titles }),
   digest: (kind: "standup" | "retro") => req<{ text: string; ai: boolean; empty?: boolean; path: string; model?: string }>("POST", "/ai/digest", { kind }),
+  captureStatus: () => req<{ clientTranscript: boolean; whisperApi: boolean; localCommand: boolean; model: string | null; aiUnderstanding: boolean }>("GET", "/capture/status"),
+  captureUnderstand: (body: { text?: string; transcript?: string; audioBase64?: string; audioMime?: string; source?: string }) =>
+    req<CaptureResult>("POST", "/capture/understand", body),
+  captureApply: (captureId: string, actions: CaptureAction[]) =>
+    req<{ applied: { kind: string; title: string; ref: string }[]; notePath: string }>("POST", "/capture/apply", { captureId, actions }),
+  notifications: () => req<NotificationCenter>("GET", "/notifications"),
+  notificationSchedule: () => req<{ schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string }[] }>("GET", "/notifications/schedule"),
+  vapid: () => req<{ publicKey: string | null; configured: boolean }>("GET", "/notifications/vapid"),
+  pushSubscribe: (subscription: unknown, label?: string) => req<{ ok: boolean; subscriptions: number }>("POST", "/notifications/subscribe", { subscription, label }),
+  pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>("POST", "/notifications/unsubscribe", { endpoint }),
+  testNotification: () => req<{ ok: boolean; webPush: { sent: number; configured: boolean }; android: string; telegram: string; setup: string | null }>("POST", "/notifications/test"),
+  agenda: (days = 7) => req<{ today: string; overdue: MiniTask[]; days: { date: string; timed: MiniTask[]; untimed: MiniTask[] }[] }>("GET", `/agenda?days=${days}`),
+  focus: () => req<{ today: string; top: (MiniTask & { why: string })[]; next: MiniTask[]; focusMinutesToday: number }>("GET", "/focus"),
+  focusSession: (title: string, minutes: number, completed: boolean, taskId?: string) =>
+    req<{ focusMinutesToday: number }>("POST", "/focus/session", { title, minutes, completed, taskId }),
+  triage: () => req<{ total: number; stale: (MiniTask & { ageDays: number })[]; older: (MiniTask & { ageDays: number })[]; thisWeek: (MiniTask & { ageDays: number })[]; suggestions: string[] }>("GET", "/triage"),
+  review: () => req<{ date: string; doneToday: MiniTask[]; stillOpen: MiniTask[]; tomorrow: MiniTask[]; habits: Habit[]; focusMinutesToday: number; prompt: string }>("GET", "/review"),
+  habits: () => req<{ habits: Habit[] }>("GET", "/habits"),
+  createHabit: (name: string) => req<{ habits: Habit[] }>("POST", "/habits", { name }),
+  tickHabit: (id: string) => req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/tick`),
+  deleteHabit: (id: string) => req<{ habits: Habit[] }>("DELETE", `/habits/${encodeURIComponent(id)}`),
+  checkVersion: () => req<VersionInfo>("POST", "/version/check"),
+  downloadExport: async () => {
+    const token = store.get("oc-token");
+    const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new ApiError(res.status, null);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a"); a.href = url; a.download = "omnicore-export.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
 };
 
 /** A friendly message for AI errors (model down, busy, not configured). */

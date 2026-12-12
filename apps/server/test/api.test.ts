@@ -9,7 +9,7 @@ import { buildHttp } from "../src/http.js";
 
 const BOT = "4242:UNIT-TEST-BOT";
 const ME = 111;
-const API_TOKEN = "unit-test-api-token-0123456789";
+const API_TOKEN = "test-token-0123456789";
 
 function localDate(offset = 0) {
   const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(new Date());
@@ -76,7 +76,7 @@ describe("sessions", () => {
     expect(verifySession(config, s)).toMatchObject({ k: "web" });
     expect(verifySession(config, s.slice(0, -2) + "xx")).toBeNull();
     expect(verifySession(config, signSession(config, { k: "web", exp: 1 }))).toBeNull();
-    const other = loadConfig({ ...process.env, API_TOKEN: "different", TELEGRAM_BOT_TOKEN: BOT });
+    const other = loadConfig({ ...process.env, API_TOKEN: "different-token-0123", TELEGRAM_BOT_TOKEN: BOT });
     expect(verifySession(other, s)).toBeNull();
     // A Mini App session for a user who was removed from the allow-list stops working
     expect(verifySession(config, signSession(config, { k: "tg", u: 555, exp: Math.floor(Date.now() / 1000) + 60 }))).toBeNull();

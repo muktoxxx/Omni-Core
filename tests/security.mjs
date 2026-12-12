@@ -9,7 +9,7 @@ import { seedVault } from "./lib/seed.mjs";
 const TZ = "Asia/Riyadh";
 const ME = 111, STRANGER = 999;
 const BOT_TOKEN = "4242:SEC-TEST-BOT-TOKEN-abcdef";
-const API_TOKEN = "sec-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const API_TOKEN = "test-token-0123456789" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 const PORT = 3940, TG_PORT = 3941;
 const RUN = freshDir(join(ROOT, "tests/.run/security"));
 const VAULT = join(RUN, "vault");

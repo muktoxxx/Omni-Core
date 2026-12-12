@@ -24,7 +24,8 @@ export async function buildHttp(
     trustProxy: config.TRUST_PROXY,
   });
   registerSecurityHeaders(app);
-  if (config.CORS_ORIGINS.length) await app.register(cors, { origin: config.CORS_ORIGINS, credentials: true });
+  const corsOrigins = [...new Set([...config.CORS_ORIGINS, "https://localhost", "capacitor://localhost"])];
+  await app.register(cors, { origin: corsOrigins, credentials: true });
   // Version/commit only for callers on this machine or the local network (update.sh, Docker's
   // healthcheck). Anything that came through a proxy/tunnel, or from a public address, gets the
   // minimal answer, so the exact version isn't advertised to the internet.

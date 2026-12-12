@@ -1,14 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, ChevronLeft, FolderOpen, HelpCircle, LayoutGrid, LogOut, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
-import { api, ApiError, refreshAll } from "../lib/api";
+import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../lib/api";
 import { Board } from "../web/Board";
 import { CommandPalette } from "../web/CommandPalette";
 import { DailyNote } from "../web/DailyNote";
 import { Graph } from "../web/Graph";
 import { Notes } from "../web/Notes";
 import { AddSheet } from "./AddSheet";
+import { CaptureScreen } from "./CaptureScreen";
+import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
+import { consumeLaunch, isNative, listenNativeNotifications, syncNativeNotifications, syncWidgets } from "./native";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
 import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
@@ -30,6 +33,36 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
   const loc = useLocation();
   const [palette, setPalette] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [updateReady, setUpdateReady] = useState<ServiceWorkerRegistration | null>(null);
+  const [queued, setQueued] = useState(queuedItems().length);
+
+  // Device sync: phone notifications + widgets follow the server; launch actions deep-link.
+  useEffect(() => {
+    const onUpdate = (e: Event) => setUpdateReady((e as CustomEvent<ServiceWorkerRegistration>).detail);
+    window.addEventListener("omnicore-update-ready", onUpdate);
+    const flush = () => void flushOfflineQueue().then(() => setQueued(queuedItems().length));
+    window.addEventListener("online", flush);
+    flush();
+    if (isNative()) {
+      void syncNativeNotifications();
+      void syncWidgets();
+      void listenNativeNotifications((url) => navigate(to(url)));
+      const handleLaunch = () => void consumeLaunch().then((launch) => {
+        if (launch.action === "capture") navigate(to(launch.text ? `/capture?text=${encodeURIComponent(launch.text)}` : "/capture"));
+        else if (launch.action === "today") navigate(to("/"));
+        else if (launch.action === "agenda") navigate(to("/agenda"));
+        else if (launch.text) navigate(to(`/capture?text=${encodeURIComponent(launch.text)}`));
+        void syncNativeNotifications();
+        void syncWidgets();
+      });
+      handleLaunch();
+      // Widget/shortcut taps while the app is already open arrive as a resume.
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) handleLaunch(); });
+      window.addEventListener("focus", handleLaunch);
+    }
+    return () => { window.removeEventListener("omnicore-update-ready", onUpdate); window.removeEventListener("online", flush); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Open on the start screen chosen in Settings (once, when landing on the root).
   const started = useRef(false);
@@ -69,6 +102,13 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       <Route path="board" element={<Page title="Board" icon={<LayoutGrid size={24} />} sub="Drag a card to change it. Tap one to open it."><Board /></Page>} />
       <Route path="map" element={<Page title="Map" icon={<Network size={24} />} sub="Your notes and the links between them."><Graph /></Page>} />
       <Route path="search" element={<SearchScreen />} />
+      <Route path="capture" element={<CaptureScreen />} />
+      <Route path="agenda" element={<AgendaScreen />} />
+      <Route path="focus" element={<FocusScreen />} />
+      <Route path="triage" element={<TriageScreen />} />
+      <Route path="review" element={<ReviewScreen />} />
+      <Route path="habits" element={<HabitsScreen />} />
+      <Route path="notifications" element={<NotificationsScreen />} />
       {/* old addresses */}
       <Route path="graph" element={<Navigate to={to("/map")} replace />} />
       <Route path="inbox" element={<Navigate to={to("/upcoming")} replace />} />
@@ -96,6 +136,19 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
             {!p.tg && <BackBar />}
             <div className="flex-1">{content}</div>
             {!p.tg && <PrimaryBar />}
+          </div>
+        )}
+        {(updateReady || queued > 0) && (
+          <div className="fixed inset-x-0 bottom-20 z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
+            {updateReady ? (
+              <>
+                <span>A new version of OmniCore is ready.</span>
+                <button type="button" className="font-bold underline" onClick={() => { updateReady.waiting?.postMessage("SKIP_WAITING"); setTimeout(() => location.reload(), 300); }}>Reload</button>
+                <button type="button" onClick={() => setUpdateReady(null)}>Later</button>
+              </>
+            ) : (
+              <span>{queued} change{queued === 1 ? "" : "s"} saved offline — will sync when you're back.</span>
+            )}
           </div>
         )}
         <Welcome />
@@ -177,6 +230,13 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         {item("/", "Today", Sun, n)}
         {item("/upcoming", "Upcoming", CalendarDays)}
         {item("/projects", "Projects", FolderOpen)}
+        {item("/capture", "Voice & quick add", Mic)}
+        {item("/agenda", "Agenda", CalendarDays)}
+        {item("/focus", "Focus", Target)}
+        {item("/notifications", "Notifications", Bell)}
+        {item("/habits", "Habits", Flame)}
+        {item("/review", "Daily review", MoonStar)}
+        {item("/triage", "Overdue triage", ListChecks)}
         {item("/notes", "Notes", NotebookPen)}
         {item("/board", "Board", LayoutGrid)}
         {item("/map", "Map", Network)}

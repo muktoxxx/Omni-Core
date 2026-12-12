@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, ApiError, refreshAll } from "../lib/api";
+import { api, ApiError, refreshAll, savedServer } from "../lib/api";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
+  const [server, setServer] = useState(savedServer());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
@@ -10,11 +11,11 @@ export function Login({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api.login(token);
+      await api.login(token, server);
       await refreshAll();
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 429 ? "Too many attempts. Wait 15 minutes." : "That password didn't work.");
+      setError(err instanceof ApiError && err.status === 429 ? "Too many attempts. Wait 15 minutes." : err instanceof ApiError && err.status === 0 ? "Check the server address — it must start with https:// (or http:// on your home network)." : server ? "Couldn't sign in. Check the server address and password." : "That password didn't work.");
     } finally {
       setBusy(false);
     }
@@ -26,6 +27,8 @@ export function Login({ onDone }: { onDone: () => void }) {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-[15px] font-bold text-[var(--tg-accent-fg)]">O</div>
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
         </div>
+        <label htmlFor="server" className="text-[15px] font-semibold">Server address <span className="font-normal text-muted">(Android app only — leave empty in a browser)</span></label>
+        <input id="server" type="url" inputMode="url" autoComplete="url" placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className="rounded-[12px] bg-raised px-3.5 py-3 text-[16px] text-fg outline-none" />
         <label htmlFor="token" className="text-[15px] font-semibold">Password</label>
         <input id="token" type="password" autoComplete="current-password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} className="rounded-[12px] bg-raised px-3.5 py-3 text-[16px] text-fg outline-none" />
         {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}

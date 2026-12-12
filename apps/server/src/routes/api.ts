@@ -23,6 +23,9 @@ import {
   TaskLineConflictError,
   TaskNotFoundError,
   UndoExpiredError,
+  ValidationError,
+  isRealDate,
+  isRealTime,
   todayBoard,
   todayView,
   upcoming,
@@ -47,12 +50,15 @@ import { backupNow, listBackups } from "../snapshot.js";
 import { getMiniAppUrl } from "../telegram/format.js";
 import { AuthThrottle, tokenMatches } from "../security.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
-import { updateInfo } from "../version.js";
+import { checkForUpdate, updateInfo } from "../version.js";
+import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
+import { notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
+import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
 
 const Status = z.enum(TASK_STATUSES);
-const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const Time = z.string().regex(/^\d{2}:\d{2}$/);
+const IsoDate = z.string().refine(isRealDate, "not a real calendar date (YYYY-MM-DD)");
+const Time = z.string().refine(isRealTime, "not a real time (HH:mm)");
 const VaultPath = z
   .string()
   .max(300)
@@ -72,7 +78,7 @@ const TaskQuery = z.object({
 });
 
 const CreateTask = z.object({
-  text: z.string().min(1).max(2000),
+  text: z.string().trim().min(1).max(2000),
   notePath: VaultPath.optional(),
   projectSlug: z.string().max(80).optional(),
   status: Status.optional(),
@@ -81,7 +87,7 @@ const CreateTask = z.object({
 const PatchTask = z
   .object({
     status: Status,
-    title: z.string().min(1).max(2000),
+    title: z.string().trim().min(1).max(2000),
     priority: z.number().int().min(1).max(4),
     dueDate: IsoDate.nullable(),
     dueTime: Time.nullable(),
@@ -90,7 +96,7 @@ const PatchTask = z
   .partial()
   .refine((p) => Object.keys(p).length > 0, "Empty patch");
 
-const Text = (max: number) => z.object({ text: z.string().min(1).max(max) });
+const Text = (max: number) => z.object({ text: z.string().trim().min(1).max(max) });
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -101,6 +107,10 @@ declare module "fastify" {
 export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { telegramStatus?: () => string } = {}) {
   const { db, config } = ctx;
   const throttle = new AuthThrottle();
+  // Global cap too: rotating IPs (or spoofed proxy headers) must not reset the budget.
+  const globalThrottle = new AuthThrottle(50, 5 * 60_000, 5 * 60_000);
+  const locked = (key: string) => throttle.isLocked(key) || globalThrottle.isLocked("global");
+  const failed = (key: string) => { throttle.fail(key); globalThrottle.fail("global"); };
   const clientKey = (req: FastifyRequest) =>
     (config.TRUST_PROXY && typeof req.headers["cf-connecting-ip"] === "string" && req.headers["cf-connecting-ip"]) || req.ip;
 
@@ -110,9 +120,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (err instanceof TaskLineConflictError) return reply.status(409).send({ error: "conflict", message: err.message });
     if (err instanceof NoteConflictError) return reply.status(409).send({ error: "note_conflict", checksum: err.currentChecksum });
     if (err instanceof VaultPathError) return reply.status(400).send({ error: "invalid_path", message: err.message });
+    if (err instanceof ValidationError) return reply.status(400).send({ error: "validation", message: err.message });
     if (err instanceof UndoExpiredError) return reply.status(410).send({ error: "undo_expired", message: err.message });
     if (err instanceof UpdaterMissingError) return reply.status(409).send({ error: "updater_missing", message: err.message });
     if (err instanceof UpdateBusyError) return reply.status(409).send({ error: "update_busy", message: err.message });
+    if (err instanceof CaptureError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof AiUnavailableError) {
       return reply.status(err.reason === "busy" ? 429 : 503).send({ error: "ai_unavailable", reason: err.reason, message: err.message });
     }
@@ -138,11 +150,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
 
   app.post("/session", async (req, reply) => {
     const key = clientKey(req);
-    if (throttle.isLocked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+    if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
     const { token } = z.object({ token: z.string().min(1).max(512) }).parse(req.body);
     if (authOpen) return { ok: true, mode: "open" };
     if (!tokenMatches(`Bearer ${token}`, config.API_TOKEN!)) {
-      throttle.fail(key);
+      failed(key);
       return reply.status(401).send({ error: "unauthorized" });
     }
     setSessionCookie(req, reply, config, newWebSession());
@@ -151,12 +163,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
 
   app.post("/session/telegram", async (req, reply) => {
     const key = clientKey(req);
-    if (throttle.isLocked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+    if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
     if (!config.TELEGRAM_BOT_TOKEN) return reply.status(404).send({ error: "telegram_disabled" });
     const { initData } = z.object({ initData: z.string().min(1).max(8192) }).parse(req.body);
     const user = validateInitData(initData, config.TELEGRAM_BOT_TOKEN);
     if (!user || !config.TELEGRAM_ALLOWED_USER_IDS.includes(user.id)) {
-      throttle.fail(key);
+      failed(key);
       return reply.status(401).send({ error: "unauthorized" });
     }
     setSessionCookie(req, reply, config, newTgSession(user.id));
@@ -173,10 +185,10 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.addHook("onRequest", async (req, reply) => {
       if (authOpen) return;
       const key = clientKey(req);
-      if (throttle.isLocked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+      if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
       if (req.headers.authorization) {
         if (tokenMatches(req.headers.authorization, config.API_TOKEN!)) return;
-        throttle.fail(key);
+        failed(key);
         return reply.status(401).send({ error: "unauthorized" });
       }
       const s = verifySession(config, readCookie(req));
@@ -277,14 +289,14 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return ctx.tasks.deleteNote(n.path);
     });
     api.post("/notes", async (req, reply) => {
-      const body = z.object({ title: z.string().min(1).max(200), content: z.string().max(512 * 1024).default("") }).parse(req.body);
+      const body = z.object({ title: z.string().trim().min(1).max(200), content: z.string().max(512 * 1024).default("") }).parse(req.body);
       const path = await ctx.tasks.captureNote(body.title, body.content);
       const n = db.select({ id: notes.id }).from(notes).where(eq(notes.path, path)).get();
       return reply.status(201).send(n ? noteDetail(db, n.id, nag()) : { path });
     });
     api.post("/log", async (req) => ({ path: await ctx.tasks.appendLog(Text(4000).parse(req.body).text) }));
 
-    api.get("/version", async () => ({ ...updateInfo(), updateCommand: "scripts/update.sh" }));
+    api.get("/version", async () => ({ ...updateInfo(), repo: config.UPDATE_CHECK_REPO ?? null, updateCommand: "scripts/update.sh", dockerUpdate: "docker compose pull && docker compose up -d" }));
 
     // --- settings (Settings page) and system info
     api.get("/prefs", async () => ctx.settings.prefs());
@@ -368,6 +380,75 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       if (!ctx.semantic) return reply.status(503).send({ error: "ai_unavailable", reason: "disabled" });
       await runEmbedSync(ctx, { force: true });
       return { ...ctx.semantic.stats(), health: embedHealth() };
+    });
+    // Calendar export: open tasks with a due date as an .ics file (import into any calendar app).
+    api.get("/calendar.ics", async (_req, reply) => {
+      const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+      const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+      const rows = listTasks(db, { limit: 2000 }).filter((t) => t.dueDate && isRealDate(t.dueDate) && t.status !== "done" && t.status !== "cancelled");
+      const events = rows.map((t) => {
+        const d = t.dueDate!.replace(/-/g, "");
+        const when = t.dueTime && isRealTime(t.dueTime)
+          ? [`DTSTART:${d}T${t.dueTime.replace(":", "")}00`]
+          : [`DTSTART;VALUE=DATE:${d}`];
+        return ["BEGIN:VEVENT", `UID:${t.anchor ?? t.id}@omnicore`, `DTSTAMP:${stamp}`, ...when,
+          `SUMMARY:${esc(t.title)}`, ...(t.tags.length ? [`CATEGORIES:${t.tags.map(esc).join(",")}`] : []),
+          `PRIORITY:${Math.min(9, t.priority * 2)}`, "END:VEVENT"].join("\r\n");
+      });
+      const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OmniCore//Tasks//EN", "CALSCALE:GREGORIAN", ...events, "END:VCALENDAR", ""].join("\r\n");
+      return reply.type("text/calendar; charset=utf-8").header("content-disposition", 'attachment; filename="omnicore-tasks.ics"').send(ics);
+    });
+
+    // --- capture: voice note / natural language → preview → apply (never applied sight-unseen)
+    api.get("/capture/status", async () => transcriptionStatus(ctx));
+    api.post("/capture/understand", { bodyLimit: 36 * 1024 * 1024 }, async (req) => {
+      const body = z.object({
+        text: z.string().max(8000).optional(),
+        transcript: z.string().max(8000).optional(),
+        audioBase64: z.string().max(36 * 1024 * 1024).optional(),
+        audioMime: z.string().max(80).optional(),
+        source: z.enum(["voice", "text", "share", "telegram"]).optional(),
+      }).parse(req.body ?? {});
+      return understand(ctx, body);
+    });
+    api.post("/capture/apply", async (req) => {
+      const body = z.object({ captureId: z.string().max(80).optional(), actions: z.array(z.unknown()).min(1).max(20) }).parse(req.body);
+      return applyCapture(ctx, body.captureId, body.actions);
+    });
+    api.get("/captures", async () => ({ captures: listCaptures(ctx) }));
+
+    // --- notifications: center, Android schedule, Web Push, test
+    api.get("/notifications", async () => notificationCenter(ctx));
+    api.get("/notifications/schedule", async () => notificationSchedule(ctx));
+    api.get("/notifications/vapid", async () => ({ publicKey: config.VAPID_PUBLIC_KEY ?? null, configured: !!(config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY) }));
+    api.post("/notifications/subscribe", async (req) => {
+      const body = z.object({
+        subscription: z.object({ endpoint: z.string().url().max(2000), keys: z.object({ p256dh: z.string().max(500), auth: z.string().max(500) }) }),
+        label: z.string().max(80).optional(),
+      }).parse(req.body);
+      return saveSubscription(ctx, body.subscription, body.label);
+    });
+    api.post("/notifications/unsubscribe", async (req) =>
+      removeSubscription(ctx, z.object({ endpoint: z.string().url().max(2000) }).parse(req.body).endpoint));
+    api.post("/notifications/test", async () => testNotification(ctx));
+
+    // --- daily use: agenda, focus, triage, review, habits, export
+    api.get("/agenda", async (req) => agenda(ctx, z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).parse(req.query).days));
+    api.get("/focus", async () => focusPlan(ctx));
+    api.post("/focus/session", async (req) =>
+      recordFocus(ctx, z.object({ taskId: z.string().max(80).optional(), title: z.string().min(1).max(200), minutes: z.number().int().min(1).max(480), completed: z.boolean() }).parse(req.body)));
+    api.get("/triage", async () => triage(ctx));
+    api.get("/review", async () => dailyReview(ctx));
+    api.get("/habits", async () => ({ habits: listHabits(ctx) }));
+    api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabit(ctx, z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body).name) }));
+    api.post<{ Params: { id: string } }>("/habits/:id/tick", async (req) => ({ habits: tickHabit(ctx, req.params.id) }));
+    api.delete<{ Params: { id: string } }>("/habits/:id", async (req) => ({ habits: deleteHabit(ctx, req.params.id) }));
+    api.get("/export.json", async (_req, reply) =>
+      reply.type("application/json").header("content-disposition", 'attachment; filename="omnicore-export.json"').send(JSON.stringify(exportAll(ctx), null, 2)));
+    api.post("/version/check", async () => {
+      if (!config.UPDATE_CHECK_REPO) return { ...updateInfo(), checkError: "Update checks are off (UPDATE_CHECK_REPO is empty).", repo: null };
+      await checkForUpdate(config.UPDATE_CHECK_REPO, config.GITHUB_API_ROOT);
+      return { ...updateInfo(), repo: config.UPDATE_CHECK_REPO, updateCommand: "scripts/update.sh" };
     });
     api.get("/graph", async () => graph(db));
     api.post("/vault/reindex", async () => ctx.indexer.fullScan());

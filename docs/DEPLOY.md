@@ -13,7 +13,7 @@ git update-index --chmod=+x scripts/install.sh scripts/update.sh   # Windows doe
 git commit -m "OmniCore 0.5.1"
 git tag v0.5.1
 # create an empty PRIVATE repo on github.com first (no README), then:
-git remote add origin https://github.com/<you>/omnicore.git
+git remote add origin https://github.com/muktoxxx/Omni-Core.git
 git push -u origin main --tags
 ```
 
@@ -22,7 +22,7 @@ git push -u origin main --tags
 What GitHub does from then on (`.github/workflows/`):
 - **CI** on every push and PR: build, all unit/E2E/security/AI suites, a Docker image smoke test.
 - **Release image** on every push to `main` (`:edge`) and every `vX.Y.Z` tag (`:X.Y.Z`, `:X.Y`, `:latest`):
-  - multi-arch (amd64 + arm64) images go to `ghcr.io/<you>/omnicore`;
+  - multi-arch (amd64 + arm64) images go to `ghcr.io/muktoxxx/omni-core`;
   - tags also create a GitHub Release with notes taken from `CHANGELOG.md`.
 
 The image is private if the repo is private. The server then needs `docker login ghcr.io` (below), or you can make the package public in GitHub → Packages.
@@ -41,7 +41,7 @@ Then:
 
 ```bash
 sudo mkdir -p /opt/omnicore && sudo chown $USER /opt/omnicore
-git clone https://github.com/<you>/omnicore.git /opt/omnicore && cd /opt/omnicore
+git clone https://github.com/muktoxxx/Omni-Core.git /opt/omnicore && cd /opt/omnicore
 cp .env.example .env
 nano .env                 # fill in what you want (below); anything left empty stays off
 docker compose up -d      # the first start builds the app: a few minutes
@@ -128,7 +128,7 @@ scripts/update.sh --rollback       # back to the version before the last update
 **Prebuilt images instead of building on the server** (faster, good for a Raspberry Pi):
 
 ```bash
-echo "OMNICORE_IMAGE=ghcr.io/<you>/omnicore:latest" >> .env
+echo "OMNICORE_IMAGE=ghcr.io/muktoxxx/omni-core:latest" >> .env
 echo <a GitHub token with read:packages> | docker login ghcr.io -u <you> --password-stdin   # private repos only
 scripts/update.sh
 ```
@@ -156,7 +156,7 @@ WantedBy=timers.target
 ## 4. Without Docker (node mode)
 
 ```bash
-git clone https://github.com/<you>/omnicore.git /opt/omnicore && cd /opt/omnicore
+git clone https://github.com/muktoxxx/Omni-Core.git /opt/omnicore && cd /opt/omnicore
 cp .env.example .env    # edit
 npm ci && npm run build
 ```

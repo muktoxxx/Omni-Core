@@ -73,6 +73,10 @@ Invalid values stop the server at startup with a message naming the setting.
 | `STT_API_KEY` | — | API key for the speech-to-text server, if it needs one. |
 | `STT_MODEL` | `whisper-1` | Speech-to-text model name. |
 | `STT_LANGUAGE` | — | Optional language hint for transcription, e.g. "en" or "ar". |
+| `STT_COMMAND` | — | Optional local transcription command, run without a shell; "{file}" is replaced with the audio path and stdout is the transcript. E.g. "whisper-cli -f {file} -nt" or "faster-whisper {file}". |
+| `VAPID_PUBLIC_KEY` | — | Web Push (browser notifications) VAPID public key. Generate a pair with: npx web-push generate-vapid-keys |
+| `VAPID_PRIVATE_KEY` | — | Web Push VAPID private key. Never logged or shown; keep it with your other secrets. |
+| `VAPID_SUBJECT` | `mailto:admin@example.com` | Web Push contact sent to push services: a mailto: or https: URL. |
 | `AI_TIMEOUT_SECONDS` | `90` | Give up on a model call after this long. |
 | `AI_CONCURRENCY` | `1` | Model calls at once; extra requests queue (max 6) and then get 429. |
 | `AI_EMBED_INTERVAL_SECONDS` | `120` | How often to re-embed changed notes and tasks. 0 disables the semantic index. |
@@ -83,7 +87,7 @@ Invalid values stop the server at startup with a message naming the setting.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `UPDATE_CHECK_REPO` | — | "owner/repo" on GitHub: check for new releases and show "Update available" in the app. Empty = off. |
+| `UPDATE_CHECK_REPO` | — | "owner/repo" on GitHub: check for new releases (and the Android APK) and show "Update available". Defaults to upstream; empty = off. |
 | `UPDATE_CHECK_HOURS` | `12` | How often to ask GitHub for a new release. |
 | `GITHUB_API_ROOT` | `https://api.github.com` | Test hook / GitHub Enterprise. |
 | `RETRO_TIME` | `21:00` | Evening retro time; empty disables. The morning digest becomes an AI standup when AI is on. |

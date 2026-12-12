@@ -17,6 +17,7 @@ import { todayBoard, type TaskCard } from "../tasks/views.js";
 import type { NagConfig } from "../nag/engine.js";
 import { AiUnavailableError, parseJsonReply, type AiClient, type ChatImage } from "./client.js";
 import { parseTimeHint, type SemanticHit, type SemanticIndex } from "./semantic.js";
+import { cleanCaptureAction, type CaptureAction } from "../capture/understand.js";
 
 export interface AiDeps {
   db: DB;
@@ -257,6 +258,57 @@ export async function extractTasks(deps: AiDeps, transcript: string): Promise<{ 
     out.push({ title, dueDate: due, dueTime: time, priority: pr >= 1 && pr <= 3 ? pr : undefined, projectSlug: project });
   }
   return { summary: typeof j.summary === "string" ? clip(singleLine(j.summary), 240) : "", tasks: out, provider: r.provider, model: r.model };
+}
+
+/**
+ * Voice/text capture → structured actions of every kind (task, reminder, project, note, log).
+ * The model only ever proposes: every field is re-validated by cleanCaptureAction, project
+ * slugs must already exist (a new project comes back as projectName), and the client shows an
+ * editable preview before anything is applied. Throws AiUnavailableError when no model is
+ * configured — the caller then falls back to the deterministic parser.
+ */
+export async function extractActions(
+  deps: AiDeps,
+  transcript: string,
+): Promise<{ summary: string; actions: CaptureAction[]; provider: string; model: string }> {
+  const tz = deps.nag.timeZone;
+  const today = todayInTz(tz);
+  const weekday = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+  const known = deps.db.select({ slug: projects.slug, title: projects.title }).from(projects).where(eq(projects.status, "active")).all();
+  const r = await deps.ai.chat(
+    [
+      {
+        role: "system",
+        content:
+          `Today is ${weekday} ${today} (timezone ${tz}). Read a voice-note transcript (English, Arabic, or mixed) and split it into ` +
+          "the separate things the speaker means. Classify each one: task (something to do), reminder (remind me / don't forget), " +
+          "project (create/start a new project), note (an idea or fact to keep), log (something already done / diary). " +
+          "Keep titles short and in the speaker's language. Use absolute dates (YYYY-MM-DD) and 24h times (HH:mm); resolve " +
+          '"tomorrow", "next Friday", "غدا", "الجمعة القادمة" against today. priority: 1 urgent, 2 high, 3 normal (omit if unstated). ' +
+          `projectSlug: one of [${known.map((p) => p.slug).join(", ")}] only if clearly about it; projectName: a named project not in that list. ` +
+          'recurrence: "every day" / "every week" / "every friday" style, only if stated. tags: short words without #. ' +
+          'Reply with JSON only: {"summary":"one short sentence","actions":[{"kind":"task","title":"...","body":"...","dueDate":"YYYY-MM-DD","dueTime":"HH:mm","priority":2,"projectSlug":"slug","projectName":"...","tags":["x"],"recurrence":"every week"}]}. ' +
+          "Omit fields you don't know. Never invent dates. " +
+          GUARD,
+      },
+      { role: "user", content: `<transcript>${clip(transcript, 6000)}</transcript>` },
+    ],
+    { purpose: "extract", json: true, maxTokens: 900 },
+  );
+  const j = parseJsonReply<{ summary?: unknown; actions?: unknown }>(r.text);
+  const slugs = new Set(known.map((p) => p.slug));
+  const out: CaptureAction[] = [];
+  for (const raw of Array.isArray(j.actions) ? j.actions.slice(0, 20) : []) {
+    const a = cleanCaptureAction(raw);
+    if (!a) continue;
+    a.title = cleanTitle(a.title, 200);
+    if (a.title.length < 2) continue;
+    if (a.dueDate && a.dueDate < addDays(today, -1)) { a.dueDate = undefined; a.dueTime = undefined; }
+    if (a.projectSlug && !slugs.has(a.projectSlug)) { a.projectName ??= a.projectSlug; a.projectSlug = undefined; }
+    a.confidence = 0.8;
+    out.push(a);
+  }
+  return { summary: typeof j.summary === "string" ? clip(singleLine(j.summary), 240) : "", actions: out, provider: r.provider, model: r.model };
 }
 
 // ---------------------------------------------------------------- Photo → markdown

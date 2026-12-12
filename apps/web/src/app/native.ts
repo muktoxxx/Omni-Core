@@ -1,0 +1,135 @@
+/**
+ * Device glue: Android (Capacitor) local notifications + widget data + launch actions,
+ * and browser Web Push. Everything degrades quietly on plain web / Telegram.
+ */
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { api } from "../lib/api";
+
+interface OmniNativePlugin {
+  syncWidget(opts: { json: string }): Promise<void>;
+  consumeLaunch(): Promise<{ action?: string; text?: string }>;
+  startSpeech(opts: { language?: string }): Promise<{ transcript: string }>;
+}
+const OmniNative = registerPlugin<OmniNativePlugin>("OmniNative");
+
+export const isNative = () => Capacitor.isNativePlatform();
+
+/** Schedule phone notifications from the server's plan; replaces the previous set. */
+export async function syncNativeNotifications(): Promise<string> {
+  if (!isNative()) return "web";
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    const perm = await LocalNotifications.requestPermissions();
+    if (perm.display !== "granted") return "denied";
+    await LocalNotifications.createChannel({
+      id: "omnicore-due", name: "Task reminders", description: "Due and upcoming tasks",
+      importance: 4, visibility: 1,
+    }).catch(() => undefined);
+    const { schedule } = await api.notificationSchedule();
+    const pending = await LocalNotifications.getPending();
+    if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    if (schedule.length) {
+      await LocalNotifications.schedule({
+        notifications: schedule.map((n) => ({
+          id: n.id, title: n.title, body: n.body, channelId: "omnicore-due",
+          schedule: { at: new Date(n.at), allowWhileIdle: true },
+          extra: { url: n.url, taskId: n.taskId },
+          actionTypeId: "OMNICORE_TASK",
+        })),
+      });
+    }
+    await LocalNotifications.registerActionTypes({
+      types: [{
+        id: "OMNICORE_TASK",
+        actions: [
+          { id: "done", title: "Done" },
+          { id: "snooze", title: "Snooze 1h" },
+          { id: "open", title: "Open" },
+        ],
+      }],
+    }).catch(() => undefined);
+    return `scheduled:${schedule.length}`;
+  } catch {
+    return "error";
+  }
+}
+
+/** Notification taps / Done / Snooze from the Android shade. */
+export async function listenNativeNotifications(navigate: (url: string) => void) {
+  if (!isNative()) return;
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    await LocalNotifications.addListener("localNotificationActionPerformed", async (event) => {
+      const url = (event.notification.extra?.url as string) || "/";
+      const taskId = event.notification.extra?.taskId as string | undefined;
+      if (event.actionId === "done" && taskId) await api.action(taskId, "done").catch(() => undefined);
+      else if (event.actionId === "snooze" && taskId) await api.action(taskId, "snooze1h").catch(() => undefined);
+      else navigate(url);
+      void syncNativeNotifications();
+    });
+  } catch { /* not native */ }
+}
+
+/** Push today's data to the home-screen widgets (they refresh on app sync). */
+export async function syncWidgets() {
+  if (!isNative()) return;
+  try {
+    const [today, center] = await Promise.all([api.today(), api.notifications()]);
+    const next = [...center.dueToday, ...center.upcoming][0];
+    await OmniNative.syncWidget({
+      json: JSON.stringify({
+        date: today.date,
+        attention: today.attention.length,
+        later: today.later.length,
+        done: today.done.length,
+        overdue: center.overdue.length,
+        nextTitle: next?.title ?? "",
+        nextWhen: next ? `${next.dueDate ?? ""} ${next.dueTime ?? ""}`.trim() : "",
+        lines: [...center.overdue, ...center.dueToday].slice(0, 4).map((t) => `${t.dueTime ?? ""} ${t.title}`.trim()),
+        updatedAt: new Date().toISOString(),
+      }),
+    });
+  } catch { /* widget sync is best-effort */ }
+}
+
+/** Deep link / share-target / shortcut that launched the app, if any. */
+export async function consumeLaunch(): Promise<{ action?: string; text?: string }> {
+  if (!isNative()) return {};
+  try { return await OmniNative.consumeLaunch(); } catch { return {}; }
+}
+
+/** On-device speech recognition (Android). Rejects when unavailable. */
+export async function nativeSpeech(language = "en-US"): Promise<string> {
+  const r = await OmniNative.startSpeech({ language });
+  return r.transcript;
+}
+
+// ---------------------------------------------------------------- Web Push
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+export async function enableWebPush(): Promise<string> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "This browser doesn't support push notifications.";
+  const { publicKey, configured } = await api.vapid();
+  if (!configured || !publicKey) return "Server has no VAPID keys yet — see Settings → Notifications for the 2-minute setup.";
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return "Notification permission was not granted.";
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+  });
+  await api.pushSubscribe(sub.toJSON(), navigator.userAgent.slice(0, 60));
+  return "Browser notifications are on for this device.";
+}
+
+export async function disableWebPush(): Promise<string> {
+  if (!("serviceWorker" in navigator)) return "Nothing to turn off here.";
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => undefined); await sub.unsubscribe(); }
+  return "Browser notifications are off for this device.";
+}

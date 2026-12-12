@@ -18,11 +18,13 @@ import {
   TASK_LINE_RE,
 } from "../markdown/tasks.js";
 import { anchorId, sha256, slugify } from "../util/hash.js";
-import { localTimeHHMM, todayInTz } from "../util/time.js";
+import { isRealDate, isRealTime, localTimeHHMM, todayInTz } from "../util/time.js";
 import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 
 export class TaskNotFoundError extends Error {}
+/** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
+export class ValidationError extends Error {}
 /** A note was changed on disk since the client loaded it (optimistic concurrency). */
 export class NoteConflictError extends Error {
   constructor(readonly currentChecksum: string) {
@@ -101,8 +103,10 @@ export class TaskService {
   async update(id: string, patch: TaskPatch): Promise<Task> {
     if (patch.title !== undefined) {
       patch = { ...patch, title: singleLine(patch.title) };
-      if (!patch.title) throw new Error("Task title is empty");
+      if (!patch.title) throw new ValidationError("Task title is empty");
     }
+    if (patch.dueDate && !isRealDate(patch.dueDate)) throw new ValidationError(`"${patch.dueDate}" is not a real calendar date`);
+    if (patch.dueTime && !isRealTime(patch.dueTime)) throw new ValidationError(`"${patch.dueTime}" is not a real time (use HH:mm)`);
     const task = this.get(id);
     const note = task.noteId ? this.db.select().from(notes).where(eq(notes.id, task.noteId)).get() : undefined;
     const nowIso = new Date().toISOString();
@@ -199,7 +203,7 @@ export class TaskService {
    */
   async addSubtasks(id: string, titles: string[]): Promise<Task[]> {
     const clean = titles.map((t) => singleLine(t)).filter(Boolean).slice(0, 20);
-    if (!clean.length) throw new Error("No subtasks given");
+    if (!clean.length) throw new ValidationError("No subtasks given");
     const task = this.get(id);
     const note = task.noteId ? this.db.select().from(notes).where(eq(notes.id, task.noteId)).get() : undefined;
     if (!note) throw new Error("This task isn't in a note, so it can't have subtasks");
@@ -234,6 +238,7 @@ export class TaskService {
   }
 
   addRemark(id: string, text: string, source: Remark["source"]): Task {
+    if (!text.trim()) throw new ValidationError("Update text is empty");
     const task = this.get(id);
     const nowIso = new Date().toISOString();
     const remarks = [...task.remarks, { at: nowIso, text, source }];
@@ -244,7 +249,9 @@ export class TaskService {
   /** Create a task by writing it into a note, then indexing — the file stays the source of truth. */
   async create(input: CreateTaskInput): Promise<Task> {
     const meta = parseQuickAdd(input.text, this.timeZone);
-    if (!meta.title) throw new Error("Task title is empty");
+    if (!meta.title) throw new ValidationError("Task title is empty");
+    if (meta.dueDate && !isRealDate(meta.dueDate)) throw new ValidationError(`"${meta.dueDate}" is not a real calendar date`);
+    if (meta.dueTime && !isRealTime(meta.dueTime)) throw new ValidationError(`"${meta.dueTime}" is not a real time (use HH:mm)`);
     const today = todayInTz(this.timeZone);
     // A project with its own note (projects/<slug>.md) gets the task there; otherwise today's note + tag.
     const projectNote = input.projectSlug && !input.notePath ? `projects/${slugify(input.projectSlug)}.md` : undefined;
@@ -268,7 +275,7 @@ export class TaskService {
   /** Like create(), but a typed or pasted list ("1. a 2. b", one item per line) becomes one task per item. */
   async createMany(input: CreateTaskInput): Promise<Task[]> {
     const items = splitTaskList(input.text);
-    if (!items.length) throw new Error("Task title is empty");
+    if (!items.length) throw new ValidationError("Task title is empty");
     const out: Task[] = [];
     for (const text of items) out.push(await this.create({ ...input, text }));
     return out;
@@ -279,6 +286,7 @@ export class TaskService {
     const today = todayInTz(this.timeZone, now);
     const path = `daily/${today}.md`;
     const body = singleLine(text.trim().replace(/\r?\n/g, " ↩ "));
+    if (!body) throw new ValidationError("Log entry is empty");
     await this.withNote(path, today, (raw) => insertUnderHeading(raw, "Log", `- ${localTimeHHMM(this.timeZone, now)} ${body}`));
     return path;
   }
@@ -419,8 +427,8 @@ export class TaskService {
    */
   async createProject(rawName: string, now = new Date()): Promise<{ slug: string; path: string; created: boolean }> {
     const name = singleLine(rawName).replace(/^#?project\//i, "").trim();
-    const slug = slugify(name);
-    if (!slug) throw new Error("Project name is empty");
+    if (!name) throw new ValidationError("Project name is empty");
+    const slug = slugify(name) || `project-${sha256(name).slice(0, 8)}`;
     const path = `projects/${slug}.md`;
     const today = todayInTz(this.timeZone, now);
     let created = false;
@@ -438,6 +446,7 @@ export class TaskService {
   /** `/note Title\ncontent` → inbox/<slug>.md (append with a timestamp if it already exists). */
   async captureNote(rawTitle: string, content: string, now = new Date()): Promise<string> {
     const title = singleLine(rawTitle);
+    if (!title) throw new ValidationError("Note title is empty");
     const today = todayInTz(this.timeZone, now);
     const path = `inbox/${slugify(title) || `note-${Date.now()}`}.md`;
     await this.indexer.lock.run(path, async () => {

@@ -96,3 +96,22 @@ The web app and the Mini App are the same React screens (`apps/web/src/app/`) in
 ### D22 · Delete = remove the lines, Undo = put them back (0.6)
 Deleting a task removes its line and everything indented under it; the block is kept in memory for 15 minutes for Undo, and the index's "graveyard" restores the same task id (so updates and reminder history come back). Notes go to `.trash/` (Obsidian's convention), never erased.
 **Why:** file-first means the file is the truth; a soft-delete flag would leave the task visible in Obsidian.
+
+### D23 · Capture always previews, parser always available (0.7)
+Voice/text capture proposes structured actions (task/reminder/project/note/log) and applies
+nothing until the user confirms an editable preview. Understanding uses the configured AI
+model when present (strict validation of every field) and falls back to a deterministic
+English/Arabic rule parser, so capture works with `AI_PROVIDER=none` and no keys.
+Transcription is pluggable in the same spirit: client transcript first, then optional
+Whisper API (`STT_*`), then optional local command (`STT_COMMAND`, no shell). Recordings
+and transcripts are kept in the vault for audit.
+**Why:** model output is untrusted and often unavailable; a capture button that fails
+without keys or silently creates wrong tasks would not be used daily.
+
+### D24 · Polite notifications beside Telegram nagging (0.7)
+Android local notifications and optional Web Push (VAPID) share quiet hours, pause and
+lead-time settings with the Telegram engine instead of running their own rules. Widget
+data is written by the app on sync (SharedPreferences), so widgets are as fresh as the
+last sync and need no server credentials on the home screen.
+**Why:** three channels with three rule sets would fight; one set of preferences keeps
+"quiet" meaning quiet everywhere.

@@ -18,6 +18,20 @@ function WebApp() {
   return <AppFrame onSignOut={me.data.mode === "open" ? undefined : () => void signOut()} />;
 }
 
+// PWA: offline shell + push + "new version" prompt (web only; Capacitor serves its own files).
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("/sw.js").then((reg) => {
+    reg.addEventListener("updatefound", () => {
+      const worker = reg.installing;
+      worker?.addEventListener("statechange", () => {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          window.dispatchEvent(new CustomEvent("omnicore-update-ready", { detail: reg }));
+        }
+      });
+    });
+  }).catch(() => undefined);
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
