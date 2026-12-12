@@ -3,7 +3,7 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-12-12 · version 0.7.0 · branch `iggy/daily-use-fixes` (not pushed; owner said expand before pushing)._
+_Last updated: 2026-12-12 · version 0.7.0 · branch `iggy/daily-use-fixes`, pushed as PR #1 (not merged)._
 
 ## Where things stand
 
@@ -14,7 +14,22 @@ local notifications (`apps/web/android/`, `apps/web/src/app/native.ts`), PWA ser
 worker + Web Push, and a GitHub-Releases update system that attaches the APK on version
 tags. Optional env: `STT_*` (transcription), `VAPID_*` (browser push); signing secrets
 unchanged. Device-only behaviour (widgets, shade actions, on-device speech) still needs
-a real phone + a GitHub Actions run to verify.
+a real phone + a GitHub Actions run to verify. The three workflow files could
+not be pushed by the automation account (no `workflows` permission) — copies
+are with the owner to add to the branch; until then the Android APK workflow
+does not appear in Actions.
+
+CI hardening (2026-12-12, after PR #1's security step failed with gated logs):
+fastify 5.12.8 → 5.12.9 (three advisories published 2026-12-11); grammY now
+uses Node native fetch (`telegramFetch` in `apps/server/src/telegram/bot.ts`)
+so node-fetch's unpatched CVE-2026-146588 path is never exercised — the audit
+check allowlists that one advisory with a review date and verifies the
+mitigation is present; an inconclusive `npm audit` now warns locally and
+fails in CI instead of silently reading as 0. Auth throttling is an
+`AuthGate` (`apps/server/src/security.ts`): per-IP lock is absolute, the
+global failure budget blocks fresh-IP guessing (no oracle) but honours
+sessions and correct tokens from IPs with a recent successful login, so a
+distributed attack cannot lock the owner out.
 
 
 

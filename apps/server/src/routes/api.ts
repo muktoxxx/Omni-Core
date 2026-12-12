@@ -48,7 +48,7 @@ import type { AppContext } from "../context.js";
 import { SettingError } from "../settings.js";
 import { backupNow, listBackups } from "../snapshot.js";
 import { getMiniAppUrl } from "../telegram/format.js";
-import { AuthThrottle, tokenMatches } from "../security.js";
+import { AuthGate, tokenMatches } from "../security.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
 import { checkForUpdate, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
@@ -106,11 +106,12 @@ declare module "fastify" {
 
 export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { telegramStatus?: () => string } = {}) {
   const { db, config } = ctx;
-  const throttle = new AuthThrottle();
-  // Global cap too: rotating IPs (or spoofed proxy headers) must not reset the budget.
-  const globalThrottle = new AuthThrottle(50, 5 * 60_000, 5 * 60_000);
-  const locked = (key: string) => throttle.isLocked(key) || globalThrottle.isLocked("global");
-  const failed = (key: string) => { throttle.fail(key); globalThrottle.fail("global"); };
+  // Per-IP throttle + global failure budget (rotating IPs / spoofed proxy
+  // headers must not reset the guessing budget). See AuthGate for how a
+  // global lock avoids both owner lockout and a guessing oracle.
+  const gate = new AuthGate();
+  const tooMany = (reply: { status: (n: number) => { send: (b: unknown) => unknown } }) =>
+    reply.status(429).send({ error: "too_many_failed_attempts" });
   const clientKey = (req: FastifyRequest) =>
     (config.TRUST_PROXY && typeof req.headers["cf-connecting-ip"] === "string" && req.headers["cf-connecting-ip"]) || req.ip;
 
@@ -150,27 +151,32 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
 
   app.post("/session", async (req, reply) => {
     const key = clientKey(req);
-    if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+    if (gate.ipLocked(key)) return tooMany(reply);
     const { token } = z.object({ token: z.string().min(1).max(512) }).parse(req.body);
     if (authOpen) return { ok: true, mode: "open" };
     if (!tokenMatches(`Bearer ${token}`, config.API_TOKEN!)) {
-      failed(key);
-      return reply.status(401).send({ error: "unauthorized" });
+      gate.fail(key);
+      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
     }
+    if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
+    gate.succeed(key);
     setSessionCookie(req, reply, config, newWebSession());
     return { ok: true, mode: "web" };
   });
 
   app.post("/session/telegram", async (req, reply) => {
     const key = clientKey(req);
-    if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+    if (gate.ipLocked(key)) return tooMany(reply);
     if (!config.TELEGRAM_BOT_TOKEN) return reply.status(404).send({ error: "telegram_disabled" });
     const { initData } = z.object({ initData: z.string().min(1).max(8192) }).parse(req.body);
     const user = validateInitData(initData, config.TELEGRAM_BOT_TOKEN);
     if (!user || !config.TELEGRAM_ALLOWED_USER_IDS.includes(user.id)) {
-      failed(key);
-      return reply.status(401).send({ error: "unauthorized" });
+      gate.fail(key);
+      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
     }
+    // Valid signed initData cannot be guessed, so it bypasses a global lock
+    // like a session does (see AuthGate).
+    gate.succeed(key);
     setSessionCookie(req, reply, config, newTgSession(user.id));
     return { ok: true, mode: "tg", user: { id: user.id, firstName: user.first_name ?? null } };
   });
@@ -185,14 +191,19 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.addHook("onRequest", async (req, reply) => {
       if (authOpen) return;
       const key = clientKey(req);
-      if (locked(key)) return reply.status(429).send({ error: "too_many_failed_attempts" });
+      if (gate.ipLocked(key)) return tooMany(reply);
       if (req.headers.authorization) {
-        if (tokenMatches(req.headers.authorization, config.API_TOKEN!)) return;
-        failed(key);
-        return reply.status(401).send({ error: "unauthorized" });
+        if (tokenMatches(req.headers.authorization, config.API_TOKEN!)) {
+          if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
+          gate.succeed(key);
+          return;
+        }
+        gate.fail(key);
+        return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
       }
       const s = verifySession(config, readCookie(req));
       if (!s) return reply.status(401).send({ error: "unauthorized" });
+      gate.succeed(key);
       // Cookie-authenticated writes must come from our own front-end (CSRF defence on top of SameSite).
       if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-omnicore"] !== "1") {
         return reply.status(403).send({ error: "csrf" });

@@ -5,6 +5,8 @@ section for a tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+- **Security**: fastify updated to 5.12.9 (advisories published 2026-12-11); Telegram bot now uses Node's native fetch instead of node-fetch (CVE-2026-146588, no fixed release); a distributed password-guessing attack can no longer lock the owner out — existing sessions and logins from recently-used networks keep working while fresh-IP guessing stays throttled.
+
 ## [0.7.0] — 2026-12-12 · Voice capture, notifications, widgets, daily use
 
 - **Voice & quick add**: record or type in English/Arabic (mixed works); tasks, reminders, projects, notes and log entries are extracted with dates, times, priority, project, tags and recurrence, shown as an editable preview, and applied only on tap. Works with no keys and `AI_PROVIDER=none` (on-device speech + built-in parser); optional Whisper API (`STT_BASE_URL`/`STT_API_KEY`/`STT_MODEL`) or local command (`STT_COMMAND`) transcribes uploads; the AI model is used when configured, always validated, always with parser fallback. Original transcript + recording kept in the vault.

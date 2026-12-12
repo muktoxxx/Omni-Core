@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-12 · version 0.7.0 (branch `iggy/daily-use-fixes`, not yet pushed)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-12 · version 0.7.0 (branch `iggy/daily-use-fixes`, PR #1 open)._ Update this file whenever you finish, start or drop something.
 
 ## 0.7 daily-use expansion (2026-12-12)
 
@@ -11,6 +11,14 @@ agenda/focus/triage/review/habits, offline queue, PWA service worker, JSON/calen
 export. Verified: build, core 128 + server 83 unit tests, e2e 58/58, security 26/26,
 AI 25/25, live local deployment exercised. NOT verified: real Android device
 (widgets/notifications/speech), GitHub Actions APK run, live Web Push delivery.
+
+CI hardening after PR #1: fastify 5.12.9, native fetch for grammY
+(node-fetch CVE-2026-146588), honest npm-audit check (inconclusive ≠ 0;
+one justified allowlist entry), AuthGate global-lock design (owner not
+DoS-locked, no fresh-IP oracle), flake hardening in the security suite.
+Verified: core 128 + server 88 unit, e2e 58/58, security 26/26 (UTC +
+America/New_York), AI 25/25. Local npm audit inconclusive (registry policy);
+CI enforces it.
 
 ## Status by phase
 
