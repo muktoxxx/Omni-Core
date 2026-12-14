@@ -5,6 +5,8 @@ section for a tag as the GitHub Release notes.
 
 ## [Unreleased]
 
+- **Deploy**: dedicated `docker-compose.coolify.yml` for Coolify (named volumes, no published host port, `API_TOKEN` required, no updater helper); `TRUST_PROXY` is now env-driven and defaults to **false** in the stock compose file — set `TRUST_PROXY=true` in `.env` only behind Cloudflare Tunnel/quicktunnel or another proxy you control (existing tunnel installs: add it, or client IPs/auth throttling will see only the tunnel); `scripts/install.sh` checks Docker daemon/port conflicts and respects `OMNICORE_IMAGE` (pull + `--no-build`); `.env.example` documents the VM/Coolify settings; docs corrected (public repo, GHCR `:edge` until the first `vX.Y.Z` tag — no `:latest` yet).
+
 - **Security**: fastify updated to 5.12.9, @fastify/static to 10.1.12, glob to 14.0.9, and other production dependencies refreshed within their declared ranges (advisories published Nov–Dec 2026); Telegram bot now uses Node's native fetch instead of node-fetch (CVE-2026-146588, no fixed release); a distributed password-guessing attack can no longer lock the owner out — existing sessions and logins from recently-used networks keep working while fresh-IP guessing stays throttled.
 
 ## [0.7.0] — 2026-12-12 · Voice capture, notifications, widgets, daily use

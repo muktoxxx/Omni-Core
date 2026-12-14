@@ -11,6 +11,12 @@
 #   updater      the Update button in Settings (a small helper that runs scripts/update.sh for you)
 #
 # Update:  Settings → Update (with the updater profile), or scripts/update.sh, or: git pull && docker compose up -d --build
+# Manual build hanging on "resolving provenance for metadata file"? Prefix it:
+#   BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker compose up -d --build   (install/update scripts set this themselves)
+# Prebuilt image instead of building: set OMNICORE_IMAGE in .env, then
+#   docker compose pull && docker compose up -d --no-build
+# (plain `docker compose up -d` with build: present may rebuild locally.)
+# Coolify: use docker-compose.coolify.yml, not this file.
 
 services:
   omnicore-app:
@@ -33,7 +39,11 @@ services:
       VAULT_PATH: /vault
       HOST: 0.0.0.0
       PORT: "3000"
-      TRUST_PROXY: "true"   # requests arrive via cloudflared; the port is only published on 127.0.0.1
+      # Only set TRUST_PROXY=true in .env when every request arrives through a proxy you
+      # control (Cloudflare Tunnel/quicktunnel, Coolify) AND the port is not directly
+      # reachable. With LISTEN=0.0.0.0 on a LAN, leave it false: forwarded-IP headers
+      # from direct clients are spoofable and would weaken auth throttling.
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
       OMNICORE_PROFILES: ${COMPOSE_PROFILES:-}   # lets the app find the bundled Ollama / Redis
     extra_hosts:
       - "host.docker.internal:host-gateway"   # Ollama on the host instead: OLLAMA_BASE_URL=http://host.docker.internal:11434
@@ -46,7 +56,7 @@ services:
       omnicore-redis: { condition: service_started, required: false }
 
   omnicore-ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:latest   # floating on purpose: model runner updates are frequent; pin a tag here if you need reproducibility
     container_name: omnicore_ollama
     restart: unless-stopped
     profiles: ["ai"]
@@ -63,7 +73,7 @@ services:
 
   # In the Cloudflare Zero Trust dashboard, point the tunnel's public hostname at http://omnicore-app:3000
   omnicore-tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest   # floating on purpose: tunnel client; pin a tag here if you need reproducibility
     container_name: omnicore_tunnel
     restart: unless-stopped
     profiles: ["tunnel"]
@@ -76,7 +86,7 @@ services:
   # Quick tunnel: a temporary public https address without a Cloudflare account. The app reads
   # the address from the metrics port and sets the Telegram Mini App button to it.
   omnicore-quicktunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest   # floating on purpose: tunnel client; pin a tag here if you need reproducibility
     container_name: omnicore_quicktunnel
     restart: unless-stopped
     profiles: ["quicktunnel"]
@@ -85,7 +95,7 @@ services:
       - omnicore-app
 
   omnicore-redis:
-    image: redis:7-alpine
+    image: redis:7-alpine   # major-pinned
     container_name: omnicore_redis
     restart: unless-stopped
     profiles: ["redis"]
@@ -96,7 +106,7 @@ services:
   # Settings → "Update now". Idle until you tap it; then it runs scripts/update.sh (backup first,
   # health check, automatic rollback) on this checkout, as the folder's owner. It needs the Docker
   # socket to rebuild/restart the app, which gives it control of Docker on this machine. Your home
-  # folder is mounted read-only only so git can use your SSH key / credentials for the private repo.
+  # folder is mounted read-only only so git can use your SSH key / credentials for git fetch credentials.
   omnicore-updater:
     build: docker/updater
     image: omnicore-updater:local

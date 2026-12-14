@@ -101,8 +101,8 @@ body { margin: 0; background: var(--tg-bg); color: var(--tg-fg); font-family: va
   background: var(--tg-bg);
   color: var(--tg-fg);
   min-height: var(--tg-viewport-stable-height, 100vh);
-  padding-top: var(--tg-content-safe-area-inset-top, 0px);
-  padding-bottom: var(--tg-safe-area-inset-bottom, 0px);
+  padding-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px));
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
 }
 textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 0.8; }
 .no-scrollbar { scrollbar-width: none; }

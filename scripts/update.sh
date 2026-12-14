@@ -18,6 +18,14 @@ set -Eeuo pipefail
 
 DIR="${OMNICORE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$DIR"
+
+# Self-hosted build: skip Buildx's default provenance attestation. It adds a
+# "resolving provenance for metadata file" step that can grind for minutes on
+# slow disks and buys nothing for a locally-built, never-pushed image.
+# Override with BUILDX_NO_DEFAULT_ATTESTATIONS=0 if you want attestations.
+: "${BUILDX_NO_DEFAULT_ATTESTATIONS:=1}"
+export BUILDX_NO_DEFAULT_ATTESTATIONS
+
 STATE_DIR="$DIR/data/.update"
 mkdir -p "$STATE_DIR"
 

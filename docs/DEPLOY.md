@@ -2,30 +2,19 @@
 
 Short version: clone → `cp .env.example .env` → fill in → `docker compose up -d`. Everything else below is detail.
 
-## 1. Put the code on GitHub (once)
+## 1. What GitHub publishes
 
-From your development folder (Windows: Git Bash or PowerShell):
+The repo is public: <https://github.com/muktoxxx/Omni-Core>. GitHub Actions
+(`.github/workflows/`) does:
 
-```bash
-git init -b main
-git add -A
-git update-index --chmod=+x scripts/install.sh scripts/update.sh   # Windows doesn't record the executable bit
-git commit -m "OmniCore 0.5.1"
-git tag v0.5.1
-# create an empty PRIVATE repo on github.com first (no README), then:
-git remote add origin https://github.com/muktoxxx/Omni-Core.git
-git push -u origin main --tags
-```
-
-`.gitattributes` keeps Linux line endings for the scripts, and `.gitignore` already keeps `.env`, `/data/`, `/vault/` and build output out of git. Check `git status` before the first push anyway: your notes and tokens must never be committed.
-
-What GitHub does from then on (`.github/workflows/`):
 - **CI** on every push and PR: build, all unit/E2E/security/AI suites, a Docker image smoke test.
 - **Release image** on every push to `main` (`:edge`) and every `vX.Y.Z` tag (`:X.Y.Z`, `:X.Y`, `:latest`):
   - multi-arch (amd64 + arm64) images go to `ghcr.io/muktoxxx/omni-core`;
-  - tags also create a GitHub Release with notes taken from `CHANGELOG.md`.
+  - tags also create a GitHub Release (notes from `CHANGELOG.md`) with the Android APK attached.
 
-The image is private if the repo is private. The server then needs `docker login ghcr.io` (below), or you can make the package public in GitHub → Packages.
+Until the first `vX.Y.Z` tag is pushed there is **no `:latest` image** — only
+`:edge`, which moves with every push to `main`. Build from source (below) is
+the primary path until then; use `:edge` only if you accept moving main.
 
 ## 2. Install on the server
 
@@ -48,8 +37,6 @@ docker compose up -d      # the first start builds the app: a few minutes
 cat data/api-token        # web password (unless you set API_TOKEN yourself)
 ```
 
-Private repo? GitHub asks for a password on `git clone`. Use a [fine-grained token](https://github.com/settings/personal-access-tokens) with read access to this one repo, or add a read-only deploy key (repo → Settings → Deploy keys) and clone with `git@github.com:<you>/omnicore.git`.
-
 **Changing settings later:** edit `.env`, then `docker compose up -d`. Only what changed restarts.
 
 ### What to put in `.env`
@@ -62,7 +49,8 @@ Private repo? GitHub asks for a password on `git clone`. Use a [fine-grained tok
 | Mini App + phone access, quickly | `COMPOSE_PROFILES=quicktunnel` | A free `https://….trycloudflare.com` address, no account or domain. The bot sends you the link and sets the **Open** button. The address changes whenever the tunnel restarts. Good for trying it out. |
 | Access from anywhere, permanently | `COMPOSE_PROFILES=tunnel`, `CLOUDFLARE_TUNNEL_TOKEN=` | Your own domain, behind Cloudflare Access. See below. |
 | Telegram Mini App on your domain | `PUBLIC_URL=https://tg.yourdomain.com` | With `tunnel`; see below. |
-| Web app from other devices at home | `LISTEN=0.0.0.0` | Then `http://<server-ip>:3000`. Plain http, so keep it to your own network. |
+| Web app from other devices at home | `LISTEN=0.0.0.0` | Then `http://<server-ip>:3000`. Plain http, so keep it to your own network. Leave `TRUST_PROXY` unset/false for direct access. |
+| Behind Cloudflare Tunnel / quicktunnel | `TRUST_PROXY=true` | Only when every request arrives through the tunnel and the port is not directly reachable; identifies clients by `CF-Connecting-IP` for auth throttling. Never combine with direct `LISTEN=0.0.0.0` exposure. |
 
 Several extras: `COMPOSE_PROFILES=ai,quicktunnel`. The Telegram Mini App needs an https address, which is why it only appears with `quicktunnel` or `tunnel`.
 
@@ -93,7 +81,7 @@ Existing Obsidian vault? Change `./vault:/vault` in `docker-compose.yml` to its 
 
 **With a button:** add `updater` to `COMPOSE_PROFILES` in `.env` (e.g. `COMPOSE_PROFILES=quicktunnel,updater`) and run `docker compose up -d` once. Then use **Settings → App & updates → Check for updates / Update now**. The button runs the same `scripts/update.sh --yes` shown below, through a small helper container (`docker/updater/`):
 - it gets the Docker socket, so it can rebuild and restart the app (that means it controls Docker on this machine);
-- it mounts your home folder read-only so `git fetch` can use your SSH key or saved credentials for the private repo (another home: `UPDATER_HOME=/home/you` in `.env`);
+- it mounts your home folder read-only so `git fetch` can use your SSH key or saved credentials (another home: `UPDATER_HOME=/home/you` in `.env`);
 - it runs as the owner of the checkout, so the files stay yours;
 - it does nothing until you tap a button. The app and the helper talk through `data/.update/` (`request.json`, `status.json`, `last.log`).
 
@@ -128,10 +116,15 @@ scripts/update.sh --rollback       # back to the version before the last update
 **Prebuilt images instead of building on the server** (faster, good for a Raspberry Pi):
 
 ```bash
-echo "OMNICORE_IMAGE=ghcr.io/muktoxxx/omni-core:latest" >> .env
-echo <a GitHub token with read:packages> | docker login ghcr.io -u <you> --password-stdin   # private repos only
-scripts/update.sh
+echo "OMNICORE_IMAGE=ghcr.io/muktoxxx/omni-core:edge" >> .env   # :latest/:X.Y.Z only exist after a vX.Y.Z tag
+scripts/update.sh        # pulls and restarts with --no-build, with backup + rollback
+# by hand, the equivalent is:
+docker compose pull && docker compose up -d --no-build
 ```
+
+Note: with `OMNICORE_IMAGE` set, a plain `docker compose up -d` may still
+rebuild locally because the compose file also has a `build:` section — use
+`--no-build` (or `scripts/update.sh` / `scripts/install.sh`, which handle it).
 
 **Automatic updates** (optional): a weekly systemd timer.
 
@@ -153,7 +146,34 @@ WantedBy=timers.target
 
 `sudo systemctl enable --now omnicore-update.timer`. Releases are tested in CI, and the script rolls back on failure. Even so, a weekly timer at a quiet hour is safer than a nightly one.
 
-## 4. Without Docker (node mode)
+## 4. Coolify (VM with Coolify installed)
+
+Use the dedicated **`docker-compose.coolify.yml`** — not the stock
+`docker-compose.yml`, which uses bind mounts, fixed container names, a
+published host port, and optional profiles (including the docker.sock
+updater) that don't belong in Coolify.
+
+1. Coolify → New Resource → Application → GitHub repo `muktoxxx/Omni-Core`,
+   branch `main`, Build Pack **Docker Compose**, compose file
+   `docker-compose.coolify.yml`.
+2. Assign your HTTPS domain to service `omnicore-app`, port `3000`.
+3. Environment variables in Coolify: `API_TOKEN` (**required**, 16+ chars —
+   the compose file refuses to start without it), `TIMEZONE`, and optionally
+   `PUBLIC_URL=https://<your-domain>` (Mini App), `TELEGRAM_BOT_TOKEN`,
+   `TELEGRAM_ALLOWED_USER_IDS`. AI is off by default (`AI_PROVIDER=none`;
+   voice capture still works); point `OLLAMA_BASE_URL`/`AI_BASE_URL` at a
+   separate service to enable it.
+4. Deploy. Data lives in named volumes `omnicore-data`, `omnicore-vault`,
+   `omnicore-config` — confirm they appear in Coolify's storage UI and back
+   them up (VM snapshot / Coolify backup / restic).
+5. Update = back up first, then Redeploy in Coolify. There is no updater
+   helper in this compose file, on purpose.
+
+`TRUST_PROXY` defaults to `true` in the Coolify compose because the app is
+only reachable through Coolify's proxy (no host port is published). If you
+publish the port directly, set `TRUST_PROXY=false`.
+
+## 5. Without Docker (node mode)
 
 ```bash
 git clone https://github.com/muktoxxx/Omni-Core.git /opt/omnicore && cd /opt/omnicore
@@ -178,7 +198,7 @@ WantedBy=multi-user.target
 
 `sudo systemctl enable --now omnicore`. `scripts/update.sh` detects node mode and restarts the unit; give your user passwordless `sudo systemctl restart omnicore`, or set `OMNICORE_RESTART_CMD`.
 
-## 5. Backups and restore
+## 6. Backups and restore
 
 ```bash
 docker compose exec omnicore-app node apps/server/dist/backup.js          # snapshot now
@@ -193,7 +213,7 @@ Node mode: `npm run backup`, `node apps/server/dist/backup.js --restore data/bac
 
 Snapshots keep the newest 20 (`--keep N`). The **vault is plain files**: back it up with git, Syncthing, your NAS or restic. The database holds what isn't in the files (remarks, reminder history, snoozes, the AI index), so copy `data/backups/` off the machine too.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Fix |
 |---|---|

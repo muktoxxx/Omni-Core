@@ -68,6 +68,7 @@ That's it. To turn something on, edit `.env` and run `docker compose up -d` agai
 | Telegram Mini App + phone access, instantly | `COMPOSE_PROFILES=quicktunnel` (no Cloudflare account; the bot sends you the https link) |
 | Your own domain, permanent | `COMPOSE_PROFILES=tunnel` + `CLOUDFLARE_TUNNEL_TOKEN` |
 | Web app on your home network | `LISTEN=0.0.0.0`, then open `http://<server-ip>:3000` |
+| Deploy in Coolify | Build Pack "Docker Compose", compose file `docker-compose.coolify.yml`, set `API_TOKEN` in Coolify (see [docs/DEPLOY.md](docs/DEPLOY.md#4-coolify-vm-with-coolify-installed)) |
 
 Combine extras with commas: `COMPOSE_PROFILES=ai,quicktunnel`.
 
@@ -81,7 +82,7 @@ scripts/update.sh          # shows what's new → backs up the DB → updates �
 
 (The bare-bones way also works: `git pull && docker compose up -d --build`. You just don't get the backup and automatic rollback.)
 
-It works for a git checkout built on the server (default), for prebuilt GitHub images (`OMNICORE_IMAGE`), and for plain Node + systemd. The app checks `muktoxxx/Omni-Core` releases by default (`UPDATE_CHECK_REPO=` turns it off) and tells you when a release — including the Android APK — is out. Details: [docs/DEPLOY.md#3-update](docs/DEPLOY.md#3-update).
+It works for a git checkout built on the server (default), for prebuilt GitHub images (`OMNICORE_IMAGE=ghcr.io/muktoxxx/omni-core:edge` — `:latest` exists only after a `vX.Y.Z` tag; by hand: `docker compose pull && docker compose up -d --no-build`), and for plain Node + systemd. The app checks `muktoxxx/Omni-Core` releases by default (`UPDATE_CHECK_REPO=` turns it off) and tells you when a release — including the Android APK — is out. Details: [docs/DEPLOY.md#3-update](docs/DEPLOY.md#3-update).
 
 ## Develop
 

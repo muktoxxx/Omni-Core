@@ -1,0 +1,76 @@
+# OmniCore on Coolify (Docker Compose build pack).
+#
+# In Coolify: New Resource -> Application -> GitHub repo muktoxxx/Omni-Core,
+# branch main, Build Pack "Docker Compose", compose file
+# docker-compose.coolify.yml. Assign your HTTPS domain to service
+# omnicore-app port 3000, set API_TOKEN (required, 16+ chars) and TIMEZONE
+# in Coolify's Environment Variables, then Deploy.
+#
+# Differences from docker-compose.yml (plain VM): named volumes instead of
+# bind mounts, no fixed container names, no host port published (Coolify's
+# proxy routes the domain), no updater helper (update = redeploy in Coolify
+# after a backup). Back up the three named volumes.
+
+services:
+  omnicore-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATABASE_PATH: /data/app.db
+      VAULT_PATH: /vault
+      TIMEZONE: ${TIMEZONE:-Asia/Riyadh}
+      # Required in Coolify: reading a generated token out of a named volume
+      # is awkward, so set your own long password here.
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in Coolify environment variables}
+      # Only reachable through Coolify's proxy, so forwarded client IPs are
+      # the proxy's. Set TRUST_PROXY=false if you publish the port directly.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      # No bundled Ollama here: "none" keeps AI off (voice parser still
+      # works). Point OLLAMA_BASE_URL/AI_BASE_URL at a separate service/VM
+      # and set AI_PROVIDER=ollama|openai to turn it on.
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-llama3.2:3b}
+      AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-nomic-embed-text}
+      AI_VISION_MODEL: ${AI_VISION_MODEL:-}
+      STT_BASE_URL: ${STT_BASE_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-whisper-1}
+      STT_LANGUAGE: ${STT_LANGUAGE:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
+      UPDATE_CHECK_REPO: ${UPDATE_CHECK_REPO:-muktoxxx/Omni-Core}
+      PUID: ${PUID:-}
+      PGID: ${PGID:-}
+    volumes:
+      - omnicore-data:/data
+      - omnicore-vault:/vault
+      - omnicore-config:/config
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+volumes:
+  omnicore-data:
+  omnicore-vault:
+  omnicore-config:

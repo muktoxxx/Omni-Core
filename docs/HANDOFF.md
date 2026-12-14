@@ -14,10 +14,11 @@ local notifications (`apps/web/android/`, `apps/web/src/app/native.ts`), PWA ser
 worker + Web Push, and a GitHub-Releases update system that attaches the APK on version
 tags. Optional env: `STT_*` (transcription), `VAPID_*` (browser push); signing secrets
 unchanged. Device-only behaviour (widgets, shade actions, on-device speech) still needs
-a real phone + a GitHub Actions run to verify. The three workflow files could
-not be pushed by the automation account (no `workflows` permission) — copies
-are with the owner to add to the branch; until then the Android APK workflow
-does not appear in Actions.
+a real phone + a GitHub Actions run to verify. The workflow files were uploaded by the owner (automation account has no
+`workflows` permission). Android APK workflow runs on `main`: SDK/Node/resource
+failures fixed 2026-12-12 (setup-android `tools` package, Node 24 for
+Capacitor CLI 9, escaped apostrophes in strings.xml, commit `d91f5d8`);
+Gradle dexing/packaging and on-phone behaviour still unverified.
 
 CI hardening (2026-12-12, after PR #1's security step failed with gated logs):
 fastify 5.12.8 → 5.12.9 (advisories published 2026-12-11), @fastify/static → 10.1.12 (CVE-2026-130811), glob → 14.0.9 (CVE-2026-144291), plus within-range production dependency updates (`npm update --omit=dev` equivalent of audit fix); grammY now
@@ -41,7 +42,7 @@ OmniCore is built, tested and running on the owner's server.
   - on the owner's Linux box at `~/app`, with Docker Compose and Cloudflare Tunnel to their domain;
   - `PUBLIC_URL` turns on the Mini App;
   - the bot is configured with their Telegram id.
-- **Repo**: private GitHub repo. CI runs the tests. Tagging `vX.Y.Z` publishes a GitHub Release whose notes come from `CHANGELOG.md`.
+- **Repo**: public GitHub repo (`muktoxxx/Omni-Core`). CI runs the tests. Tagging `vX.Y.Z` publishes a GitHub Release (notes from `CHANGELOG.md`, APK attached); GHCR `:edge` tracks `main`, `:latest`/semver only after a tag (none pushed yet).
 
 ### Verified (2026-11-15: `npm run verify` + browser walkthrough; Docker 2026-11-14)
 | Check | Result |
@@ -92,3 +93,11 @@ The rules for AI assistants are in `AGENTS.md`, `GEMINI.md` and `.agents/rules/`
 ## Session log
 - **2026-11-15 (Claude)**: lists typed as `1. … 2. …` / one per line become separate tasks; Settings → Update button via the optional `updater` helper (Docker-tested with a stand-in image, see NOT verified).
 - **2026-11-11 → 11-14 (Claude)**: phases 1–5, then 0.5.1 one-step deploy, 0.5.2 button-driven Telegram + quick tunnel, 0.5.3 Mini App suggestions, 0.6.0 one app + settings + delete + plain words; `npm run verify`, pre-push hook, Antigravity rules and workflows.
+
+- **2026-12-12 (deploy hardening)**: `docker-compose.coolify.yml` added
+  (named volumes, expose-only, `API_TOKEN` required, no updater);
+  stock compose `TRUST_PROXY` now env-driven, default false (tunnel users
+  must set `TRUST_PROXY=true` in `.env`); `install.sh` checks daemon/port
+  and respects `OMNICORE_IMAGE`; `.env.example`/DEPLOY/README corrected
+  (public repo, `:edge` vs `:latest`). NOT verified: live Coolify deploy,
+  Proxmox VM deploy, Docker image build in the audit environment (no daemon).

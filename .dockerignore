@@ -9,3 +9,12 @@ config
 **/*.tsbuildinfo
 tests/.run
 .git
+# Not needed to build/run the server image (Dockerfile copies packages/ + apps/;
+# keep apps/web/src etc. — only the Android project and non-runtime trees go)
+apps/web/android
+docs
+demo
+tests
+.agents
+.github
+*.md

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-12 · version 0.7.0 (branch `iggy/daily-use-fixes`, PR #1 open)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-12 · version 0.7.0 (PR #1 merged to `main`)._ Update this file whenever you finish, start or drop something.
 
 ## 0.7 daily-use expansion (2026-12-12)
 
@@ -19,6 +19,11 @@ DoS-locked, no fresh-IP oracle), flake hardening in the security suite.
 Verified: core 128 + server 88 unit, e2e 58/58, security 26/26 (UTC +
 America/New_York), AI 25/25. Local npm audit inconclusive (registry policy);
 CI enforces it.
+
+Deploy hardening (2026-12-12): Coolify compose file, env-driven
+`TRUST_PROXY` (default false), hardened `install.sh`, expanded
+`.env.example`, corrected GHCR/public-repo docs. NOT verified: live
+Coolify/Proxmox VM deployment.
 
 ## Status by phase
 
