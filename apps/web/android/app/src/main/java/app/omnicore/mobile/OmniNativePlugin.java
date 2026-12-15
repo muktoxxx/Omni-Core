@@ -72,6 +72,12 @@ public class OmniNativePlugin extends Plugin {
     public void consumeLaunch(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(LAUNCH_PREFS, Context.MODE_PRIVATE);
         JSObject ret = new JSObject();
+        // Stale share/deep-link (e.g. sat behind the login wall): ignore it.
+        if (System.currentTimeMillis() - prefs.getLong("at", 0) > 10 * 60_000L) {
+            prefs.edit().clear().apply();
+            call.resolve(ret);
+            return;
+        }
         String action = prefs.getString("action", null);
         String text = prefs.getString("text", null);
         if (action != null) ret.put("action", action);
@@ -102,10 +108,14 @@ public class OmniNativePlugin extends Plugin {
             return;
         }
         final String language = call.getString("language", Locale.getDefault().toLanguageTag());
+        if (getActivity() == null) { call.reject("Speech recognition is not available right now."); return; }
+        final java.util.concurrent.atomic.AtomicBoolean settled = new java.util.concurrent.atomic.AtomicBoolean(false);
         getActivity().runOnUiThread(() -> {
+          try {
             final SpeechRecognizer recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
             recognizer.setRecognitionListener(new RecognitionListener() {
                 @Override public void onResults(Bundle results) {
+                    if (!settled.compareAndSet(false, true)) return;
                     ArrayList<String> heard = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     recognizer.destroy();
                     if (heard != null && !heard.isEmpty() && !heard.get(0).trim().isEmpty()) {
@@ -117,6 +127,7 @@ public class OmniNativePlugin extends Plugin {
                     }
                 }
                 @Override public void onError(int error) {
+                    if (!settled.compareAndSet(false, true)) return;
                     recognizer.destroy();
                     call.reject("Speech recognition failed (error " + error + ").");
                 }
@@ -131,9 +142,13 @@ public class OmniNativePlugin extends Plugin {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             recognizer.startListening(intent);
+          } catch (Exception e) {
+            if (settled.compareAndSet(false, true)) call.reject("Speech recognition failed to start.");
+          }
         });
     }
 }

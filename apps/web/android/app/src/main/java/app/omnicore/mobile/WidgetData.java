@@ -26,6 +26,9 @@ final class WidgetData {
         try {
             String json = ctx.getSharedPreferences(OmniNativePlugin.WIDGET_PREFS, Context.MODE_PRIVATE).getString("json", "{}");
             JSONObject o = new JSONObject(json);
+            // Yesterday's sync must not pose as today: show the empty state.
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+            if (!today.equals(o.optString("date", ""))) return d;
             d.attention = o.optInt("attention");
             d.later = o.optInt("later");
             d.done = o.optInt("done");

@@ -57,8 +57,15 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       });
       handleLaunch();
       // Widget/shortcut taps while the app is already open arrive as a resume.
-      document.addEventListener("visibilitychange", () => { if (!document.hidden) handleLaunch(); });
+      const onVisible = () => { if (!document.hidden) handleLaunch(); };
+      document.addEventListener("visibilitychange", onVisible);
       window.addEventListener("focus", handleLaunch);
+      return () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        window.removeEventListener("focus", handleLaunch);
+        window.removeEventListener("omnicore-update-ready", onUpdate);
+        window.removeEventListener("online", flush);
+      };
     }
     return () => { window.removeEventListener("omnicore-update-ready", onUpdate); window.removeEventListener("online", flush); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

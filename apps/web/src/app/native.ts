@@ -26,11 +26,20 @@ export function setNativeSystemBars(dark: boolean) {
 }
 
 /** Schedule phone notifications from the server's plan; replaces the previous set. */
-export async function syncNativeNotifications(): Promise<string> {
-  if (!isNative()) return "web";
+let syncingNotifications: Promise<string> | null = null;
+export function syncNativeNotifications(): Promise<string> {
+  if (!isNative()) return Promise.resolve("web");
+  syncingNotifications ??= doSyncNativeNotifications().finally(() => { syncingNotifications = null; });
+  return syncingNotifications;
+}
+async function doSyncNativeNotifications(): Promise<string> {
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
-    const perm = await LocalNotifications.requestPermissions();
+    // Check first: re-requesting on every app focus re-prompts denied users.
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display === "prompt" || perm.display === "prompt-with-rationale") {
+      perm = await LocalNotifications.requestPermissions();
+    }
     if (perm.display !== "granted") return "denied";
     await LocalNotifications.createChannel({
       id: "omnicore-due", name: "Task reminders", description: "Due and upcoming tasks",

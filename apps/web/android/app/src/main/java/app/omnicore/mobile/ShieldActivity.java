@@ -65,7 +65,7 @@ public class ShieldActivity extends Activity {
         }
         setContentView(R.layout.activity_shield);
         bindViews();
-        ShieldStore.logAttempt(this, shieldedPackage, hardMode ? "hard_blocked" : "paused", 0);
+        if (savedInstanceState == null) ShieldStore.logAttempt(this, shieldedPackage, hardMode ? "hard_blocked" : "paused", 0);
         if (hardMode) showHardMode();
         else showNormalMode();
     }
@@ -73,8 +73,10 @@ public class ShieldActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        // singleInstance: a second shielded app reuses this screen. Restart
-        // cleanly so the new app gets its own countdown and log entry.
+        // Same package relaunch (service re-check): keep the running countdown
+        // instead of resetting it forever. A different app restarts cleanly.
+        String pkg = intent.getStringExtra(EXTRA_PACKAGE);
+        if (pkg != null && pkg.equals(shieldedPackage)) return;
         setIntent(intent);
         recreate();
     }
@@ -147,7 +149,7 @@ public class ShieldActivity extends Activity {
         emergencyButton.setEnabled(false);
         emergencyInput.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
-                emergencyButton.setEnabled(EMERGENCY_PHRASE.equals(s.toString().trim()));
+                emergencyButton.setEnabled(EMERGENCY_PHRASE.equalsIgnoreCase(s.toString().trim()));
             }
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -218,7 +220,7 @@ public class ShieldActivity extends Activity {
     }
 
     private void emergencyExit() {
-        if (acted || !EMERGENCY_PHRASE.equals(emergencyInput.getText().toString().trim())) return;
+        if (acted || !EMERGENCY_PHRASE.equalsIgnoreCase(emergencyInput.getText().toString().trim())) return;
         acted = true;
         // Log before ending the session so the entry keeps the task title.
         ShieldStore.logAttempt(this, shieldedPackage, "emergency_exit", 0);

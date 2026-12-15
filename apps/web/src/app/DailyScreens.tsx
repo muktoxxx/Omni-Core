@@ -8,6 +8,7 @@ import { disableWebPush, enableWebPush, isNative, syncNativeNotifications } from
 import { useBack, usePrimary, useTo } from "./platform";
 import { Card, Group, hint, PageTitle, useToast } from "./ui";
 import { ShieldCard } from "./AntiPro";
+import { startShieldSession, stopShieldSession } from "./shieldNative";
 
 function useScreenBack() {
   const navigate = useNavigate();
@@ -91,6 +92,10 @@ export function FocusScreen() {
   useEffect(() => () => window.clearInterval(timer.current), []);
   function start(title: string, id?: string) {
     setCurrent({ id, title });
+    // Arm the phone shield for this session too (no-op on web).
+    void api.shieldStatus().then((bank) =>
+      startShieldSession({ taskTitle: title, minutes, hardMode: bank.hardMode, earnedMinutes: bank.scrollBalance }),
+    ).catch(() => undefined);
     setLeft(minutes * 60);
     window.clearInterval(timer.current);
     timer.current = window.setInterval(() => setLeft((s) => {
@@ -102,6 +107,7 @@ export function FocusScreen() {
   async function finish(completed: boolean) {
     window.clearInterval(timer.current);
     const cur = currentRef.current; // interval closure would see the pre-start render
+    void stopShieldSession(); // ending the session must free the phone guard
     if (cur) {
       await api.focusSession(cur.title, minutesRef.current, completed, cur.id).catch(() => undefined);
       await refreshAll();

@@ -105,11 +105,16 @@ public class MainActivity extends BridgeActivity {
             CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
             text = shared != null ? shared.toString() : subject != null ? subject.toString() : null;
         }
-        if (action == null && text == null) return;
+        if (action == null && text == null) {
+            // Plain launcher tap: drop any stale pending launch action.
+            getSharedPreferences(OmniNativePlugin.LAUNCH_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+            return;
+        }
         getSharedPreferences(OmniNativePlugin.LAUNCH_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString("action", action)
             .putString("text", text)
+            .putLong("at", System.currentTimeMillis())
             .apply();
     }
 }
