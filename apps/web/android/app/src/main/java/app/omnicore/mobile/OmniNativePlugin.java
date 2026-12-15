@@ -38,6 +38,9 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import androidx.activity.result.ActivityResult;
+
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -225,20 +228,65 @@ public class OmniNativePlugin extends Plugin {
             } catch (Exception e) { call.reject("Could not export the connection file."); }
         }).start();
     }
-    /** Read omnicore-connection.json back from Downloads after a reinstall. */
+    /**
+     * Read omnicore-connection.json back from Downloads after a reinstall.
+     * Note: scoped storage hides the previous install's Downloads file from
+     * the reinstalled app, so this often finds nothing after uninstall +
+     * reinstall; the web side then falls back to pickConnectionFile().
+     * Reject codes let the UI tell missing apart from unreadable.
+     */
     @PluginMethod
     public void importConnection(PluginCall call) {
         new Thread(() -> {
             try {
                 String text = readFromDownloads("omnicore-connection.json");
-                if (text == null) { call.reject("No omnicore-connection.json found in Downloads."); return; }
-                JSONObject json = new JSONObject(text);
-                String server = json.optString("server", ""), token = json.optString("token", "");
-                getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE).edit()
-                    .putString("server", server).putString("token", token).apply();
-                JSObject ret = new JSObject(); ret.put("server", server); ret.put("token", token); call.resolve(ret);
-            } catch (Exception e) { call.reject("Could not read the connection file."); }
+                if (text == null) { call.reject("No omnicore-connection.json found in Downloads.", "backup_missing"); return; }
+                resolveConnection(call, text);
+            } catch (Exception e) { call.reject("Could not read the connection file.", "backup_unreadable"); }
         }).start();
+    }
+
+    /** Restore by picking the backup file; picking grants access across reinstalls. */
+    @PluginMethod
+    public void pickConnectionFile(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/json", "text/plain", "application/octet-stream" });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "connectionFilePicked");
+    }
+
+    @ActivityCallback
+    private void connectionFilePicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+            call.reject("No file was chosen.", "backup_cancelled");
+            return;
+        }
+        Uri uri = data.getData();
+        new Thread(() -> {
+            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new Exception("no stream");
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > 1024 * 1024) throw new Exception("too large");
+                }
+                resolveConnection(call, bos.toString("UTF-8"));
+            } catch (Exception e) { call.reject("Could not read the connection file.", "backup_unreadable"); }
+        }).start();
+    }
+
+    private void resolveConnection(PluginCall call, String text) throws Exception {
+        JSONObject json = new JSONObject(text);
+        String server = json.optString("server", ""), token = json.optString("token", "");
+        if (token.isEmpty()) { call.reject("Could not read the connection file.", "backup_unreadable"); return; }
+        getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("server", server).putString("token", token).apply();
+        JSObject ret = new JSObject(); ret.put("server", server); ret.put("token", token); call.resolve(ret);
     }
 
     /** Login screen: is there a connection backup in Downloads to offer? */
@@ -418,6 +466,16 @@ public class OmniNativePlugin extends Plugin {
             values.put(MediaStore.Downloads.MIME_TYPE, mime);
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             ContentResolver resolver = ctx.getContentResolver();
+            // Replace our previous copy instead of piling up
+            // "omnicore-connection (1).json" duplicates that a later restore
+            // might read stale. Only rows this install owns are visible.
+            try (android.database.Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[] { MediaStore.Downloads._ID },
+                    MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { name }, null)) {
+                while (c != null && c.moveToNext())
+                    resolver.delete(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        String.valueOf(c.getLong(0))), null, null);
+            } catch (Exception ignored) {}
             Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new Exception("insert failed");
             try (OutputStream out = resolver.openOutputStream(uri)) { out.write(bytes); }
@@ -440,9 +498,11 @@ public class OmniNativePlugin extends Plugin {
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver resolver = ctx.getContentResolver();
+            // Newest copy wins if duplicates exist from older versions.
             try (android.database.Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     new String[] { MediaStore.Downloads._ID },
-                    MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { name }, null)) {
+                    MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { name },
+                    MediaStore.Downloads.DATE_MODIFIED + " DESC")) {
                 if (c == null || !c.moveToFirst()) return null;
                 Uri uri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
                 try (InputStream in = resolver.openInputStream(uri)) {

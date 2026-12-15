@@ -162,6 +162,7 @@ interface OmniNativeUpdatePlugin {
   clearConnection(): Promise<void>;
   exportConnection(): Promise<{ where: string }>;
   importConnection(): Promise<{ server: string; token: string }>;
+  pickConnectionFile(): Promise<{ server: string; token: string }>;
   downloadUpdate(o: { url: string; name: string }): Promise<DownloadedUpdate>;
   installUpdate(o: { path: string }): Promise<{ needsPermission: boolean }>;
   prepareReinstall(o: { path: string }): Promise<{ where: string; apkName: string }>;
@@ -210,6 +211,17 @@ export async function nativeAppVersion(): Promise<string | null> {
 export const exportNativeConnection = () => OmniUpdate.exportConnection();
 export async function importNativeConnection() {
   const c = await OmniUpdate.importConnection();
+  if (c.server) localStorage.setItem("oc-server", c.server);
+  if (c.token) localStorage.setItem("oc-token", c.token);
+  return c;
+}
+/**
+ * Restore via the system file picker. Needed after uninstall/reinstall:
+ * scoped storage hides the previous install's Downloads file from the new
+ * app, so the direct read finds nothing; picking the file grants access.
+ */
+export async function pickNativeConnection() {
+  const c = await OmniUpdate.pickConnectionFile();
   if (c.server) localStorage.setItem("oc-server", c.server);
   if (c.token) localStorage.setItem("oc-token", c.token);
   return c;

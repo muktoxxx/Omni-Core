@@ -3,6 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.8] — 2026-12-15 · Login restore after reinstall fixed
+- Restore after uninstall/reinstall works: Android scoped storage hides the
+  previous install's Downloads file from the reinstalled app, so the direct
+  read found nothing, the fields stayed empty, and the error wrongly said
+  "Found the backup but sign-in failed". Restore now opens the file picker
+  to choose `omnicore-connection.json` in Downloads (picking grants access),
+  fills the server and password fields visibly, and keeps them filled on
+  failure so Sign in can be retried.
+- Login/restore errors are specific: server unreachable at the address,
+  saved password rejected, backup missing/unreadable/not picked, rate
+  limited. Server addresses are normalized: bare home-network addresses
+  (`192.168.x.x:3000`) get `http://`, bare domains get `https://`, trailing
+  slashes trimmed.
+- Connection backup writes replace the previous Downloads copy instead of
+  piling up duplicates, and restore reads the newest copy.
+
 ## [0.8.7] — 2026-12-15 · Settings organized, sidebar fixed, task ink, clear update status
 - Tablet sidebar no longer repeats: the app shell is fixed-height with its own
   scrolling content area, and nav is grouped Main / Daily / Workspace with

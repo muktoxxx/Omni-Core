@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, refreshAll, savedServer } from "../lib/api";
-import { importNativeConnection, isNative, nativeConnectionBackup, saveNativeConnection } from "../app/native";
+import { api, refreshAll, savedServer } from "../lib/api";
+import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
+import { importNativeConnection, isNative, nativeConnectionBackup, pickNativeConnection, saveNativeConnection } from "../app/native";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
@@ -11,19 +12,53 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [restoring, setRestoring] = useState(false);
   // After a reinstall there is no saved login: check Downloads for the
   // connection backup and offer one-tap restore before asking for a password.
-  useEffect(() => { void nativeConnectionBackup().then(setBackup); }, []);
+  // Prefill the server field from the backup so the user sees where Restore
+  // will sign in. (After uninstall/reinstall Android may hide the old
+  // install's Downloads file; then found=false and Restore opens a picker.)
+  useEffect(() => {
+    void nativeConnectionBackup().then((b) => {
+      setBackup(b);
+      if (b.found && b.server) setServer((s) => s || (normalizeServerUrl(b.server!) ?? b.server!));
+    });
+  }, []);
+  const signIn = async (rawServer: string, password: string) => {
+    const base = normalizeServerUrl(rawServer);
+    if (base === null) {
+      setError(loginFailureMessage("bad-address", rawServer.trim()));
+      return false;
+    }
+    // Show exactly what will be used, and keep it filled on failure so
+    // Sign in can be tapped again without re-restoring.
+    setServer(base);
+    setToken(password);
+    try {
+      await api.login(password, base);
+      saveNativeConnection(base, password);
+      await refreshAll();
+      onDone();
+      return true;
+    } catch (err) {
+      setError(loginFailureMessage(classifyLoginFailure(err), base));
+      return false;
+    }
+  };
   const restore = async () => {
     setRestoring(true); setError("");
     try {
-      const c = await importNativeConnection();
-      if (!c.token) throw new Error("empty");
-      setServer(c.server); setToken(c.token);
-      await api.login(c.token, c.server);
-      saveNativeConnection(c.server.trim().replace(/\/+$/, ""), c.token);
-      await refreshAll();
-      onDone();
-    } catch {
-      setError("Found the backup but sign-in failed. Check the server is running, then tap Restore again or type the password.");
+      let c: { server: string; token: string };
+      try {
+        c = await importNativeConnection();
+      } catch (err) {
+        // Scoped storage: the reinstalled app cannot see the previous
+        // install's Downloads file. Let the user pick it; picking grants
+        // access. Any other read failure is reported as-is.
+        if (classifyLoginFailure(err) !== "backup-missing") throw err;
+        c = await pickNativeConnection();
+      }
+      if (!c.token) throw Object.assign(new Error("backup has no password"), { code: "backup_unreadable" });
+      await signIn(c.server, c.token);
+    } catch (err) {
+      setError(loginFailureMessage(classifyLoginFailure(err), normalizeServerUrl(server) || server.trim()));
     } finally { setRestoring(false); }
   };
   const submit = async (e: React.FormEvent) => {
@@ -31,12 +66,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api.login(token, server);
-      saveNativeConnection(server.trim().replace(/\/+$/, ""), token);
-      await refreshAll();
-      onDone();
-    } catch (err) {
-      setError(err instanceof ApiError && err.status === 429 ? "Too many attempts. Wait 15 minutes." : err instanceof ApiError && err.status === 0 ? "Check the server address — it must start with https:// (or http:// on your home network)." : server ? "Couldn't sign in. Check the server address and password." : "That password didn't work.");
+      await signIn(server, token);
     } finally {
       setBusy(false);
     }
@@ -49,7 +79,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
         </div>
         <label htmlFor="server" className="text-[15px] font-semibold">Server address <span className="font-normal text-muted">(Android app only — leave empty in a browser)</span></label>
-        <input id="server" type="url" inputMode="url" autoComplete="url" placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className="rounded-[12px] bg-raised px-3.5 py-3 text-[16px] text-fg outline-none" />
+        <input id="server" type="text" inputMode="url" autoComplete="url" placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className="rounded-[12px] bg-raised px-3.5 py-3 text-[16px] text-fg outline-none" />
         <label htmlFor="token" className="text-[15px] font-semibold">Password</label>
         <input id="token" type="password" autoComplete="current-password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} className="rounded-[12px] bg-raised px-3.5 py-3 text-[16px] text-fg outline-none" />
         {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}
@@ -64,6 +94,7 @@ export function Login({ onDone }: { onDone: () => void }) {
             <button type="button" disabled={restoring} onClick={() => void restore()} className="h-11 rounded-[14px] text-[15px] font-medium disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>
               {restoring ? "Restoring…" : "Restore connection from Downloads"}
             </button>
+            <p className="m-0 text-[13px] leading-snug text-muted">After a reinstall, Android may ask you to pick <code className="font-mono">omnicore-connection.json</code> in Downloads — the old install's file is hidden from the new app until you pick it.</p>
           </div>
         )}
         <p className="m-0 text-[13.5px] leading-snug text-muted">Find it on your server: <code className="font-mono">cat data/api-token</code> (or <code className="font-mono">API_TOKEN</code> in <code className="font-mono">.env</code> if you set one). You stay signed in for 30 days on this browser.</p>

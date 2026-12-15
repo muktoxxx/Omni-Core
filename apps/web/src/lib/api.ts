@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { normalizeServerUrl } from "../app/connection";
 import type { InkDoc } from "./ink";
 import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
@@ -80,8 +81,9 @@ export interface PlanImportResult {
 export const api = {
   me: () => req<{ authenticated: boolean; mode?: string }>("GET", "/me"),
   login: async (token: string, server = "") => {
-    const base = server.trim().replace(/\/+$/, "");
-    if (base && !/^https?:\/\//i.test(base)) throw new ApiError(0, { message: "Server address must start with https:// (or http:// on your home network)" });
+    // Bare LAN addresses get http://, bare domains https://, slashes trimmed.
+    const base = normalizeServerUrl(server);
+    if (base === null) throw new ApiError(0, { message: "That server address doesn't look right. Use https://your-domain or http://192.168.x.x:3000 on your home network." });
     store.set("oc-server", base);
     store.set("oc-token", "");
     try {
