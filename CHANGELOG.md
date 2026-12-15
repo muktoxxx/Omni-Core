@@ -3,6 +3,21 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.9] — 2026-12-15 · Dependency and platform updates
+- Docker image now builds/runs on Node 26 LTS (`node:26-trixie-slim`;
+  Node 25 was end-of-life) and the updater helper on Alpine 3.25
+  (3.20 was end-of-life). Minimum Node for local development is now 24,
+  matching Capacitor CLI and react-router requirements.
+- Android: AGP 9.5.3, Gradle 9.9.4, google-services 4.6.0,
+  androidx.webkit 1.18.0, and `targetSdkVersion` (37) is now applied
+  explicitly in the app module.
+- npm dependencies updated within their declared ranges (fastify,
+  ioredis, vite, lucide-react, tsx, @types/react,
+  @fontsource-variable/inter, plus transitives). The deprecated
+  `node-abort-controller` remains only as a transitive dependency of
+  BullMQ; Redis stays on `redis:7-alpine` until the optional
+  Redis/BullMQ scheduler path is tested against Redis 8.
+
 ## [0.8.8] — 2026-12-15 · Login restore after reinstall fixed
 - Restore after uninstall/reinstall works: Android scoped storage hides the
   previous install's Downloads file from the reinstalled app, so the direct

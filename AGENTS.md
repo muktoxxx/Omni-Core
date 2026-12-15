@@ -68,7 +68,7 @@ docs/                   everything above + screenshots/
 ## Commands
 
 ```bash
-npm ci                      # Node 22.16+ (24 recommended); no native modules
+npm ci                      # Node 24+ (26 LTS in Docker); no native modules
 npm run build               # tsc -b for core+server, then the web app
 npm start                   # server on :3000 (needs .env; see .env.example)
 npm run dev:web             # Vite on :5173, proxies /api to :3000

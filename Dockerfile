@@ -1,4 +1,4 @@
-FROM node:25-bookworm-slim AS build
+FROM node:26-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
@@ -9,7 +9,7 @@ COPY packages packages
 COPY apps apps
 RUN npx tsc -b && npm run build -w @omnicore/web && npm prune --omit=dev
 
-FROM node:25-bookworm-slim
+FROM node:26-trixie-slim
 # Filled in by scripts/update.sh and the GitHub release workflow; shown in /health and the app.
 ARG GIT_SHA=unknown
 ARG BUILT_AT=

@@ -88,7 +88,7 @@ It works for a git checkout built on the server (default), for prebuilt GitHub i
 ## Develop
 
 ```bash
-npm ci                     # Node 22.16+ (24 recommended); no native modules
+npm ci                     # Node 24+ (26 LTS in Docker); no native modules
 cp .env.example .env       # API_TOKEN at least
 npm run build && npm start # http://127.0.0.1:3000
 npm run dev:web            # UI hot reload on :5173

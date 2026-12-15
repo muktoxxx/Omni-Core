@@ -1,7 +1,7 @@
 {
   "name": "omnicore-workspace",
   "private": true,
-  "version": "0.8.8",
+  "version": "0.8.9",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -26,7 +26,7 @@
     "prepare": "node -e \"import('./scripts/setup-hooks.mjs').catch(()=>{})\""
   },
   "engines": {
-    "node": ">=22.16"
+    "node": ">=24"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
