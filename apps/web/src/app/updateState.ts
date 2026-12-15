@@ -83,3 +83,49 @@ export function serverUpdateButton(input: {
     return { label: "Server up to date", action: "none", disabled: true, busy: false };
   return { label: "Check for server updates", action: "check", disabled: false, busy: false };
 }
+
+/** Compare dotted versions: >0 when a is newer than b. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.replace(/^v/, "").split(".").map((x) => parseInt(x, 10) || 0);
+  const pb = b.replace(/^v/, "").split(".").map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+export type AppStatus = "unknown" | "up-to-date" | "update-available" | "downloaded" | "mismatch";
+
+/**
+ * One status line for the Android app card. Mismatch only counts when a
+ * downloaded APK is actually newer than the installed app; if installed
+ * already equals latest, the answer is simply up to date.
+ */
+export function appUpdateStatus(input: {
+  installedVersion: string | null;
+  latestVersion: string | null;
+  phase: AppPhase;
+  downloadedVersion: string | null;
+}): { status: AppStatus; label: string; updateAvailable: boolean } {
+  const { installedVersion: inst, latestVersion: latest, phase, downloadedVersion: dl } = input;
+  const updateAvailable = !!(inst && latest && compareVersions(latest, inst) > 0);
+  const dlIsNewer = !!(dl && (!inst || compareVersions(dl, inst) > 0));
+  if ((phase === "mismatch" || phase === "prepared") && dlIsNewer)
+    return { status: "mismatch", label: "Signature mismatch: reinstall needed", updateAvailable };
+  if (phase === "ready" && dlIsNewer)
+    return { status: "downloaded", label: `Downloaded ${dl}, ready to install`, updateAvailable };
+  if (!latest) return { status: "unknown", label: "Not checked yet", updateAvailable: false };
+  if (!inst) return { status: "unknown", label: `Latest available is ${latest}`, updateAvailable: false };
+  if (updateAvailable) return { status: "update-available", label: `Update available: ${latest}`, updateAvailable };
+  return { status: "up-to-date", label: "Up to date", updateAvailable: false };
+}
+
+/** Release notes as plain readable lines: no raw markdown or backticks. */
+export function cleanChangelog(notes: string): string[] {
+  return notes
+    .split("\n")
+    .map((l) => l.replace(/^#{1,6}\s*/, "").replace(/^[-*]\s+/, "").replace(/`([^`]*)`/g, "$1").replace(/\*\*([^*]*)\*\*/g, "$1").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+}

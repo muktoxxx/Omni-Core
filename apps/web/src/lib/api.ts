@@ -141,6 +141,8 @@ export const api = {
   createNote: (title: string, content = "") => req<NoteDetail>("POST", "/notes", { title, content }),
   saveInk: (noteId: string, body: { inkId?: string; pngBase64: string; doc: InkDoc }) =>
     req<{ inkId: string; pngPath: string; jsonPath: string }>("POST", `/notes/${encodeURIComponent(noteId)}/ink`, body),
+  saveTaskInk: (taskId: string, body: { inkId?: string; pngBase64: string; doc: InkDoc }) =>
+    req<{ inkId: string; pngPath: string; jsonPath: string; noteId: string | null }>("POST", `/tasks/${encodeURIComponent(taskId)}/ink`, body),
   inkDoc: (noteId: string, inkId: string) =>
     req<{ inkId: string; doc: InkDoc }>("GET", `/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}`),
   /** Ink PNG as an object URL (the endpoint needs the auth header / cookie). Caller revokes. */

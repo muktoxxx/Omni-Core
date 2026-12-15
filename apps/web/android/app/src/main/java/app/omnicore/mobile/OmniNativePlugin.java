@@ -61,6 +61,21 @@ public class OmniNativePlugin extends Plugin {
     public static final String LAUNCH_PREFS = "omnicore_launch";
     public static final String CONNECTION_PREFS = "omnicore_connection";
 
+    /** Installed APK version, so Settings can compare app vs latest release. */
+    @PluginMethod
+    public void getAppInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            android.content.pm.PackageInfo info = getContext().getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0);
+            ret.put("version", info.versionName);
+            ret.put("versionCode", info.getLongVersionCode());
+        } catch (Exception e) {
+            ret.put("version", "");
+        }
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void syncWidget(PluginCall call) {
         String json = call.getString("json", "{}");
@@ -226,6 +241,25 @@ public class OmniNativePlugin extends Plugin {
         }).start();
     }
 
+    /** Login screen: is there a connection backup in Downloads to offer? */
+    @PluginMethod
+    public void hasConnectionBackup(PluginCall call) {
+        new Thread(() -> {
+            JSObject ret = new JSObject();
+            boolean found = false;
+            try {
+                String text = readFromDownloads("omnicore-connection.json");
+                if (text != null) {
+                    JSONObject json = new JSONObject(text);
+                    found = !json.optString("token", "").isEmpty();
+                    ret.put("server", json.optString("server", ""));
+                }
+            } catch (Exception ignored) {}
+            ret.put("found", found);
+            call.resolve(ret);
+        }).start();
+    }
+
     // ---- In-app APK update: download in background, install without a browser ----
     private File updateDir() { File d = new File(getContext().getCacheDir(), "updates"); d.mkdirs(); return d; }
 
@@ -341,13 +375,32 @@ public class OmniNativePlugin extends Plugin {
             } catch (Exception e) { call.reject("Could not copy the update to Downloads."); }
         }).start();
     }
+    /**
+     * Open Android's uninstall screen for this app. Started from the Activity
+     * (context + NEW_TASK is silently dropped on some OEM builds) with
+     * REQUEST_DELETE_PACKAGES declared. If no uninstaller handles it, fall
+     * back to the app's system settings page and say so.
+     */
     @PluginMethod
     public void uninstallSelf(PluginCall call) {
-        Intent intent = new Intent(Intent.ACTION_DELETE,
-            Uri.parse("package:" + getContext().getPackageName()));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        getContext().startActivity(intent);
-        call.resolve();
+        JSObject ret = new JSObject();
+        Uri pkg = Uri.parse("package:" + getContext().getPackageName());
+        try {
+            Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, pkg);
+            getActivity().startActivity(intent);
+            ret.put("opened", "uninstall");
+        } catch (Exception e) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_DELETE, pkg);
+                getActivity().startActivity(intent);
+                ret.put("opened", "uninstall");
+            } catch (Exception e2) {
+                Intent settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
+                getActivity().startActivity(settings);
+                ret.put("opened", "settings");
+            }
+        }
+        call.resolve(ret);
     }
     /** Delete downloaded APKs (called on launch: a finished install leaves nothing behind). */
     @PluginMethod

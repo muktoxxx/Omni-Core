@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, ExternalLink, FileText, Pin, Plus, Trash2 } from "lucide-react";
+import { Clock, ExternalLink, FileText, PenLine, Pin, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, refreshAll } from "../lib/api";
@@ -12,6 +12,7 @@ import { useBack, usePlatform, usePrimary, useTo } from "./platform";
 import { Button, Card, Confirm, Explain, hint, TaskCheck, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
 import { LaterSheet, PlanCard } from "./AntiPro";
+import { InkEditor } from "../web/InkEditor";
 
 /** One task: everything about it, and every action, in plain words. Same screen on web and in Telegram. */
 export function TaskScreen() {
@@ -38,6 +39,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
   const [update, setUpdate] = useState("");
   const [step, setStep] = useState("");
   const [sheet, setSheet] = useState<null | "partly" | "later" | "delete">(null);
+  const [drawing, setDrawing] = useState(false);
   useEffect(() => setTitle(t.title), [t.title]);
   const open = t.status !== "done" && t.status !== "cancelled";
   const pct = progressOf(t);
@@ -195,6 +197,23 @@ function TaskBody({ t }: { t: TaskDetail }) {
             <Button tone="accent" type="submit" disabled={!update.trim()} className="min-h-9 px-3 text-[14px]">Save</Button>
           </form>
         </Card>
+      </section>
+
+      {/* Draw on this task */}
+      <section aria-label="Draw" className="flex flex-col gap-2">
+        <h2 className="m-0 flex items-center gap-2 px-1.5 font-display text-[14.5px] font-bold" style={{ color: "var(--tg-fg-2)" }}>
+          Draw
+          <Explain text="Sketch with your pen. The drawing is saved as a picture under this task in its note, so Obsidian shows it too. Open the note to see or edit drawings." />
+        </h2>
+        <Card>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <span className="flex-1 text-[14px] leading-snug" style={hint}>Attach a pen sketch to this task.</span>
+            <button type="button" onClick={() => setDrawing(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[14px] font-medium" style={soft}><PenLine size={15} aria-hidden />Draw</button>
+          </div>
+        </Card>
+        {drawing && (
+          <InkEditor taskId={t.id} onClose={() => setDrawing(false)} onSaved={async () => { setDrawing(false); await refreshAll(); toast.show({ text: "Ink saved under this task" }); }} />
+        )}
       </section>
 
       {/* History + source */}

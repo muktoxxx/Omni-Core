@@ -112,7 +112,7 @@ function checkPointBudget(doc: InkDoc): void {
  * current checksum, so a concurrent Obsidian edit surfaces as a conflict
  * instead of being overwritten.
  */
-export async function saveInk(ctx: AppContext, notePath: string, body: z.infer<typeof SaveInkBody>) {
+export async function saveInk(ctx: AppContext, notePath: string, body: z.infer<typeof SaveInkBody>, opts: { afterAnchor?: string | null } = {}) {
   checkPointBudget(body.doc);
   const png = decodePng(body.pngBase64);
   const inkId = body.inkId ?? `ink-${randomUUID()}`;
@@ -125,7 +125,17 @@ export async function saveInk(ctx: AppContext, notePath: string, body: z.infer<t
   const content = await ctx.vault.read(notePath);
   let embedded = content.includes(inkPngPath(inkId));
   if (!embedded) {
-    const next = `${content.replace(/\s+$/, "")}\n\n${inkEmbed(inkId)}\n`;
+    // Task ink goes directly under the task line (found by its block anchor),
+    // so the drawing belongs to that task in Obsidian too, not the note end.
+    const lines = content.split("\n");
+    const at = opts.afterAnchor ? lines.findIndex((l) => l.includes(`^${opts.afterAnchor}`)) : -1;
+    let next: string;
+    if (at >= 0) {
+      lines.splice(at + 1, 0, "", inkEmbed(inkId));
+      next = lines.join("\n");
+    } else {
+      next = `${content.replace(/\s+$/, "")}\n\n${inkEmbed(inkId)}\n`;
+    }
     await ctx.tasks.writeNote(notePath, next, sha256(content));
     embedded = true;
   }

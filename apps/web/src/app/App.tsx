@@ -132,9 +132,9 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
     <ToastHost>
       <div className="tg min-h-full">
         {p.wide ? (
-          <div className="flex min-h-dvh w-full">
+          <div className="flex h-dvh w-full overflow-hidden">
             <Sidebar onSearch={() => setPalette(true)} onAdd={() => setAdding(true)} onSignOut={onSignOut} />
-            <main className="flex min-w-0 flex-1 flex-col">
+            <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
               <div className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-2 pt-7 lg:px-6">
                 <BackBar />
                 {content}
@@ -229,7 +229,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
     </NavLink>
   );
   return (
-    <aside className="sticky top-0 flex h-dvh w-60 flex-none flex-col border-r px-3 pb-3 pt-5 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
+    <aside className="flex h-full w-60 flex-none flex-col border-r px-3 pb-3 pt-5 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
       <div className="flex items-center gap-2.5 px-2 pb-5">
         <span className="flex h-8 w-8 items-center justify-center rounded-[10px] font-display text-[16px] font-extrabold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>O</span>
         <span className="font-display text-[18px] font-extrabold tracking-tight">OmniCore</span>
@@ -241,19 +241,16 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         <Search size={16} aria-hidden /><span className="flex-1 text-left">Search or ask</span><kbd className="text-[12px]">Ctrl K</kbd>
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
-        {item("/", "Today", Sun, n)}
-        {item("/upcoming", "Upcoming", CalendarDays)}
-        {item("/projects", "Projects", FolderOpen)}
-        {item("/capture", "Voice & quick add", Mic)}
-        {item("/agenda", "Agenda", CalendarDays)}
-        {item("/focus", "Focus", Target)}
-        {item("/notifications", "Notifications", Bell)}
-        {item("/habits", "Habits", Flame)}
-        {item("/review", "Daily review", MoonStar)}
-        {item("/triage", "Overdue triage", ListChecks)}
-        {item("/notes", "Notes", NotebookPen)}
-        {item("/board", "Board", LayoutGrid)}
-        {item("/map", "Map", Network)}
+        {([
+          ["Main", [["/", "Today", Sun, n], ["/upcoming", "Upcoming", CalendarDays], ["/projects", "Projects", FolderOpen], ["/capture", "Voice & quick add", Mic]]],
+          ["Daily", [["/agenda", "Agenda", CalendarDays], ["/focus", "Focus", Target], ["/notifications", "Notifications", Bell], ["/habits", "Habits", Flame], ["/review", "Daily review", MoonStar], ["/triage", "Overdue triage", ListChecks]]],
+          ["Workspace", [["/notes", "Notes", NotebookPen], ["/board", "Board", LayoutGrid], ["/map", "Map", Network]]],
+        ] as [string, [string, string, typeof Sun, number?][]][]).map(([group, items]) => (
+          <div key={group} className="flex flex-col gap-0.5">
+            <h2 className="m-0 px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>{group}</h2>
+            {items.map(([to, label, Icon, count]) => <span key={to} className="contents">{item(to, label, Icon, count)}</span>)}
+          </div>
+        ))}
       </nav>
       <nav aria-label="App" className="flex flex-none flex-col gap-0.5 border-t pt-2" style={{ borderColor: "var(--tg-sep)" }}>
         {item("/settings", "Settings", SettingsIcon)}

@@ -145,4 +145,21 @@ describe("stylus ink notes", () => {
     fakePng().copy(huge, 0);
     expect(() => decodePng(huge.toString("base64"))).toThrow(/at most/);
   });
+
+  it("task ink embeds directly under the task line in its note", async () => {
+    const { app, vault } = await setup();
+    cleanup = () => app.close();
+    const created = await app.inject({ method: "POST", url: "/api/tasks", headers: auth, payload: { text: "Draw the network" } });
+    expect(created.statusCode).toBe(201);
+    const task = created.json() as { id: string };
+    const saved = await app.inject({ method: "POST", url: `/api/tasks/${task.id}/ink`, headers: auth, payload: { pngBase64: fakePng().toString("base64"), doc: doc() } });
+    expect(saved.statusCode).toBe(201);
+    const { inkId, notePath } = saved.json() as { inkId: string; notePath: string };
+    const lines = readFileSync(join(vault, notePath), "utf8").split("\n");
+    const taskLine = lines.findIndex((l) => l.includes("Draw the network"));
+    expect(taskLine).toBeGreaterThanOrEqual(0);
+    expect(lines.slice(taskLine + 1, taskLine + 4).join("\n")).toContain(`![[assets/ink/${inkId}.png]]`);
+    expect((await app.inject({ method: "POST", url: "/api/tasks/nope/ink", headers: auth, payload: { pngBase64: fakePng().toString("base64"), doc: doc() } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/tasks/${task.id}/ink`, payload: { pngBase64: fakePng().toString("base64"), doc: doc() } })).statusCode).toBe(401);
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error web module, plain TS with no DOM deps
-import { appUpdateButton, serverUpdateButton } from "../../web/src/app/updateState.ts";
+import { appUpdateButton, appUpdateStatus, cleanChangelog, compareVersions, serverUpdateButton } from "../../web/src/app/updateState.ts";
 
 const app = (over: Record<string, unknown> = {}) =>
   appUpdateButton({ phase: "idle", percent: 0, hasLatest: true, updateAvailable: false, apkAvailable: true, latestVersion: "0.8.5", native: true, ...over });
@@ -34,5 +34,28 @@ describe("server update button", () => {
   it("failure offers retry, not a dead end", () => {
     expect(server({ state: "failed", kind: "update" })).toMatchObject({ label: "Retry server update", action: "update" });
     expect(server({ state: "failed", kind: "check" })).toMatchObject({ label: "Check again", action: "check" });
+  });
+});
+
+describe("app update status", () => {
+  const st = (over: Record<string, unknown> = {}) =>
+    appUpdateStatus({ installedVersion: "0.8.6", latestVersion: "0.8.6", phase: "idle", downloadedVersion: null, ...over });
+  it("installed == latest is up to date, never mismatch", () => {
+    expect(st()).toMatchObject({ status: "up-to-date", label: "Up to date", updateAvailable: false });
+    // Even if a same-version APK was downloaded with a different signature.
+    expect(st({ phase: "mismatch", downloadedVersion: "0.8.6" }).status).toBe("up-to-date");
+    expect(st({ phase: "ready", downloadedVersion: "0.8.6" }).status).toBe("up-to-date");
+  });
+  it("newer latest, downloaded, and real mismatch states", () => {
+    expect(st({ latestVersion: "0.8.7" })).toMatchObject({ status: "update-available", label: "Update available: 0.8.7" });
+    expect(st({ latestVersion: "0.8.7", phase: "ready", downloadedVersion: "0.8.7" }).status).toBe("downloaded");
+    expect(st({ latestVersion: "0.8.7", phase: "mismatch", downloadedVersion: "0.8.7" }).status).toBe("mismatch");
+    expect(st({ latestVersion: null }).status).toBe("unknown");
+    expect(st({ installedVersion: null }).label).toContain("Latest available is 0.8.6");
+  });
+  it("version compare and changelog cleaning", () => {
+    expect(compareVersions("0.8.10", "0.8.6")).toBeGreaterThan(0);
+    expect(compareVersions("v0.8.6", "0.8.6")).toBe(0);
+    expect(cleanChangelog("## Fixes\n- CORS now allows `PUT`\n- **Settings** save")).toEqual(["Fixes", "CORS now allows PUT", "Settings save"]);
   });
 });

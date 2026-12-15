@@ -3,6 +3,23 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.7] — 2026-12-15 · Settings organized, sidebar fixed, task ink, clear update status
+- Tablet sidebar no longer repeats: the app shell is fixed-height with its own
+  scrolling content area, and nav is grouped Main / Daily / Workspace with
+  Settings and Help pinned at the bottom.
+- Settings is organized into section tabs (You & your time, Reminders, Daily
+  summaries, Focus, Look, Notes & sync, Updates & system): one section at a
+  time, no unbalanced columns or empty gaps.
+- Notes explains itself: projects and daily notes are notes in folders,
+  Obsidian notes arrive via vault sync, Edit changes text, Draw sketches.
+- Draw now works on an individual task too: the sketch embeds under that
+  task's line in its note, so Obsidian shows it with the task.
+- Android app update card shows Installed app version (from the APK itself),
+  Latest available, and one Status line. Installed equals latest means
+  "Up to date" with no signature-mismatch warning; mismatch only appears
+  when a downloaded newer APK really is signed differently. Changelog notes
+  render as clean lines, no raw markdown.
+
 ## [0.8.6] — 2026-12-15 · Settings save from the Android app fixed
 - CORS now allows PUT/PATCH/DELETE: `@fastify/cors` defaulted to GET,HEAD,POST, so the
   Android app's settings save (PUT /api/settings) and vault-sync upload failed their

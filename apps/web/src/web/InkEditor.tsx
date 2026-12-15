@@ -34,12 +34,15 @@ const TOOLS: { id: InkTool; label: string; Icon: typeof Pen }[] = [
  */
 export function InkEditor({
   noteId,
+  taskId,
   inkId,
   initialDoc,
   onClose,
   onSaved,
 }: {
-  noteId: string;
+  noteId?: string;
+  /** When set, ink embeds under this task's line instead of the note end. */
+  taskId?: string;
   inkId?: string;
   initialDoc?: InkDoc;
   onClose: () => void;
@@ -210,7 +213,8 @@ export function InkEditor({
     setError("");
     try {
       const pngBase64 = await inkPngBase64(docRef.current);
-      const r = await api.saveInk(noteId, { ...(inkId ? { inkId } : {}), pngBase64, doc: docRef.current });
+      const body = { ...(inkId ? { inkId } : {}), pngBase64, doc: docRef.current };
+      const r = taskId ? await api.saveTaskInk(taskId, body) : await api.saveInk(noteId!, body);
       setDirty(false);
       onSaved(r.inkId);
     } catch (err) {

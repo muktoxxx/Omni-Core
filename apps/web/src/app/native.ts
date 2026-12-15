@@ -165,8 +165,12 @@ interface OmniNativeUpdatePlugin {
   downloadUpdate(o: { url: string; name: string }): Promise<DownloadedUpdate>;
   installUpdate(o: { path: string }): Promise<{ needsPermission: boolean }>;
   prepareReinstall(o: { path: string }): Promise<{ where: string; apkName: string }>;
-  uninstallSelf(): Promise<void>;
+  uninstallSelf(): Promise<{ opened: "uninstall" | "settings" }>;
+  hasConnectionBackup(): Promise<{ found: boolean; server?: string }>;
+
   cleanupUpdate(): Promise<void>;
+  getAppInfo(): Promise<{ version: string; versionCode?: number }>;
+
   addListener(event: "updateProgress", cb: (e: { percent: number; downloaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 const OmniUpdate = registerPlugin<OmniNativeUpdatePlugin>("OmniNative");
@@ -195,6 +199,14 @@ export async function restoreNativeConnection() {
   } catch { /* older APK without the bridge */ }
   void OmniUpdate.cleanupUpdate().catch(() => undefined);
 }
+/** Installed APK versionName, or null on web / older APK without the bridge. */
+export async function nativeAppVersion(): Promise<string | null> {
+  if (!isNative()) return null;
+  try {
+    const r = await OmniUpdate.getAppInfo();
+    return r.version ? r.version.replace(/^v/, "") : null;
+  } catch { return null; }
+}
 export const exportNativeConnection = () => OmniUpdate.exportConnection();
 export async function importNativeConnection() {
   const c = await OmniUpdate.importConnection();
@@ -210,3 +222,8 @@ export async function downloadNativeUpdate(url: string, name: string, onProgress
 export const installNativeUpdate = (path: string) => OmniUpdate.installUpdate({ path });
 export const prepareNativeReinstall = (path: string) => OmniUpdate.prepareReinstall({ path });
 export const uninstallNativeSelf = () => OmniUpdate.uninstallSelf();
+/** Login screen: a Downloads connection backup exists (after reinstall). */
+export async function nativeConnectionBackup(): Promise<{ found: boolean; server?: string }> {
+  if (!isNative()) return { found: false };
+  try { return await OmniUpdate.hasConnectionBackup(); } catch { return { found: false }; }
+}

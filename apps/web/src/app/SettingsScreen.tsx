@@ -6,11 +6,11 @@ import { api, ApiError, refreshAll, type PlanImportResult, type PlanPreview } fr
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
-import { downloadNativeUpdate, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, type DownloadedUpdate } from "./native";
+import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, type DownloadedUpdate } from "./native";
 import { Button, Card, Confirm, Explain, hint, PageTitle, Select, useToast } from "./ui";
 import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
-import { appUpdateButton, serverUpdateButton, type AppPhase } from "./updateState";
+import { appUpdateButton, appUpdateStatus, cleanChangelog, serverUpdateButton, type AppPhase } from "./updateState";
 
 const DAYS: [string, string][] = [["sat", "Sat"], ["sun", "Sun"], ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"]];
 const MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
@@ -42,6 +42,7 @@ export function SettingsScreen() {
   const sys = useQuery({ queryKey: ["system"], queryFn: api.system });
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
   const [restarting, setRestarting] = useState(false);
+  const [tab, setTab] = useState("profile");
   useBack(() => navigate(to("/more")));
 
   const save = async (key: string, value: string | null): Promise<boolean> => {
@@ -107,8 +108,18 @@ export function SettingsScreen() {
         </div>
       )}
 
-      <div className="grid items-start gap-x-6 gap-y-7 px-4 lg:grid-cols-2">
-      {q.data.groups.map((g) => (
+      <nav aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto px-4 pb-1">
+        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["notes-sync", "Notes & sync"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
+            className="min-h-11 flex-none rounded-full px-4 text-[14px] font-medium"
+            style={tab === id ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>
+            {title}
+          </button>
+        ))}
+      </nav>
+
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-7 px-4">
+      {q.data.groups.filter((g) => g.id === tab).map((g) => (
         <section key={g.id} aria-label={g.title} className="flex min-w-0 flex-col gap-2">
           <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>{g.title}</h2>
           {g.id === "reminders" && <PauseCard pausedUntil={prefs.data?.pausedUntil ?? null} />}
@@ -128,9 +139,8 @@ export function SettingsScreen() {
         </section>
       ))}
 
-      <VaultSyncSection />
-      <SystemSection />
-      <PlanImportSection />
+      {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /></>)}
+      {tab === "updates" && <SystemSection />}
       </div>
     </div>
   );
@@ -353,8 +363,14 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
   const [dl, setDl] = useState<DownloadedUpdate | null>(null);
   const [confirmReinstall, setConfirmReinstall] = useState(false);
   const native = isNative();
+  const [installed, setInstalled] = useState<string | null>(null);
+  useEffect(() => { void nativeAppVersion().then(setInstalled); }, []);
+  const status = appUpdateStatus({ installedVersion: installed, latestVersion: latest?.version ?? null, phase, downloadedVersion: dl?.version ?? null });
+  // App update availability is installed-APK vs latest, not server vs latest.
+  const appUpdateAvailable = installed ? status.updateAvailable : updateAvailable;
   const btn = appUpdateButton({
-    phase, percent, hasLatest: !!latest, updateAvailable,
+    phase: status.status === "mismatch" || status.status === "downloaded" ? phase : phase === "mismatch" || phase === "prepared" || phase === "ready" ? "idle" : phase,
+    percent, hasLatest: !!latest, updateAvailable: appUpdateAvailable,
     apkAvailable: !!latest?.apkUrl, latestVersion: latest?.version ?? null, native,
   });
   const run = async () => {
@@ -390,12 +406,13 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
   return (
     <SectionCard title="Android app">
       <div>
-        <StatusRow label="Installed version" value={version} />
+        <StatusRow label="Installed app version" value={installed ?? (native ? "Unknown (update the app once to show it)" : "Web version " + version)} />
         <StatusRow
-          label="Latest version"
+          label="Latest available"
           value={latest ? latest.version : "Not checked yet"}
-          tone={updateAvailable ? "var(--tg-warn)" : undefined}
+          tone={appUpdateAvailable ? "var(--tg-warn)" : undefined}
         />
+        <StatusRow label="Status" value={status.label} tone={status.status === "up-to-date" ? "var(--tg-ok)" : status.status === "update-available" || status.status === "mismatch" ? "var(--tg-warn)" : undefined} />
         {checkedAt && <StatusRow label="Last checked" value={checkedAt} />}
       </div>
       {checkError && <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>Last check failed: {checkError}</span>}
@@ -404,19 +421,25 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
           <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(0, percent)}%`, background: "var(--tg-accent)" }} />
         </span>
       )}
-      {(phase === "mismatch" || phase === "prepared") && (
+      {status.status === "mismatch" && (
         <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
           This update is signed with a different key than the installed app, so Android won't install it over the top.
           {phase === "mismatch"
-            ? " Back up your login and the APK to Downloads, uninstall OmniCore, then tap the APK in Downloads to install. Your server, tasks and notes are untouched."
-            : " Now uninstall OmniCore, then tap the APK in Downloads. After installing, restore your login from Downloads if it asks you to sign in."}
+            ? " Use the button below, then follow the steps. Your server, tasks and notes are untouched."
+            : " Follow the steps below."}
+          <ol className="m-0 mt-1.5 flex list-decimal flex-col gap-0.5 pl-5">
+            <li>Back up login + APK to Downloads (button below).</li>
+            <li>Uninstall OmniCore (button below after backup).</li>
+            <li>Tap the APK in Downloads to install the new version.</li>
+            <li>Open OmniCore. On the login screen, tap Restore connection from Downloads.</li>
+          </ol>
         </span>
       )}
       <Button tone="accent" disabled={btn.disabled} onClick={() => void run()}>
         {btn.busy && <RefreshCw size={14} className="mr-1.5 inline animate-spin" aria-hidden />}
         {btn.label}
       </Button>
-      {btn.action === "none" && phase === "idle" && latest && !updateAvailable && (
+      {btn.action === "none" && phase === "idle" && latest && !appUpdateAvailable && (
         <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => { setPhase("checking"); void onCheck().finally(() => setPhase("idle")); }}>
           Check again
         </button>
@@ -433,7 +456,7 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
           text="The new APK and your login file are in Downloads. After uninstalling, tap the APK in Downloads to install, then restore your login if asked. Your server data is not touched."
           confirm="Uninstall"
           onClose={() => setConfirmReinstall(false)}
-          onConfirm={() => { setConfirmReinstall(false); void uninstallNativeSelf().catch(() => undefined); }}
+          onConfirm={() => { setConfirmReinstall(false); void uninstallNativeSelf().then((r) => { if (r.opened === "settings") toast.show({ text: "Android would not open the uninstaller, so I opened app settings: tap Uninstall there." }); }).catch(() => toast.show({ text: "Could not open the uninstaller. Long-press the OmniCore icon and tap Uninstall." })); }}
         />
       )}
     </SectionCard>
@@ -588,7 +611,7 @@ function SystemSection() {
                   {showNotes ? `Hide what's new in ${v.latest.version}` : `What's new in ${v.latest.version}`}
                 </button>
                 {showNotes && (
-                  <span className="whitespace-pre-wrap text-[13.5px] leading-relaxed" style={hint}>{v.latest.notes.slice(0, 2000)}</span>
+                  <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-relaxed" style={hint}>{cleanChangelog(v.latest.notes).map((l) => <li key={l}>{l}</li>)}</ul>
                 )}
               </>
             ) : (

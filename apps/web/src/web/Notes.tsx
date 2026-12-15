@@ -23,7 +23,7 @@ export function Notes() {
     <div className="flex h-full flex-col md:flex-row">
       {(wide || !id) && <NoteTree notes={list.data ?? []} activeId={id} />}
       <div className="min-w-0 flex-1 overflow-y-auto">
-        {id ? <NoteView id={id} notes={list.data ?? []} /> : wide ? <div className="p-10"><Empty>Pick a note on the left, or create one.</Empty></div> : null}
+        {id ? <NoteView id={id} notes={list.data ?? []} /> : wide ? <div className="p-10"><Empty>Pick a note on the left, or create one with the + button. Projects and daily notes are notes too: a project is a note in the projects folder, and its tasks are checkboxes in that note.</Empty></div> : null}
       </div>
     </div>
   );
@@ -55,6 +55,14 @@ function NoteTree({ notes, activeId }: { notes: NoteListItem[]; activeId?: strin
         <span className="text-xs font-semibold uppercase tracking-[.06em] text-muted">{`Vault · ${notes.length}`}</span>
         <button type="button" onClick={() => setDraft("")} aria-label="New note" className="rounded p-1 text-muted hover:bg-[var(--tg-chip)] hover:text-fg"><FilePlus size={16} /></button>
       </div>
+      <p className="m-0 px-2 pb-2 text-[12.5px] leading-snug text-muted">
+        These are the Markdown files in your server vault. Obsidian notes from your tablet appear here after vault sync (Settings, Notes &amp; sync). Open a note, then Edit to change the text or Draw to sketch with the pen.
+      </p>
+      {notes.length === 0 && (
+        <p className="m-0 px-2 pb-2 text-[12.5px] leading-snug text-muted">
+          No notes yet. Create one with the + button, or pick your Obsidian folder in Settings, Notes &amp; sync, and sync.
+        </p>
+      )}
       {draft !== null && (
         <form onSubmit={(e) => void create(e)} className="px-1 pb-2">
           <label htmlFor="new-note" className="sr-only">New note title</label>
@@ -65,7 +73,7 @@ function NoteTree({ notes, activeId }: { notes: NoteListItem[]; activeId?: strin
         <div key={dir || "root"}>
           {dir && (
             <button type="button" onClick={() => setClosed((s) => { const n = new Set(s); n.has(dir) ? n.delete(dir) : n.add(dir); return n; })} className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-fg-2 hover:bg-[var(--tg-chip)]" aria-expanded={!closed.has(dir)}>
-              {closed.has(dir) ? <ChevronRight size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}{dir}
+              {closed.has(dir) ? <ChevronRight size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}{dir === "projects" ? "Projects" : dir === "daily" ? "Daily notes" : dir}
             </button>
           )}
           {!closed.has(dir) &&

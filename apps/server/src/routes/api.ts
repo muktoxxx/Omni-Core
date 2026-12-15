@@ -330,6 +330,13 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       // Re-saving an edited drawing overwrites the same file, so never cache it.
       return reply.type("image/png").header("cache-control", "private, no-store").send(png);
     });
+    // Ink for one task: same drawing files, embedded under that task's line
+    // in its note (projects are notes, so project Draw is note Draw).
+    api.post<{ Params: { id: string } }>("/tasks/:id/ink", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
+      const t = taskDetail(db, req.params.id, nag());
+      if (!t?.notePath) return reply.status(404).send({ error: "not_found" });
+      return reply.status(201).send({ ...(await saveInk(ctx, t.notePath, SaveInkBody.parse(req.body), { afterAnchor: t.anchor })), noteId: t.noteId, notePath: t.notePath });
+    });
     api.post("/log", async (req) => ({ path: await ctx.tasks.appendLog(Text(4000).parse(req.body).text) }));
 
     api.get("/version", async () => ({ ...updateInfo(), repo: config.UPDATE_CHECK_REPO ?? null, updateCommand: "scripts/update.sh", dockerUpdate: "docker compose pull && docker compose up -d" }));
