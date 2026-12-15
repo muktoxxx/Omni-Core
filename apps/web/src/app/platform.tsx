@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { paintChrome, type TgWebApp } from "../tg/telegram";
+import { setNativeSystemBars } from "./native";
 
 /**
  * Where the app is running: inside Telegram (Mini App, routes under /tg) or in a browser.
@@ -34,7 +35,7 @@ export const useTo = () => {
 };
 
 export function PlatformProvider({ tg, base, children }: { tg: TgWebApp | null; base: string; children: ReactNode }) {
-  const [wide, setWide] = useState(() => !tg && window.matchMedia("(min-width: 1000px)").matches);
+  const [wide, setWide] = useState(() => !tg && window.matchMedia("(min-width: 768px)").matches);
   useEffect(() => {
     if (tg) return;
     const m = window.matchMedia("(min-width: 1000px)");
@@ -134,6 +135,7 @@ export function usePrefsTheme(tg: TgWebApp | null, enabled: boolean) {
       /* no storage: fine */
     }
     paintChrome(tg, dark, getComputedStyle(root).getPropertyValue("--tg-accent").trim());
+    setNativeSystemBars(dark);
   }, [dark, theme, tg, prefs.data?.accent]);
   return prefs.data;
 }

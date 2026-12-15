@@ -94,18 +94,24 @@ export function setPlan(ctx: AppContext, taskId: string, input: {
     throw new ValidationError(`Session length must be one of ${SESSION_LENGTHS.join(", ")} minutes`);
   }
   if (input.startAt && Number.isNaN(Date.parse(input.startAt))) throw new ValidationError("Start time is not a valid date/time");
+  if (input.startAt && Date.parse(input.startAt) <= Date.now() - 60_000) {
+    throw new ValidationError("That start time is already past. Pick a real one.");
+  }
   const plan = upsertPlan(ctx, taskId, {
     ...(input.startAt !== undefined && { startAt: input.startAt }),
     ...(input.sessionMinutes !== undefined && { sessionMinutes: input.sessionMinutes }),
     ...(input.triggerText !== undefined && { triggerText: input.triggerText?.slice(0, 120) || null }),
     ...(input.firstStep !== undefined && { firstStep: input.firstStep?.slice(0, 200) || null }),
-    parkedUntil: null, parkReason: null,
+    // Booking a start un-parks; editing session length/trigger alone must not
+    // silently drop the review date.
+    ...(input.startAt ? { parkedUntil: null, parkReason: null } : {}),
   });
   // (Re)arm the booked-start prompt for the new time; cancel stale pending ones.
   ctx.db.$client.prepare("UPDATE start_prompts SET state='rescheduled' WHERE task_id=? AND state IN ('pending','prompted')").run(taskId);
   if (plan.startAt) {
     ctx.db.$client.prepare(
-      "INSERT OR IGNORE INTO start_prompts(id, task_id, scheduled_for, created_at) VALUES (?, ?, ?, ?)",
+      `INSERT INTO start_prompts(id, task_id, scheduled_for, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(task_id, scheduled_for) DO UPDATE SET state='pending', prompt_count=0, last_prompt_at=NULL`,
     ).run(uid("sp"), taskId, plan.startAt, nowIso());
   }
   return plan;
@@ -149,7 +155,13 @@ export function startNow(ctx: AppContext, taskId: string, minutes?: number) {
 /** Begin a focus session (active row; check-in closes it and earns scroll time). */
 export function startSession(ctx: AppContext, taskId: string, minutes: number) {
   const task = ctx.tasks.get(taskId);
+  if (task.status === "done" || task.status === "cancelled") throw new ValidationError("That task is already finished — reopen it before starting a session.");
   if (!SESSION_LENGTHS.includes(minutes as never)) throw new ValidationError(`Session length must be one of ${SESSION_LENGTHS.join(", ")} minutes`);
+  // One active session per task: a second Start supersedes the first instead
+  // of stacking check-ins (and earned minutes) for the same work.
+  ctx.db.$client.prepare(
+    "UPDATE focus_sessions SET state='superseded', ended_at=? WHERE task_id=? AND state='active'",
+  ).run(nowIso(), taskId);
   const now = new Date();
   const id = uid("foc");
   ctx.db.$client.prepare(
@@ -171,12 +183,15 @@ export function startSession(ctx: AppContext, taskId: string, minutes: number) {
 /** End-of-session check-in: done / partial / stuck + stop note. Earns scroll minutes. */
 export function checkIn(ctx: AppContext, sessionId: string, outcome: "done" | "partial" | "stuck", stopNote?: string) {
   const s = ctx.db.$client.prepare(
-    "SELECT id, task_id AS taskId, title, minutes, state FROM focus_sessions WHERE id = ?",
-  ).get(sessionId) as { id: string; taskId: string | null; title: string; minutes: number; state: string } | undefined;
+    "SELECT id, task_id AS taskId, title, minutes, state, started_at AS startedAt FROM focus_sessions WHERE id = ?",
+  ).get(sessionId) as { id: string; taskId: string | null; title: string; minutes: number; state: string; startedAt: string } | undefined;
   if (!s) throw new ValidationError("Focus session not found");
   if (s.state !== "active") throw new ValidationError("That session was already checked in");
-  const earned = outcome === "stuck" ? Math.floor(s.minutes * packSettings(ctx).earnRate / 2)
-    : Math.floor(s.minutes * packSettings(ctx).earnRate);
+  // Earn on time actually spent (capped at the booked length): checking in
+  // after one second must not mint the full session's scroll minutes.
+  const elapsedMinutes = Math.min(s.minutes, Math.max(0, (Date.now() - Date.parse(s.startedAt)) / 60_000));
+  const earned = outcome === "stuck" ? Math.floor(elapsedMinutes * packSettings(ctx).earnRate / 2)
+    : Math.floor(elapsedMinutes * packSettings(ctx).earnRate);
   ctx.db.$client.prepare(
     "UPDATE focus_sessions SET state='done', completed=?, outcome=?, stop_note=?, earned_minutes=?, ended_at=? WHERE id=?",
   ).run(outcome === "done" ? 1 : 0, outcome, stopNote?.slice(0, 300) || null, earned, nowIso(), sessionId);
@@ -222,9 +237,13 @@ export function validateLater(input: LaterInput): void {
     }
     if (Date.parse(input.newStartAt) <= Date.now() - 60_000) throw new ValidationError("That start time is already past. Pick a real one.");
   }
+  if (input.sessionMinutes !== undefined && !SESSION_LENGTHS.includes(input.sessionMinutes as never)) {
+    throw new ValidationError(`Session length must be one of ${SESSION_LENGTHS.join(", ")} minutes`);
+  }
   if (input.choice === "park") {
-    if (!input.reviewDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.reviewDate)) {
-      throw new ValidationError("Parking needs a review date — when will you look at it again?");
+    if (!input.reviewDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.reviewDate) ||
+        new Date(`${input.reviewDate}T00:00:00Z`).toISOString().slice(0, 10) !== input.reviewDate) {
+      throw new ValidationError("Parking needs a real review date — when will you look at it again?");
     }
   }
 }
@@ -239,9 +258,8 @@ export async function later(ctx: AppContext, taskId: string, input: LaterInput) 
   const task = ctx.tasks.get(taskId);
   const plan = getPlan(ctx, taskId);
   const snoozeCount = plan.snoozeCount + 1;
-  ctx.db.$client.prepare(
-    "INSERT INTO snooze_events(id, task_id, reason, choice, new_start_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(uid("snz"), taskId, input.reason.trim().slice(0, 300), input.choice, input.newStartAt ?? null, nowIso());
+  // Debt is recorded only after the choice actually applies (below), so a
+  // rejected/failed later never counts.
 
   let session: ReturnType<typeof startSession> | undefined;
   let firstStep: string | undefined;
@@ -258,8 +276,12 @@ export async function later(ctx: AppContext, taskId: string, input: LaterInput) 
     await ctx.tasks.update(taskId, { status: "backlog" });
   } else {
     upsertPlan(ctx, taskId, { snoozeCount, startAt: null });
+    ctx.db.$client.prepare("UPDATE start_prompts SET state='rescheduled' WHERE task_id=? AND state IN ('pending','prompted')").run(taskId);
     await ctx.tasks.update(taskId, { status: "cancelled" });
   }
+  ctx.db.$client.prepare(
+    "INSERT INTO snooze_events(id, task_id, reason, choice, new_start_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(uid("snz"), taskId, input.reason.trim().slice(0, 300), input.choice, input.newStartAt ?? null, nowIso());
   const next = getPlan(ctx, taskId);
   return {
     plan: next, firstStep, session,
@@ -364,14 +386,21 @@ export function recordShieldAttempts(ctx: AppContext, attempts: ShieldAttemptInp
 
 export function shieldStatus(ctx: AppContext) {
   const today = todayInTz(ctx.config.TIMEZONE);
-  const attemptsToday = ctx.db.$client.prepare(
-    "SELECT count(*) AS n FROM shield_attempts WHERE substr(attempted_at,1,10)=?",
-  ).get(today) as { n: number };
-  const byApp = ctx.db.$client.prepare(
-    `SELECT package_name AS packageName, coalesce(app_label, package_name) AS label, count(*) AS attempts,
-            sum(CASE WHEN action IN ('opened-anyway','opened_earned','opened_intention') THEN 1 ELSE 0 END) AS opened
-     FROM shield_attempts WHERE substr(attempted_at,1,10)=? GROUP BY package_name ORDER BY attempts DESC LIMIT 10`,
-  ).all(today);
+  // attempted_at is a UTC instant; "today" is the owner's local day, so count
+  // in JS with the timezone conversion instead of slicing the UTC date.
+  const todays = (ctx.db.$client.prepare(
+    "SELECT package_name AS packageName, app_label AS label, action, attempted_at AS attemptedAt FROM shield_attempts ORDER BY attempted_at DESC LIMIT 500",
+  ).all() as { packageName: string; label: string | null; action: string; attemptedAt: string }[])
+    .filter((a) => todayInTz(ctx.config.TIMEZONE, new Date(a.attemptedAt)) === today);
+  const attemptsToday = { n: todays.length };
+  const byAppMap = new Map<string, { packageName: string; label: string; attempts: number; opened: number }>();
+  for (const a of todays) {
+    const row = byAppMap.get(a.packageName) ?? { packageName: a.packageName, label: a.label ?? a.packageName, attempts: 0, opened: 0 };
+    row.attempts++;
+    if (["opened-anyway", "opened_earned", "opened_intention"].includes(a.action)) row.opened++;
+    byAppMap.set(a.packageName, row);
+  }
+  const byApp = [...byAppMap.values()].sort((x, y) => y.attempts - x.attempts).slice(0, 10);
   const recent = ctx.db.$client.prepare(
     `SELECT package_name AS packageName, app_label AS label, action, task_title AS taskTitle,
             earned_spent AS earnedSpent, attempted_at AS attemptedAt
@@ -397,7 +426,11 @@ export function tomorrowPreview(ctx: AppContext) {
   ).all() as { taskId: string; startAt: string | null; sessionMinutes: number; triggerText: string | null; snoozeCount: number; parkedUntil: string | null }[];
   const threshold = packSettings(ctx).snoozeThreshold;
   const bookedStarts = plans
-    .filter((p) => p.startAt && p.startAt.slice(0, 10) >= today && byId.has(p.taskId))
+    .filter((p) => {
+      if (!p.startAt || !byId.has(p.taskId)) return false;
+      const day = todayInTz(ctx.config.TIMEZONE, new Date(p.startAt));
+      return day >= today && day <= tomorrow;
+    })
     .sort((a, b) => a.startAt!.localeCompare(b.startAt!))
     .map((p) => ({ taskId: p.taskId, title: byId.get(p.taskId)!.title, startAt: p.startAt, sessionMinutes: p.sessionMinutes, triggerText: p.triggerText }));
   const snoozeDebt = plans

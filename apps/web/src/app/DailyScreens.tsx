@@ -17,16 +17,28 @@ function useScreenBack() {
   return { navigate, to };
 }
 
-function TaskLine({ t, sub }: { t: MiniTask; sub?: string }) {
+function TaskLine({ t, sub, rank }: { t: MiniTask; sub?: string; rank?: number }) {
   const { navigate, to } = useScreenBack();
   const toast = useToast();
   return (
     <div className="flex items-center gap-3 px-4 py-3">
-      <button type="button" aria-label={`Mark done: ${t.title}`}
-        onClick={async () => { await api.action(t.id, "done"); await refreshAll(); toast.show({ text: `Done: ${t.title}` }); }}
-        className="flex h-6 w-6 flex-none items-center justify-center rounded-full" style={{ border: "2px solid var(--tg-check)", color: "transparent" }}>
-        <Check size={14} aria-hidden />
-      </button>
+      {rank !== undefined ? (
+        // Focus list: the circle is a rank number, not a done checkbox.
+        // Tapping it used to complete the task and make it vanish from Top 3.
+        <span aria-hidden className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-[13px] font-bold"
+          style={{ background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>{rank}</span>
+      ) : (
+        <button type="button" aria-label={`Mark done: ${t.title}`}
+          onClick={async () => {
+            await api.action(t.id, "done"); await refreshAll();
+            toast.show({ text: `Done: ${t.title}`, undo: () => api.action(t.id, "reopen") });
+          }}
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-full" style={{ color: "transparent" }}>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ border: "2px solid var(--tg-check)" }}>
+            <Check size={14} aria-hidden />
+          </span>
+        </button>
+      )}
       <button type="button" onClick={() => navigate(to(`/task/${t.id}`))} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate text-[15.5px] font-medium">{t.title}</span>
         <span className="text-[13px]" style={hint}>{sub ?? [t.dueDate, t.dueTime].filter(Boolean).join(" ")}</span>
@@ -71,6 +83,10 @@ export function FocusScreen() {
   const [left, setLeft] = useState<number | null>(null);
   const [current, setCurrent] = useState<{ id?: string; title: string } | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const minutesRef = useRef(minutes);
+  minutesRef.current = minutes;
 
   useEffect(() => () => window.clearInterval(timer.current), []);
   function start(title: string, id?: string) {
@@ -85,10 +101,11 @@ export function FocusScreen() {
   }
   async function finish(completed: boolean) {
     window.clearInterval(timer.current);
-    if (current) {
-      await api.focusSession(current.title, minutes, completed, current.id).catch(() => undefined);
+    const cur = currentRef.current; // interval closure would see the pre-start render
+    if (cur) {
+      await api.focusSession(cur.title, minutesRef.current, completed, cur.id).catch(() => undefined);
       await refreshAll();
-      toast.show({ text: completed ? `Focus done: ${current.title}` : "Focus session stopped — logged anyway." });
+      toast.show({ text: completed ? `Focus done: ${cur.title}` : "Focus session stopped — logged anyway." });
     }
     setCurrent(null);
     setLeft(null);
@@ -122,20 +139,27 @@ export function FocusScreen() {
       )}
       <Group title="Top 3 — start here">
         <Card>
-          {q.data?.top.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 pr-3">
-              <div className="min-w-0 flex-1"><TaskLine t={t} sub={t.why} /></div>
-              <button type="button" aria-label={`Focus on ${t.title}`} onClick={() => start(t.title, t.id)}
-                className="flex h-9 w-9 flex-none items-center justify-center rounded-full" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
-                <Play size={16} aria-hidden />
+          {q.data?.top.map((t, i) => {
+            const active = current?.id === t.id;
+            return (
+            <div key={t.id} className="flex items-center gap-2 pr-3" style={active ? { background: "var(--tg-accent-soft)" } : undefined}>
+              <div className="min-w-0 flex-1"><TaskLine t={t} sub={active ? "Focusing now" : t.why} rank={i + 1} /></div>
+              <button type="button" aria-label={active ? `Focusing on ${t.title}` : `Start focusing on ${t.title}`}
+                aria-pressed={active} disabled={active} onClick={() => start(t.title, t.id)}
+                className="flex min-h-11 flex-none items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold disabled:opacity-70"
+                style={active
+                  ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }
+                  : { background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
+                <Play size={15} aria-hidden />{active ? "Focusing" : `Start ${minutes}m`}
               </button>
             </div>
-          ))}
+            );
+          })}
           {q.data && !q.data.top.length && <Empty text="Nothing open. Enjoy it — or capture something by voice." />}
         </Card>
       </Group>
       {q.data && q.data.next.length > 0 && (
-        <Group title="Then"><Card>{q.data.next.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>
+        <Group title="Then"><Card>{q.data.next.map((t, i) => <TaskLine key={t.id} t={t} rank={i + 4} />)}</Card></Group>
       )}
       <div className="px-4"><ShieldCard /></div>
     </div>

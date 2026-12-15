@@ -6,6 +6,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "../lib/api";
 
 interface OmniNativePlugin {
+  setSystemBars(opts: { dark: boolean }): Promise<void>;
   syncWidget(opts: { json: string }): Promise<void>;
   consumeLaunch(): Promise<{ action?: string; text?: string }>;
   startSpeech(opts: { language?: string }): Promise<{ transcript: string }>;
@@ -13,6 +14,16 @@ interface OmniNativePlugin {
 const OmniNative = registerPlugin<OmniNativePlugin>("OmniNative");
 
 export const isNative = () => Capacitor.isNativePlatform();
+
+/**
+ * Tell Android the resolved in-app theme so the status/nav bar icons stay
+ * readable (dark icons on the light Paper background, light on dark).
+ * No-op on web/Telegram; older APKs without the method reject quietly.
+ */
+export function setNativeSystemBars(dark: boolean) {
+  if (!isNative()) return;
+  void OmniNative.setSystemBars({ dark }).catch(() => undefined);
+}
 
 /** Schedule phone notifications from the server's plan; replaces the previous set. */
 export async function syncNativeNotifications(): Promise<string> {

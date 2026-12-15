@@ -3,7 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
-## [Unreleased]
+## [0.8.1] — 2026-12-15 · Android status bar, tablet layout, bug fixes
+
+### Fixed
+- **Android status bar is readable again.** The app drew under the status/nav bars with white icons on the light background. Content is now padded by the system-bar insets (keyboard included), the bar area matches the app background, and icon contrast follows the in-app theme (dark icons in light theme, light in dark), including on cold start.
+- **Tablet/desktop layout.** Sidebar layout now starts at tablet width (768px) instead of 1000px, the sidebar nav scrolls with a pinned footer instead of being cut off, content uses a wider column, Settings sections sit in two columns on wide screens, and the phone tab bar no longer vanishes on secondary screens like Settings.
+- **Booked starts:** re-booking the same start time re-arms its prompt (it silently never fired); past start times are rejected; editing a parked task's session length no longer drops its review date; dropping a task cancels its pending prompt.
+- **Focus Top 3:** tapping a task no longer completes it and makes it vanish. The circle is now a rank number, each row has a labelled Start button, and the focusing task stays in the list highlighted. Done circles elsewhere now offer Undo.
+- **Focus/scroll bank:** check-in earns scroll minutes for time actually spent (instant check-in no longer mints the full session), one active session per task, finished tasks can't start sessions, and the Focus screen timer now logs completed sessions.
+- **Later/debt:** an invalid later choice no longer records snooze debt before being rejected; park review dates must be real dates.
+- **Shield sync** no longer wedges past 200 attempts or on long titles (chunked, truncated, kept on-phone if sync fails). Shield "today" counts use your local day, not UTC.
+- **Telegram prompts:** one blocked chat no longer makes everyone else get re-prompted every minute; prompt ticks can't overlap.
+- **Updater:** host `scripts/update.sh` now parses `.env` inline comments (the shipped `PORT=3000  # …` broke every host run); backups are attempted whenever a database exists even if health checks fail; image-mode rebuild rollback uses the previous image instead of redeploying the same one and restoring the DB; being ahead of upstream with a stale running app now rebuilds; explicit `--ref` to an older tag works.
+- **Coolify:** all settings pass through from Coolify environment variables, `API_TOKEN` is enforced as required, and empty pass-through values mean "app default" instead of invalid/disabled.
+- Sheets/modals scroll within the viewport with safe-area padding; the update banner and primary button no longer overlap the gesture bar.
+
+- **Updater no longer gets stuck on "already up to date" while the old build is still running.** `scripts/update.sh` now checks the running app, not just the checkout/image: if the checkout (or pulled image) is current but `/health` answers with a different commit, no commit, or not at all, **Check for updates** reports a rebuild is available and **Update now** backs up the database first, then rebuilds/recreates the app from the current checkout/image and waits for it to answer with that commit.
 
 ## [0.8.0] — 2026-12-15 · Anti-procrastination pack: booked starts, no naked later, phone Focus Shield
 

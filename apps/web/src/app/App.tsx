@@ -120,10 +120,10 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
     <ToastHost>
       <div className="tg min-h-full">
         {p.wide ? (
-          <div className="mx-auto flex min-h-screen max-w-[1320px]">
+          <div className="flex min-h-dvh w-full">
             <Sidebar onSearch={() => setPalette(true)} onAdd={() => setAdding(true)} onSignOut={onSignOut} />
             <main className="flex min-w-0 flex-1 flex-col">
-              <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col pt-6">
+              <div className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-2 pt-7 lg:px-6">
                 <BackBar />
                 {content}
               </div>
@@ -139,7 +139,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
           </div>
         )}
         {(updateReady || queued > 0) && (
-          <div className="fixed inset-x-0 bottom-20 z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
+          <div className="fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
             {updateReady ? (
               <>
                 <span>A new version of OmniCore is ready.</span>
@@ -164,8 +164,8 @@ function PrimaryBar() {
   const { primary, tg } = usePlatform();
   if (tg || !primary) return null;
   return (
-    <div className="sticky bottom-0 z-20 mx-auto w-full max-w-[760px] px-4 pb-4 pt-3" style={{ background: "linear-gradient(to top, var(--tg-bg) 70%, transparent)" }}>
-      <button type="button" disabled={primary.enabled === false} onClick={primary.onClick} className="h-[52px] w-full rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+    <div className="sticky bottom-0 z-20 mx-auto w-full max-w-[920px] px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] pt-3 lg:px-8" style={{ background: "linear-gradient(to top, var(--tg-bg) 72%, transparent)" }}>
+      <button type="button" disabled={primary.enabled === false} onClick={primary.onClick} className="h-12 w-full rounded-xl text-[15px] font-semibold shadow-sm transition hover:brightness-[1.04] active:brightness-95 disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
         {primary.label}
       </button>
     </div>
@@ -189,12 +189,14 @@ function Tabs() {
   const loc = useLocation();
   const path = loc.pathname.slice(base.length) || "/";
   const tabs: [string, string][] = [["/", "Today"], ["/upcoming", "Upcoming"], ["/projects", "Projects"], ["/more", "More"]];
-  if (!tabs.some(([t]) => t === path)) return null;
+  // The tab bar stays put on secondary screens (Settings, Focus, …) with
+  // "More" highlighted — navigation vanishing on selection reads as a bug.
+  const active = tabs.some(([t]) => t === path) ? path : "/more";
   return (
     <div className="px-5 pb-2 pt-5">
       <div role="tablist" aria-label="Views" className="grid grid-cols-4 gap-1 rounded-xl p-1" style={{ background: "var(--tg-chip)" }}>
         {tabs.map(([t, label]) => (
-          <NavLink key={t} to={to(t)} end role="tab" aria-selected={path === t} className="flex items-center justify-center gap-1 rounded-[9px] py-2 text-[14.5px] font-medium" style={path === t ? { background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "var(--tg-hint)" }}>
+          <NavLink key={t} to={to(t)} end role="tab" aria-selected={active === t} className="flex items-center justify-center gap-1 rounded-[9px] py-2.5 text-[14.5px] font-medium" style={active === t ? { background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "var(--tg-hint)" }}>
             {label === "More" ? <><MoreHorizontal size={16} aria-hidden />More</> : label}
           </NavLink>
         ))}
@@ -208,25 +210,25 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: 10 * 60_000 });
   const n = today.data ? today.data.attention.length + today.data.later.length : 0;
   const item = (to: string, label: string, Icon: typeof Sun, count?: number) => (
-    <NavLink to={to} end={to === "/"} className="flex items-center gap-3 rounded-[12px] px-3 py-2 text-[15px]" style={({ isActive }) => (isActive ? { background: "var(--tg-section)", boxShadow: "var(--tg-ring)", fontWeight: 600 } : { color: "var(--tg-fg-2)" })}>
-      <Icon size={18} aria-hidden style={{ color: "var(--tg-accent)" }} />
-      <span className="flex-1">{label}</span>
-      {count ? <span className="text-[13px]" style={hint}>{count}</span> : null}
+    <NavLink to={to} end={to === "/"} className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)]" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600 } : { color: "var(--tg-fg-2)" })}>
+      <Icon size={17} aria-hidden style={{ color: "var(--tg-accent)" }} />
+      <span className="flex-1 truncate">{label}</span>
+      {count ? <span className="rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold leading-none" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>{count}</span> : null}
     </NavLink>
   );
   return (
-    <aside className="sticky top-0 flex h-screen w-[260px] flex-none flex-col gap-1 px-4 py-6">
-      <div className="flex items-center gap-2.5 px-2 pb-4">
+    <aside className="sticky top-0 flex h-dvh w-60 flex-none flex-col border-r px-3 pb-3 pt-5 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
+      <div className="flex items-center gap-2.5 px-2 pb-5">
         <span className="flex h-8 w-8 items-center justify-center rounded-[10px] font-display text-[16px] font-extrabold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>O</span>
         <span className="font-display text-[18px] font-extrabold tracking-tight">OmniCore</span>
       </div>
-      <button type="button" onClick={onAdd} className="mb-1 flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+      <button type="button" onClick={onAdd} className="mb-2 flex h-10 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
         <Plus size={17} aria-hidden />New task
       </button>
-      <button type="button" onClick={onSearch} className="mb-3 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[14.5px]" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>
+      <button type="button" onClick={onSearch} className="mb-4 flex min-h-11 items-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
         <Search size={16} aria-hidden /><span className="flex-1 text-left">Search or ask</span><kbd className="text-[12px]">Ctrl K</kbd>
       </button>
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
         {item("/", "Today", Sun, n)}
         {item("/upcoming", "Upcoming", CalendarDays)}
         {item("/projects", "Projects", FolderOpen)}
@@ -241,13 +243,12 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         {item("/board", "Board", LayoutGrid)}
         {item("/map", "Map", Network)}
       </nav>
-      <div className="flex-1" />
-      <nav aria-label="App" className="flex flex-col gap-0.5">
+      <nav aria-label="App" className="flex flex-none flex-col gap-0.5 border-t pt-2" style={{ borderColor: "var(--tg-sep)" }}>
         {item("/settings", "Settings", SettingsIcon)}
         {item("/help", "Help & guide", HelpCircle)}
         {onSignOut && (
-          <button type="button" onClick={onSignOut} className="flex items-center gap-3 rounded-[12px] px-3 py-2 text-[15px]" style={hint}>
-            <LogOut size={18} aria-hidden />Sign out
+          <button type="button" onClick={onSignOut} className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)]" style={hint}>
+            <LogOut size={17} aria-hidden />Sign out
           </button>
         )}
       </nav>

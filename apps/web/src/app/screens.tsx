@@ -30,12 +30,12 @@ export function TodayScreen() {
       <PageTitle icon={<Sun size={28} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Today" sub={`${longDay(d.date)} · ${total ? `${d.counts.done} of ${total} done` : hello}`} />
       {prefs.data?.pausedUntil && (
         <div className="mx-4 rounded-[14px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
-          🔕 Reminders are paused until {new Date(prefs.data.pausedUntil).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.{" "}
+          Reminders are paused until {new Date(prefs.data.pausedUntil).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.{" "}
           <button type="button" className="font-semibold underline" onClick={async () => { await api.pause(0); await refreshAll(); }}>Resume now</button>
         </div>
       )}
       <div className="px-4">
-        <div className="flex items-center gap-3 rounded-[18px] px-4 py-3.5" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+        <div className="flex items-center gap-3 rounded-[14px] px-4 py-3.5" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-[15.5px] font-semibold">{d.attention.length} need you · {d.later.length} later · {d.done.length} done</span>
             <span className="truncate text-[13.5px]" style={hint}>{d.attention[0] ? `Next: ${d.attention[0].title}` : d.later[0] ? `Next: ${d.later[0].title}` : "All clear — say something to capture it."}</span>
@@ -62,7 +62,7 @@ export function TodayScreen() {
         </Empty>
       )}
       <div className="px-4">
-        <button type="button" onClick={() => navigate(to("/notes/daily"))} className="flex w-full items-center gap-3 rounded-[18px] px-4 py-3.5 text-left" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+        <button type="button" onClick={() => navigate(to("/notes/daily"))} className="flex w-full items-center gap-3 rounded-[14px] px-4 py-3.5 text-left" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
           <NotebookPen size={20} style={{ color: "var(--tg-accent)" }} aria-hidden />
           <span className="flex flex-1 flex-col">
             <span className="text-[15.5px] font-semibold">Today's note</span>

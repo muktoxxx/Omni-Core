@@ -56,6 +56,18 @@ public class OmniNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Web theme changed: repaint the Android status/nav bars to match. */
+    @PluginMethod
+    public void setSystemBars(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
+        getActivity().runOnUiThread(() -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).applySystemBars(dark);
+            }
+        });
+        call.resolve();
+    }
+
     @PluginMethod
     public void consumeLaunch(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(LAUNCH_PREFS, Context.MODE_PRIVATE);

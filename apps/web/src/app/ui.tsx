@@ -14,7 +14,7 @@ export const hint = { color: "var(--tg-hint)" } as const;
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-[18px] [&>*+*]:border-t [&>*+*]:border-[var(--tg-sep)] ${className}`} style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+    <div className={`overflow-hidden rounded-[14px] [&>*+*]:border-t [&>*+*]:border-[var(--tg-sep)] ${className}`} style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
       {children}
     </div>
   );
@@ -34,7 +34,7 @@ export function PageTitle({ icon, title, sub }: { icon?: ReactNode; title: strin
     <div className="flex flex-col gap-0.5 px-6 pt-2">
       <div className="flex items-center gap-2.5">
         {icon}
-        <h1 className="m-0 font-display text-[30px] font-extrabold tracking-tight">{title}</h1>
+        <h1 className="m-0 font-display text-[27px] font-bold tracking-tight">{title}</h1>
       </div>
       {sub && <div className={`text-[14px] ${icon ? "pl-[38px]" : ""}`} style={hint}>{sub}</div>}
     </div>
@@ -44,7 +44,7 @@ export function PageTitle({ icon, title, sub }: { icon?: ReactNode; title: strin
 export function Group({ title, children, warn, help }: { title: string; children: ReactNode; warn?: boolean; help?: string }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2 px-4">
-      <h2 className="m-0 flex items-center gap-2 px-1.5 font-display text-[14.5px] font-bold" style={{ color: warn ? "var(--tg-warn)" : "var(--tg-fg-2)" }}>
+      <h2 className="m-0 flex items-center gap-2 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: warn ? "var(--tg-warn)" : "var(--tg-hint)" }}>
         {warn && <span className="h-2 w-2 rounded-full" style={{ background: "var(--tg-warn-dot)" }} />}
         {title}
         {help && <Explain text={help} />}
@@ -63,7 +63,7 @@ export function Explain({ text, label = "What's this?" }: { text: string; label?
         <HelpCircle size={15} aria-hidden />
       </button>
       {open && (
-        <span role="note" className="anim-in absolute left-1/2 top-6 z-20 w-64 -translate-x-1/2 rounded-[12px] px-3 py-2.5 text-[13px] font-normal leading-snug" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
+        <span role="note" className="anim-in absolute left-0 top-6 z-20 w-64 max-w-[80vw] rounded-[12px] px-3 py-2.5 text-[13px] font-normal leading-snug" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
           {text}
         </span>
       )}
@@ -168,7 +168,7 @@ export function TaskRow({ t, chevron, inProject, showDay }: { t: TaskCard; chevr
 
 export function Empty({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="mx-4 flex flex-col items-center gap-1.5 rounded-[18px] px-6 py-8 text-center" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+    <div className="mx-4 flex flex-col items-center gap-1.5 rounded-[14px] px-6 py-8 text-center" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
       <span className="font-display text-[16px] font-bold">{title}</span>
       <span className="text-[14px] leading-snug" style={hint}>{text}</span>
       {children}
@@ -185,7 +185,7 @@ export function Sheet({ title, onClose, children, side }: { title: string; onClo
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end md:items-center md:justify-center" style={{ background: "var(--tg-overlay)" }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="anim-in flex w-full flex-col gap-3 rounded-t-[24px] px-5 pb-5 pt-3 md:max-w-[520px] md:rounded-[24px] md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
         <div className="mx-auto h-1 w-10 rounded-full md:hidden" style={{ background: "var(--tg-check)" }} aria-hidden />
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="m-0 font-display text-[19px] font-extrabold tracking-tight">{title}</h2>

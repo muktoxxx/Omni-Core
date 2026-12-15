@@ -197,7 +197,21 @@ export function ShieldCard() {
   const syncAttempts = async () => {
     const attempts = await getShieldAttempts();
     if (!attempts.length) { toast.show({ text: "No on-phone attempts to sync." }); return; }
-    await api.syncShieldAttempts(attempts.map((a) => ({ ...a, at: new Date(a.at).toISOString() })));
+    try {
+      // Server accepts at most 200 per request and caps label/title lengths;
+      // sending everything at once wedged sync permanently past 200 attempts.
+      for (let i = 0; i < attempts.length; i += 200) {
+        await api.syncShieldAttempts(attempts.slice(i, i + 200).map((a) => ({
+          ...a,
+          label: a.label?.slice(0, 100),
+          taskTitle: a.taskTitle?.slice(0, 200),
+          at: new Date(a.at).toISOString(),
+        })));
+      }
+    } catch {
+      toast.show({ text: "Sync didn't finish — attempts kept on the phone, try again." });
+      return;
+    }
     await clearShieldAttempts();
     await q.refetch();
     toast.show({ text: `Synced ${attempts.length} shield attempts.` });

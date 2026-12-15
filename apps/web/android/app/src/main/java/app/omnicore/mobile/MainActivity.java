@@ -2,20 +2,84 @@ package app.omnicore.mobile;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import androidx.activity.EdgeToEdge;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+    /** Last theme the web app reported, so the bars are right before it loads. */
+    public static final String UI_PREFS = "omnicore_ui";
+    // Paper theme backgrounds (apps/web/src/styles.css --tg-bg).
+    static final int BG_LIGHT = Color.parseColor("#f7f7f5");
+    static final int BG_DARK = Color.parseColor("#16171a");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(OmniNativePlugin.class);
         registerPlugin(ShieldPlugin.class);
         super.onCreate(savedInstanceState);
+        // targetSdk 35+ forces edge-to-edge: without insets padding the page
+        // draws under the status/nav bars and the bar icons keep whatever
+        // contrast the theme picked (white-on-light = invisible). Pad the
+        // content root by the system bars (+ cutout, + keyboard) and paint
+        // the padded area with the app background instead.
         EdgeToEdge.enable(this);
+        applyInsetsPadding();
+        SharedPreferences prefs = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE);
+        applySystemBars(prefs.getBoolean("dark", false));
         rememberLaunch(getIntent());
+    }
+
+    private void applyInsetsPadding() {
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content == null || content.getChildCount() == 0) return;
+        View root = content.getChildAt(0);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            // Keyboard: grow the bottom padding so inputs stay visible
+            // (the adjustResize behaviour edge-to-edge turns off).
+            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
+    }
+
+    /**
+     * Match the status/nav bars to the in-app theme (light/dark/auto is a web
+     * setting, so the web app reports the resolved value through
+     * OmniNative.setSystemBars; it is persisted for the next cold start).
+     * The bars themselves stay transparent (edge-to-edge); the root padding
+     * area behind them is painted the app background, and icon contrast is
+     * flipped so icons are dark on light, light on dark.
+     */
+    public void applySystemBars(boolean dark) {
+        getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit().putBoolean("dark", dark).apply();
+        int bg = dark ? BG_DARK : BG_LIGHT;
+        Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.getDecorView().setBackgroundColor(bg);
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content != null && content.getChildCount() > 0) {
+            content.getChildAt(0).setBackgroundColor(bg);
+        }
+        WindowInsetsControllerCompat controller =
+            new WindowInsetsControllerCompat(window, window.getDecorView());
+        controller.setAppearanceLightStatusBars(!dark);
+        controller.setAppearanceLightNavigationBars(!dark);
     }
 
     @Override

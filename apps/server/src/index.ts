@@ -96,13 +96,16 @@ async function main() {
 
   // Anti-procrastination: booked-start prompts + focus check-ins, once a minute.
   // Quiet hours and the pack on/off setting are honoured inside antipro.ts.
+  let antiProRunning = false;
   const antiProTimer = setInterval(() => {
     const n = hooks.notifier as TelegramNotifier | undefined;
-    if (!n) return;
+    if (!n || antiProRunning) return;
+    antiProRunning = true;
     void (async () => {
       for (const p of dueStartPrompts(ctx)) { await n.sendStartPrompt(p); markPrompted(ctx, p.promptId); }
       for (const c of dueCheckins(ctx)) { await n.sendCheckin(c); markCheckinPrompted(ctx, c.id); }
-    })().catch((e) => app.log.warn(`anti-procrastination prompts failed: ${e}`));
+    })().catch((e) => app.log.warn(`anti-procrastination prompts failed: ${e}`))
+      .finally(() => { antiProRunning = false; });
   }, 60_000);
   antiProTimer.unref();
 

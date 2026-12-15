@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Paper theme (apps/web/src/styles.css). Referenced by styles.xml so the
+         window/bars are painted correctly before the web app reports its theme. -->
+    <color name="colorPrimary">#2f6feb</color>
+    <color name="colorPrimaryDark">#1f5fd6</color>
+    <color name="colorAccent">#2f6feb</color>
+    <color name="appBackground">#f7f7f5</color>
+</resources>

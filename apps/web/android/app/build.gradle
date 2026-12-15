@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "app.omnicore.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 800
-        versionName "0.8.0"
+        versionCode 801
+        versionName "0.8.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -48,6 +48,10 @@ android {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    // Used directly by MainActivity (EdgeToEdge + window insets); previously
+    // only present transitively through Capacitor.
+    implementation "androidx.activity:activity:$rootProject.ext.androidxActivityVersion"
+    implementation "androidx.core:core:$rootProject.ext.androidxCoreVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')

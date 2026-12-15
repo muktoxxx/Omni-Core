@@ -3,7 +3,7 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-12-15 (anti-procrastination branch, see PROGRESS) · previously 2026-12-12 · version 0.8.0 · PR #1 merged to `main` by the owner (workflow files uploaded by the owner); Dependabot PRs #2–#9 reviewed and merged; Dependabot reconfigured to one grouped monthly PR per ecosystem (security updates still immediate)._
+_Last updated: 2026-12-15 (updater stuck-rebuild fix on branch `iggy/updater-stuck-rebuild`, not pushed; anti-procrastination pack, see PROGRESS) · previously 2026-12-12 · version 0.8.0 · PR #1 merged to `main` by the owner (workflow files uploaded by the owner); Dependabot PRs #2–#9 reviewed and merged; Dependabot reconfigured to one grouped monthly PR per ecosystem (security updates still immediate)._
 
 ## Where things stand
 
@@ -91,6 +91,8 @@ The rules for AI assistants are in `AGENTS.md`, `GEMINI.md` and `.agents/rules/`
 4. Real-model check: run with a real Ollama (`COMPOSE_PROFILES=ai`) and judge Ask/standup quality; maybe a 7–8B model.
 
 ## Session log
+- **2026-12-15 (0.8.1 status bar + tablet + bug hunt)**: Android bars fixed natively (insets padding incl. IME, `setSystemBars` bridge, persisted theme, colors/values-night); sidebar breakpoint 768px, scrollable nav/pinned footer, 920px content, two-column Settings, persistent tabs; antipro/updater/Coolify/Telegram-prompt bugs fixed with regression tests (see CHANGELOG 0.8.1). Version 0.8.1 (versionCode 801). NOT verified: device Android behaviour, screenshots (no browser here). Known remaining from the hunt: pack "off" settings don't hide UI/arm shield, web check-in/stop-note UI missing, shield sync not idempotent server-side.
+- **2026-12-15 (updater stuck-state fix, branch `iggy/updater-stuck-rebuild`, NOT pushed)**: `scripts/update.sh` exited "already up to date" whenever the checkout matched upstream (git mode) or the pulled image was unchanged (image mode), without checking the running app — so a container still on the old build could never be rebuilt from Settings → Update. Now both modes verify the running app (git: `/health` sha must match HEAD; image: container must be on the pulled image and answering) and otherwise fall through to the normal path: `--check` exits 10 ("a rebuild is available"), update backs up first (when the app answers), rebuilds/recreates from the current checkout/image, and waits for health at that commit. A rebuild preserves the previous rollback pointer (`prev-commit`/`prev-backup`/`prev-image`). Covered by stubbed docker/curl + real-git tests in `apps/server/test/updater.test.ts` (failed before, pass after). NOT verified: real VM/container behaviour. Note: this does not explain the earlier "backup failed — nothing changed" report; that cause is still unconfirmed (in git mode the backup runs before checkout).
 - **2026-11-15 (Claude)**: lists typed as `1. … 2. …` / one per line become separate tasks; Settings → Update button via the optional `updater` helper (Docker-tested with a stand-in image, see NOT verified).
 - **2026-11-11 → 11-14 (Claude)**: phases 1–5, then 0.5.1 one-step deploy, 0.5.2 button-driven Telegram + quick tunnel, 0.5.3 Mini App suggestions, 0.6.0 one app + settings + delete + plain words; `npm run verify`, pre-push hook, Antigravity rules and workflows.
 

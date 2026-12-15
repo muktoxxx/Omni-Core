@@ -1,6 +1,24 @@
 # Progress
 
-_Last updated: 2026-12-15 · anti-procrastination pack on branch `iggy/anti-procrastination` (not pushed)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-15 · 0.8.1 status-bar/tablet/bug-fix pass on branch `iggy/updater-stuck-rebuild`._ Update this file whenever you finish, start or drop something.
+
+## 0.8.1 fixes (2026-12-15)
+Android edge-to-edge status/nav bars: insets padding (incl. keyboard), theme-aware
+bar icon contrast via `OmniNative.setSystemBars` (persisted for cold start),
+Paper colors/styles for pre-load. Tablet layout: sidebar from 768px, scrollable
+nav + pinned footer, wider content column, two-column Settings, persistent tab
+bar. Bug hunt fixes: re-booked start prompts, pro-rata scroll earning, later-debt
+validation order, shield sync chunking + local-day counts, Telegram prompt
+isolation, updater `.env` parsing/backup/rollback, Coolify env passthrough.
+NOT verified: on-device Android (no SDK/emulator here; CI APK + phone check
+needed), visual screenshots (no headless browser in this environment).
+
+## Updater stuck-rebuild fix (2026-12-15, branch iggy/updater-stuck-rebuild, not pushed)
+`scripts/update.sh` no longer exits "already up to date" when the checkout/image
+is current but the running app is behind or not answering: `--check` reports a
+rebuild (exit 10) and update backs up, then rebuilds/recreates and health-checks
+the current commit/image. Stubbed docker/curl + real-git tests in
+`apps/server/test/updater.test.ts`. Real VM/container behaviour NOT verified.
 
 ## Anti-procrastination pack (2026-12-15, branch iggy/anti-procrastination)
 Booked starts + if-then triggers, no-naked-later with snooze debt, start/check-in

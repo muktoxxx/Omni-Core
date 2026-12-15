@@ -12,7 +12,17 @@
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
-        <item name="android:background">@null</item>
+        <!-- Edge-to-edge (targetSdk 35+): bars are transparent and the content
+             root is padded by the system-bar insets in MainActivity, painted
+             appBackground. These items set the pre-web-load state; once the
+             web app reports its in-app theme, MainActivity.applySystemBars
+             flips icon contrast to match (dark icons on light, light on dark).
+             values-night/colors.xml supplies the dark background. -->
+        <item name="android:windowBackground">@color/appBackground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
 

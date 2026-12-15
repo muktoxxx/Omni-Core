@@ -83,9 +83,10 @@ export function SettingsScreen() {
         </div>
       )}
 
+      <div className="grid items-start gap-x-6 gap-y-7 px-4 lg:grid-cols-2">
       {q.data.groups.map((g) => (
-        <section key={g.id} aria-label={g.title} className="flex flex-col gap-2 px-4">
-          <h2 className="m-0 px-1.5 font-display text-[15px] font-bold" style={{ color: "var(--tg-fg-2)" }}>{g.title}</h2>
+        <section key={g.id} aria-label={g.title} className="flex min-w-0 flex-col gap-2">
+          <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>{g.title}</h2>
           {g.id === "reminders" && <PauseCard pausedUntil={prefs.data?.pausedUntil ?? null} />}
           <Card>
             {g.items.map((item) => (
@@ -104,6 +105,7 @@ export function SettingsScreen() {
       ))}
 
       <SystemSection />
+      </div>
     </div>
   );
 }
@@ -193,10 +195,10 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
     }
   }
   return (
-    <div className="flex flex-col gap-2 px-4 py-3.5">
+    <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex items-start justify-between gap-3">
         <label htmlFor={id} className="flex flex-col gap-0.5">
-          <span className="text-[15.5px] font-semibold">{item.label}</span>
+          <span className="text-[14.5px] font-semibold">{item.label}</span>
           <span className="text-[13.5px] leading-snug" style={hint}>{item.help}</span>
         </label>
         {item.source === "app" && (
@@ -316,8 +318,8 @@ function SystemSection() {
     : null;
   const dot = (ok: boolean) => <span className="inline-block h-2 w-2 rounded-full" style={{ background: ok ? "var(--tg-ok)" : "var(--tg-check)" }} aria-hidden />;
   return (
-    <section aria-label="System" className="flex flex-col gap-2 px-4">
-      <h2 className="m-0 px-1.5 font-display text-[15px] font-bold" style={{ color: "var(--tg-fg-2)" }}>App & updates</h2>
+    <section aria-label="System" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>App & updates</h2>
       <Card>
         <div className="flex flex-col gap-2 px-4 py-3.5">
           <span className="text-[15.5px] font-semibold">Version {v.version}{v.sha ? <span className="font-normal" style={hint}>{` · ${v.sha.slice(0, 7)}`}</span> : null}</span>

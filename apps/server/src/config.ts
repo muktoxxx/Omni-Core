@@ -217,6 +217,12 @@ export type Config = z.infer<typeof Env>;
  */
 export function composeDefaults(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out = { ...env };
+  // Compose files pass unset variables through as empty strings; empty must
+  // mean "use the default", not "invalid" (or, for digest/retro, "disabled"
+  // by accident). Only these keep empty as a meaningful value.
+  for (const [k, v] of Object.entries(out)) {
+    if (v !== undefined && !v.trim() && !["DIGEST_TIME", "RETRO_TIME", "UPDATE_CHECK_REPO", "OMNICORE_PROFILES"].includes(k)) delete out[k];
+  }
   if (out.OLLAMA_BASE_URL !== undefined && !out.OLLAMA_BASE_URL.trim()) delete out.OLLAMA_BASE_URL;
   if (out.OMNICORE_PROFILES === undefined) return out;
   const profiles = new Set(out.OMNICORE_PROFILES.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean));

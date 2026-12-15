@@ -94,6 +94,8 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--tg-bg); color: var(--tg-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--tg-accent); outline-offset: 2px; border-radius: 6px; }
+button, a[href], summary, select, label[for] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
 ::selection { background: color-mix(in oklab, var(--tg-accent) 30%, transparent); }
 * { scrollbar-width: thin; scrollbar-color: var(--tg-check) transparent; }
 

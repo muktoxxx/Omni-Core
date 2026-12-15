@@ -47,17 +47,16 @@ export class TelegramNotifier implements Notifier {
       `First step: ${esc(p.firstStep ?? "")}`,
       `⏱ Booked: ${p.sessionMinutes} minutes.`,
     ].filter(Boolean).join("\n");
-    for (const chatId of this.chatIds) {
-      await this.bot.api.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: startPromptKeyboard(p.taskId) });
-    }
+    // One blocked chat must not make the others get re-prompted every minute.
+    await Promise.allSettled(this.chatIds.map((chatId) =>
+      this.bot.api.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: startPromptKeyboard(p.taskId) })));
   }
 
   /** Focus session time is up: done / partial / stuck check-in. */
   async sendCheckin(s: { id: string; title: string; minutes: number }): Promise<void> {
     const text = `⏱ <b>Time up: ${esc(s.title)}</b> (${s.minutes} min)\nHow did it go?`;
-    for (const chatId of this.chatIds) {
-      await this.bot.api.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: checkinKeyboard(s.id) });
-    }
+    await Promise.allSettled(this.chatIds.map((chatId) =>
+      this.bot.api.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: checkinKeyboard(s.id) })));
   }
 
   /** Plain HTML message to every allowed chat (already-escaped HTML). */
