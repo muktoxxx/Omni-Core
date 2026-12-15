@@ -1,7 +1,7 @@
 {
   "name": "omnicore-workspace",
   "private": true,
-  "version": "0.8.5",
+  "version": "0.8.6",
   "type": "module",
   "workspaces": [
     "packages/*",

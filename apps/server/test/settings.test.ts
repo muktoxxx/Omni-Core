@@ -89,4 +89,27 @@ describe("settings", () => {
     expect(r.json().message).toMatch(/not a setting/);
     await http.close();
   });
+
+  it("CORS preflight from the Android app allows PUT (settings + vault sync)", async () => {
+    const { ctx } = app();
+    const http = await buildHttp(ctx);
+    // Capacitor origin; PUT with JSON + auth headers triggers a preflight.
+    // @fastify/cors defaults to GET,HEAD,POST, which made every settings
+    // save from the app fail as a network error while GETs worked.
+    for (const url of ["/api/settings", "/api/vault-sync/file"]) {
+      const r = await http.inject({
+        method: "OPTIONS",
+        url,
+        headers: {
+          origin: "https://localhost",
+          "access-control-request-method": "PUT",
+          "access-control-request-headers": "content-type,authorization,x-omnicore",
+        },
+      });
+      expect(r.statusCode).toBe(204);
+      expect(r.headers["access-control-allow-origin"]).toBe("https://localhost");
+      expect(r.headers["access-control-allow-methods"]).toContain("PUT");
+    }
+    await http.close();
+  });
 });

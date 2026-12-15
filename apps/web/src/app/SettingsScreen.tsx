@@ -28,7 +28,9 @@ export function saveErrorText(e: unknown): string {
     if (e.status >= 500) return `Couldn't save: the server hit an error (${e.status}). Check the server logs, then retry.`;
     return `Couldn't save (server said ${e.status}${body?.error ? ` ${body.error}` : ""}).`;
   }
-  return "Couldn't save: no connection to your server. Check it's running, then retry — your text is still here.";
+  // A network-level failure here (settings loaded, save didn't) is usually an
+  // older server blocking the app's save request, or the server being down.
+  return "Couldn't save: the save didn't reach your server. If the app otherwise loads, update the server (Settings → Server update) and retry; if nothing loads, check the server is running. Your text is still here.";
 }
 
 export function SettingsScreen() {

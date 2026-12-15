@@ -25,7 +25,10 @@ export async function buildHttp(
   });
   registerSecurityHeaders(app);
   const corsOrigins = [...new Set([...config.CORS_ORIGINS, "https://localhost", "capacitor://localhost"])];
-  await app.register(cors, { origin: corsOrigins, credentials: true });
+  // methods must be explicit: @fastify/cors defaults to GET,HEAD,POST, so the
+  // Android app's PUT /api/settings (and vault-sync upload) preflight failed and
+  // every settings save looked like "couldn't connect to server".
+  await app.register(cors, { origin: corsOrigins, credentials: true, methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] });
   // Version/commit only for callers on this machine or the local network (update.sh, Docker's
   // healthcheck). Anything that came through a proxy/tunnel, or from a public address, gets the
   // minimal answer, so the exact version isn't advertised to the internet.

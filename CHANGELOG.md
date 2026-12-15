@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.6] — 2026-12-15 · Settings save from the Android app fixed
+- CORS now allows PUT/PATCH/DELETE: `@fastify/cors` defaulted to GET,HEAD,POST, so the
+  Android app's settings save (PUT /api/settings) and vault-sync upload failed their
+  preflight and looked like "couldn't connect to server" while everything else loaded.
+  Applies after the server is updated to this version.
+- Settings save network error now says what to do: update the server if the app
+  otherwise loads, check it's running if nothing loads.
+
 ## [0.8.5] — 2026-12-15 · Settings updates, segregated
 - Settings → Updates split into Android app, Server, Changelog, Status, Backups cards.
 - One dynamic button per update section: check, download with progress, install,
