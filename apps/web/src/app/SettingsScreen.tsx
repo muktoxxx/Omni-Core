@@ -1,19 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Database, RefreshCw, Settings as SettingsIcon } from "lucide-react";
+import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, refreshAll } from "../lib/api";
+import { api, ApiError, refreshAll, type PlanImportResult, type PlanPreview } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
 import { downloadNativeUpdate, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, type DownloadedUpdate } from "./native";
-import { Button, Card, Confirm, Explain, hint, PageTitle, useToast } from "./ui";
+import { Button, Card, Confirm, Explain, hint, PageTitle, Select, useToast } from "./ui";
+import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
 
 const DAYS: [string, string][] = [["sat", "Sat"], ["sun", "Sun"], ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"]];
 const MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
 const field = "h-10 rounded-[10px] px-2.5 text-[15px] outline-none";
 const fieldStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" };
+
+/** The real reason a settings save failed, in plain words (never a vague shrug). */
+export function saveErrorText(e: unknown): string {
+  if (e instanceof ApiError) {
+    const body = typeof e.body === "object" && e.body ? (e.body as { message?: string; error?: string }) : null;
+    if (body?.message) return `Couldn't save: ${body.message}`;
+    if (e.status === 401) return "Couldn't save: you're signed out. Sign in again, then retry.";
+    if (e.status === 403) return "Couldn't save: the server refused the request (403). Reload the app and retry.";
+    if (e.status === 404) return "Couldn't save: your server is older than this app (404). Update the server, then retry.";
+    if (e.status >= 500) return `Couldn't save: the server hit an error (${e.status}). Check the server logs, then retry.`;
+    return `Couldn't save (server said ${e.status}${body?.error ? ` ${body.error}` : ""}).`;
+  }
+  return "Couldn't save: no connection to your server. Check it's running, then retry — your text is still here.";
+}
 
 export function SettingsScreen() {
   const navigate = useNavigate();
@@ -26,17 +41,22 @@ export function SettingsScreen() {
   const [restarting, setRestarting] = useState(false);
   useBack(() => navigate(to("/more")));
 
-  const save = async (key: string, value: string | null) => {
+  const save = async (key: string, value: string | null): Promise<boolean> => {
     try {
       const r = await api.saveSettings({ [key]: value });
       qc.setQueryData<SettingsPage>(["settings"], (old) => (old ? { ...old, groups: r.groups } : old));
       await qc.invalidateQueries({ queryKey: ["prefs"] });
       haptic.ok();
-      toast.show({ text: r.restart.length ? "Saved. Tap “Apply now” at the top to use it." : value === null ? "Back to the default" : "Saved" });
+      toast.show({
+        text: r.unknown?.length
+          ? "Saved, but your server is older than this app — update the server for this setting to take effect."
+          : r.restart.length ? "Saved. Tap “Apply now” at the top to use it." : value === null ? "Back to the default" : "Saved",
+      });
+      return true;
     } catch (e) {
       haptic.err();
-      const msg = e instanceof ApiError && typeof e.body === "object" && e.body && "message" in e.body ? String((e.body as { message: string }).message) : "Couldn't save that.";
-      toast.show({ text: msg });
+      toast.show({ text: saveErrorText(e) });
+      return false;
     }
   };
 
@@ -105,20 +125,62 @@ export function SettingsScreen() {
         </section>
       ))}
 
+      <VaultSyncSection />
       <SystemSection />
+      <PlanImportSection />
       </div>
     </div>
   );
 }
 
-function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: string, v: string | null) => void; timezones: string[] }) {
+function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: string, v: string | null) => Promise<boolean>; timezones: string[] }) {
   const [text, setText] = useState(item.value);
-  useEffect(() => setText(item.value), [item.value]);
+  const [textState, setTextState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const dirty = useRef(false);
+  const latest = useRef({ text, value: item.value, key: item.key });
+  latest.current = { text, value: item.value, key: item.key };
+  // External change (reset, another device) wins only when not mid-edit.
+  useEffect(() => { if (!dirty.current) setText(item.value); }, [item.value]);
+
+  const saveText = async () => {
+    const { text: t, value, key } = latest.current;
+    if (t === value) { dirty.current = false; return; }
+    setTextState("saving");
+    const ok = await onSave(key, t);
+    // Only clear dirty if nothing newer was typed while saving.
+    if (latest.current.text === t) dirty.current = !ok;
+    setTextState(ok ? "saved" : "error");
+  };
+  const saveTextRef = useRef(saveText);
+  saveTextRef.current = saveText;
+  // Debounce: typing saves by itself. Blur-only saving lost the name when the
+  // user tapped straight to another screen (Android WebView may not blur a
+  // focused input before it unmounts).
+  useEffect(() => {
+    if (!dirty.current || text === item.value) return;
+    const t = setTimeout(() => void saveTextRef.current(), 800);
+    return () => clearTimeout(t);
+  }, [text, item.value]);
+  // Leaving the screen mid-edit still sends the save.
+  useEffect(() => () => { if (dirty.current) void saveTextRef.current(); }, []);
+
   const id = `set-${item.key}`;
   let control: React.ReactNode = null;
   switch (item.type) {
     case "text":
-      control = <input id={id} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== item.value && onSave(item.key, text)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} placeholder="Your name" className={`${field} w-full`} style={fieldStyle} />;
+      control = (
+        <span className="flex flex-col gap-1">
+          <input id={id} value={text} autoComplete="name" maxLength={60}
+            onChange={(e) => { dirty.current = true; setTextState("idle"); setText(e.target.value); }}
+            onBlur={() => void saveText()}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            placeholder="Your name" className={`${field} w-full`} style={fieldStyle}
+            aria-describedby={`${id}-state`} />
+          <span id={`${id}-state`} role="status" className="text-[12.5px]" style={{ color: textState === "error" ? "var(--tg-danger)" : "var(--tg-hint)" }}>
+            {textState === "saving" ? "Saving…" : textState === "saved" ? "Saved" : textState === "error" ? "Not saved — see the message above; your text is still here, tap out to retry." : "Saves as you type."}
+          </span>
+        </span>
+      );
       break;
     case "time":
       control = <input id={id} type="time" value={item.value} onChange={(e) => e.target.value && onSave(item.key, e.target.value)} className={field} style={fieldStyle} />;
@@ -135,9 +197,8 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
     }
     case "timezone":
       control = (
-        <select id={id} value={item.value} onChange={(e) => onSave(item.key, e.target.value)} className={`${field} w-full`} style={fieldStyle}>
-          {timezones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
-        </select>
+        <Select id={id} ariaLabel={item.label} searchable value={item.value} onChange={(v) => void onSave(item.key, v)} className="w-full"
+          options={timezones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))} />
       );
       break;
     case "select":
@@ -155,9 +216,8 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
     case "minutes": {
       const opts = [...new Set([...MINUTES, Number(item.value)])].sort((a, b) => a - b);
       control = (
-        <select id={id} value={item.value} onChange={(e) => onSave(item.key, e.target.value)} className={field} style={fieldStyle}>
-          {opts.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? "" : "s"}`}</option>)}
-        </select>
+        <Select id={id} ariaLabel={item.label} value={item.value} onChange={(v) => void onSave(item.key, v)}
+          options={opts.map((m) => ({ value: String(m), label: m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? "" : "s"}` }))} />
       );
       break;
     }
@@ -203,7 +263,7 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
           <span className="text-[13.5px] leading-snug" style={hint}>{item.help}</span>
         </label>
         {item.source === "app" && (
-          <button type="button" className="flex-none text-[13px]" style={{ color: "var(--tg-link)" }} onClick={() => onSave(item.key, null)} title="Use the value from .env (or the default)">Reset</button>
+          <button type="button" className="flex-none text-[13px]" style={{ color: "var(--tg-link)" }} onClick={() => void onSave(item.key, null)} title="Use the value from .env (or the default)">Reset</button>
         )}
       </div>
       {control}
@@ -468,6 +528,236 @@ function SystemSection() {
           onConfirm={() => void ask("update")}
           onClose={() => setConfirmUpdate(false)}
           text="Your data is backed up first. The app restarts during the update (usually 1 to 5 minutes) and reminders pause meanwhile. If the new version doesn't start, the old one comes back by itself."
+        />
+      )}
+    </section>
+  );
+}
+
+/** Import a JSON plan file (docs/PLAN_IMPORT.md): pick a file, preview, then apply. */
+function PlanImportSection() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [plan, setPlan] = useState<unknown>(null);
+  const [preview, setPreview] = useState<PlanPreview | null>(null);
+  const [result, setResult] = useState<PlanImportResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [fileKey, setFileKey] = useState(0);
+
+  const errText = (e: unknown) =>
+    e instanceof ApiError && typeof e.body === "object" && e.body && "message" in e.body
+      ? String((e.body as { message: string }).message)
+      : "That file could not be read as a plan. Check it is the .json plan file and try again.";
+
+  const pick = async (file: File | undefined) => {
+    setError(null); setResult(null); setPreview(null); setPlan(null);
+    if (!file) return;
+    setBusy(true);
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      const r = await api.previewPlan(parsed);
+      setPlan(parsed);
+      setPreview(r.preview);
+    } catch (e) {
+      setError(e instanceof SyntaxError ? "That file is not valid JSON." : errText(e));
+    } finally { setBusy(false); }
+  };
+
+  const apply = async () => {
+    if (!plan) return;
+    setBusy(true); setError(null);
+    try {
+      const r = await api.importPlan(plan);
+      setResult(r.result);
+      setPreview(null); setPlan(null); setFileKey((k) => k + 1);
+      await refreshAll();
+      await qc.invalidateQueries();
+      toast.show({ text: `Plan imported: ${r.result.tasksCreated} new tasks` });
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <section aria-label="Import a plan" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Import a plan</h2>
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <span className="flex items-center gap-2 text-[15.5px] font-semibold"><FileUp size={16} aria-hidden />Plan file (.json)</span>
+          <span className="text-[13.5px] leading-snug" style={hint}>
+            A plan adds a project with dated tasks, booked start times, a habit and notes.
+            You see exactly what will be added before anything is applied, and importing the
+            same file again skips tasks that are already there.
+          </span>
+          <label htmlFor="plan-file" className="text-[14px] font-semibold">Choose plan file</label>
+          <input
+            key={fileKey}
+            id="plan-file"
+            type="file"
+            accept=".json,application/json"
+            disabled={busy}
+            onChange={(e) => void pick(e.target.files?.[0])}
+            className="min-h-11 w-full text-[14px]"
+            style={{ color: "var(--tg-fg)" }}
+          />
+          {busy && <span role="status" className="text-[13.5px]" style={hint}>Working…</span>}
+          {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
+          {preview && (
+            <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+              <span className="text-[15px] font-semibold">{preview.name}</span>
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+                <li>Project: {preview.project}{preview.projectExists ? " (already exists)" : " (will be created)"}</li>
+                <li>{preview.tasks.new} new tasks{preview.tasks.duplicates ? `, ${preview.tasks.duplicates} already there and skipped` : ""}
+                  {preview.tasks.firstDate ? ` · ${preview.tasks.firstDate} to ${preview.tasks.lastDate}` : ""}</li>
+                <li>{preview.tasks.bookedStarts} booked start times ({preview.timezone})</li>
+                {preview.habit && <li>Habit: {preview.habit.name}{preview.habit.exists ? " (already exists)" : ""}</li>}
+                {preview.weeklyGoal && <li>Weekly goal: {preview.weeklyGoal.target}{preview.weeklyGoal.unit ? ` ${preview.weeklyGoal.unit}` : ""} — {preview.weeklyGoal.label}</li>}
+                {preview.notes.map((n) => <li key={n.title}>Note: {n.title}{n.exists ? " (already exists, skipped)" : ""}</li>)}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <Button tone="accent" disabled={busy || preview.tasks.new === 0} onClick={() => void apply()}>
+                  {preview.tasks.new === 0 ? "Nothing new to add" : `Add ${preview.tasks.new} tasks`}
+                </Button>
+                <Button disabled={busy} onClick={() => { setPreview(null); setPlan(null); setFileKey((k) => k + 1); }}>Cancel</Button>
+              </div>
+            </div>
+          )}
+          {result && (
+            <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+              Done: {result.tasksCreated} tasks added to {result.project}
+              {result.tasksSkippedDuplicates ? `, ${result.tasksSkippedDuplicates} duplicates skipped` : ""}
+              {`, ${result.bookedStartsSet} booked starts set`}
+              {result.bookedStartsSkippedPast ? ` (${result.bookedStartsSkippedPast} start times were already past, so only the tasks were added)` : ""}
+              {result.habitCreated ? ", habit created" : ""}
+              {result.notesCreated ? `, ${result.notesCreated} notes added` : ""}.
+            </span>
+          )}
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+/**
+ * Vault sync: this device's Obsidian folder (internal storage or SD card)
+ * mirrors the server vault, so the same notes are on every device. The
+ * folder choice lives on this device only; the server never sees its path.
+ */
+function VaultSyncSection() {
+  const toast = useToast();
+  const [status, setStatus] = useState<VaultSyncStatus | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  useEffect(() => onVaultSyncStatus(setStatus), []);
+  useEffect(() => { void refreshVaultFolder(); }, []);
+  const report = status?.lastReport;
+  const when = status?.lastSyncAt
+    ? new Date(status.lastSyncAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : null;
+
+  const pick = async () => {
+    try {
+      const s = await pickVaultFolder();
+      toast.show({ text: `Vault folder set to ${s.folderName}. Syncing now.` });
+      await syncVaultNow();
+    } catch (e) {
+      if (e instanceof Error && !/no folder/i.test(e.message)) toast.show({ text: e.message });
+    }
+  };
+  const sync = async () => {
+    try {
+      const r = await syncVaultNow();
+      if (r) toast.show({ text: r.errors.length ? "Sync finished with problems. Details below." : "Vault synced" });
+    } catch {
+      toast.show({ text: "Sync failed. Details below." });
+    }
+  };
+
+  return (
+    <section aria-label="Vault sync" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Vault sync</h2>
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <span className="flex items-center gap-2 text-[15.5px] font-semibold">
+            <FolderOpen size={16} aria-hidden />Obsidian folder on this device
+            <Explain text="Pick the folder Obsidian uses on this phone or tablet (an SD card works). OmniCore keeps it in step with the server vault, and your other devices pick the same notes up from the server. Sync runs when the app opens and comes back to the front, and any time you tap Sync now." />
+          </span>
+          {!isNative() ? (
+            <span className="text-[13.5px] leading-snug" style={hint}>
+              Folder sync lives in the Android app, where the Obsidian folder is. This browser
+              already reads notes straight from the server, so there is nothing to set up here.
+            </span>
+          ) : (
+            <>
+              <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+                {status?.folderName
+                  ? status.granted
+                    ? <>Folder: <b>{status.folderName}</b>{when ? <>. Last sync {when}{status.lastSummary ? `: ${status.lastSummary}` : ""}.</> : ". Not synced yet."}</>
+                    : <>Folder was <b>{status.folderName}</b>, but Android access to it was lost. Choose it again to keep syncing.</>
+                  : "No folder chosen yet. Your notes stay on the server until you pick one."}
+              </span>
+              {status?.syncing && (
+                <span role="status" className="flex items-center gap-2 text-[13.5px]" style={hint}>
+                  <RefreshCw size={14} className="animate-spin" aria-hidden />Syncing vault folder...
+                </span>
+              )}
+              {status?.error && !status.syncing && (
+                <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{status.error}</span>
+              )}
+              {status?.folderName && report && report.conflicts.length > 0 && (
+                <span className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
+                  Edited in two places, so both versions were kept. The newer edit kept the
+                  original name; the other is saved as {report.conflicts.join(", ")}. Merge them
+                  in Obsidian when you are ready, then delete the copy you no longer need.
+                </span>
+              )}
+              {status?.folderName && report && (report.missingOnServer.length > 0 || report.missingOnDevice.length > 0) && (
+                <span className="text-[13.5px] leading-snug" style={hint}>
+                  Deleted on one side, kept on the other (sync never deletes):
+                  {report.missingOnServer.length > 0 && <> gone from the server: {report.missingOnServer.join(", ")}.</>}
+                  {report.missingOnDevice.length > 0 && <> gone from this device: {report.missingOnDevice.join(", ")}.</>}
+                  {" "}Delete the remaining copy yourself if the deletion was intended.
+                </span>
+              )}
+              {status?.folderName && report && report.skipped.length > 0 && (
+                <span className="text-[13.5px] leading-snug" style={hint}>
+                  Not synced (over 10 MB, or unreadable): {report.skipped.join(", ")}.
+                </span>
+              )}
+              {status?.folderName && report && report.errors.length > 0 && (
+                <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>
+                  {report.errors.map((e) => `${e.path}: ${e.message}`).join(" ")}
+                </span>
+              )}
+              <span className="text-[13.5px] leading-snug" style={hint}>
+                Notes and attachments up to 10 MB sync. Hidden folders such as .obsidian stay
+                on this device, and sync never deletes a file.
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button tone={status?.folderName && status.granted ? "plain" : "accent"} disabled={status?.syncing} onClick={() => void pick()}>
+                  {status?.folderName ? "Choose a different folder" : "Choose vault folder"}
+                </Button>
+                {status?.folderName && status.granted && (
+                  <Button tone="accent" disabled={status.syncing} onClick={() => void sync()}>
+                    {status.syncing ? "Syncing..." : "Sync now"}
+                  </Button>
+                )}
+                {status?.folderName && (
+                  <Button disabled={status.syncing} onClick={() => setConfirmClear(true)}>Disconnect folder</Button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+      {confirmClear && (
+        <Confirm
+          title="Disconnect this folder?"
+          text="OmniCore stops syncing it and hands the folder access back to Android. Files on this device and on the server stay exactly as they are."
+          confirm="Disconnect"
+          onClose={() => setConfirmClear(false)}
+          onConfirm={() => {
+            setConfirmClear(false);
+            void clearVaultFolder().then(() => toast.show({ text: "Folder disconnected. Nothing was deleted." }));
+          }}
         />
       )}
     </section>

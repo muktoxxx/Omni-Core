@@ -83,6 +83,14 @@ inserts the next occurrence above it.
   Turn this off with `TASK_ANCHORS=false`.
 - API and Telegram changes edit only that one line, via an atomic temp file + rename, and keep CRLF line endings.
 - If the line can't be found, the API returns **409**, re-indexes, and the bot says "try again".
+- **Device vault sync (Android app):** Settings → Vault sync lets you pick the Obsidian folder on
+  that phone or tablet (SD card included; Android grants access to that one folder only). It syncs
+  two-way with the server vault when the app opens, returns to the front, or when you tap **Sync now**,
+  so notes written in Obsidian on one device reach the server and then your other devices. Notes and
+  attachments up to 10 MB sync; hidden folders such as `.obsidian` stay on the device. If the same file
+  was edited in two places, the newer edit keeps the name and the other version is kept next to it as
+  `name.conflict-<timestamp>.md` on both sides, never silently overwritten. Sync never deletes a file:
+  a deletion on one side is reported in Settings and the remaining copy is left for you to remove.
 - **Rollover:** at 23:59:59 local, open tasks due today or earlier move to tomorrow and get `rollover_cnt += 1`.
   The new date is written to the file, and a catch-up pass runs on startup.
 
@@ -105,6 +113,8 @@ It's **one app**: the same screens, words and colours on the web and in Telegram
 **Delete & undo**: deleting a task removes its line (and its steps) from the note; *Undo* puts it back exactly, for 15 minutes. A deleted note or project note goes to the vault's `.trash/` folder, which Obsidian shows too.
 
 The quick-add box understands `!p1`, `@tomorrow 10:00`, `#tag` and `#project/slug`, suggests them as you type and previews them as chips.
+
+**Ink drawings**: open a note and tap **Draw** to sketch with a stylus (pressure and tilt shape the line; **Pen only** ignores touch so your palm does not draw). Pen, highlighter, eraser, colours, sizes, undo and clear are in the toolbar. Saving puts a picture plus the editable strokes in `assets/ink/` in your vault and embeds the picture in the note, so Obsidian shows it too; **Edit ink** under the picture reopens the same drawing.
 
 Editing a note checks the file's checksum first. If Obsidian changed the file in the meantime, the save is refused rather than overwriting it.
 

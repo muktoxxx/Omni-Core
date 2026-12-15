@@ -12,6 +12,7 @@ import { AddSheet } from "./AddSheet";
 import { CaptureScreen } from "./CaptureScreen";
 import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
 import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets } from "./native";
+import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
 import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
@@ -44,7 +45,9 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
     window.addEventListener("online", flush);
     flush();
     if (isNative()) {
-      void restoreNativeConnection();
+      // Vault folder sync on open (after the saved connection is back), then
+      // again whenever the app returns to the front; throttled inside.
+      void restoreNativeConnection().then(() => autoSyncVault());
       void syncNativeNotifications();
       void syncWidgets();
       void listenNativeNotifications((url) => navigate(to(url)));
@@ -55,6 +58,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
         else if (launch.text) navigate(to(`/capture?text=${encodeURIComponent(launch.text)}`));
         void syncNativeNotifications();
         void syncWidgets();
+        autoSyncVault();
       });
       handleLaunch();
       // Widget/shortcut taps while the app is already open arrive as a resume.

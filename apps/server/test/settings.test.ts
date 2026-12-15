@@ -66,4 +66,27 @@ describe("settings", () => {
     expect(sys.version.version).toBeTruthy();
     await http.close();
   });
+
+  it("name saves on its own and shows in prefs; unknown keys don't block it", async () => {
+    const { ctx } = app();
+    const http = await buildHttp(ctx);
+    // The exact request the Settings "Your name" field sends.
+    let r = await http.inject({ method: "PUT", url: "/api/settings", payload: { values: { name: "Sabbir" } } });
+    expect(r.statusCode).toBe(200);
+    expect((await http.inject({ method: "GET", url: "/api/prefs" })).json().name).toBe("Sabbir");
+    // A newer app sending a key this server doesn't know yet must not lose the name.
+    r = await http.inject({ method: "PUT", url: "/api/settings", payload: { values: { name: "Sabbir M", futureSetting: "x" } } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().unknown).toEqual(["futureSetting"]);
+    expect((await http.inject({ method: "GET", url: "/api/prefs" })).json().name).toBe("Sabbir M");
+    // Clearing works too.
+    r = await http.inject({ method: "PUT", url: "/api/settings", payload: { values: { name: "" } } });
+    expect(r.statusCode).toBe(200);
+    expect((await http.inject({ method: "GET", url: "/api/prefs" })).json().name).toBe("");
+    // Internal keys are not settings.
+    r = await http.inject({ method: "PUT", url: "/api/settings", payload: { values: { pausedUntil: "2999-01-01T00:00:00Z" } } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toMatch(/not a setting/);
+    await http.close();
+  });
 });

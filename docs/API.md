@@ -14,6 +14,8 @@ Cookie-authenticated writes must send the header `x-omnicore: 1` (CSRF guard); B
 | POST | `/api/parse` | `{ text }` → preview of what quick-add will create |
 | GET/PUT | `/api/notes/:id` | PUT `{ content, checksum }` (409 if the file changed) |
 | POST | `/api/notes`, `/api/log` | new note · append to today's daily note |
+| POST | `/api/notes/:id/ink` | save stylus ink `{ inkId?, pngBase64, doc }` → `vault/assets/ink/<id>.png` + `.json` (strokes), embeds the PNG in the note; PNG ≤ 8 MB, strokes bounded |
+| GET | `/api/notes/:id/ink/:inkId` · `…/png` | editable stroke document · rendered PNG (only for ink embedded in that note) |
 | GET | `/api/ai/status` | models, cloud mode, index stats, which features are available |
 | POST | `/api/ai/ask` | `{ q }` → `{ answer, sources, cited }` |
 | GET | `/api/search/semantic?q=` | related passages |
@@ -27,6 +29,9 @@ Cookie-authenticated writes must send the header `x-omnicore: 1` (CSRF guard); B
 | POST | `/api/tasks/:id/remarks` | `{ text }` |
 | GET | `/api/notes`, `/api/notes/by-path?path=`, `/api/projects`, `/api/graph` | |
 | POST | `/api/vault/reindex` | full rescan |
+| GET | `/api/vault-sync/list` | syncable vault files `{ files: [{ path, hash, mtime, size }], skipped }` (sha256; notes + attachments ≤ 10 MB; hidden folders excluded) |
+| GET | `/api/vault-sync/file?path=` | one file `{ path, hash, mtime, size, contentBase64 }` |
+| PUT | `/api/vault-sync/file` | `{ path, contentBase64, baseHash }` upload; `baseHash` is the hash the client based its decision on (`null` = believed new), 409 when the server file moved on. No delete endpoint: sync never deletes |
 | GET | `/api/capture/status` | which transcription/understanding paths are configured |
 | POST | `/api/capture/understand` | `{ text? \| transcript? \| audioBase64?+audioMime?, source? }` → preview actions (nothing applied) |
 | POST | `/api/capture/apply` | `{ captureId, actions }` (edited preview) → created items; 409 if already applied |

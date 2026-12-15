@@ -201,20 +201,37 @@ export class SettingsStore {
     }));
   }
 
-  /** Save some values (validated); null resets a setting to .env / default. Returns the keys that need a restart. */
-  set(values: Record<string, unknown>): { changed: string[]; restart: string[] } {
+  /**
+   * Save some values (validated); null resets a setting to .env / default.
+   * Returns the keys that need a restart. Unknown keys (a newer app talking to
+   * an older server) are stored as-is and reported in `unknown`, so the value
+   * is not lost and starts applying once the server is updated — rejecting the
+   * whole save used to make e.g. "Your name" unsavable with a vague error.
+   * Internal keys (pausedUntil, planWeeklyGoal:*) are not settings and refuse.
+   */
+  set(values: Record<string, unknown>): { changed: string[]; restart: string[]; unknown: string[] } {
     const now = new Date().toISOString();
     const changed: string[] = [];
+    const unknown: string[] = [];
     const tx = this.db.$client;
     const upsert = tx.prepare("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at");
     const del = tx.prepare("DELETE FROM settings WHERE key = ?");
-    const clean = Object.entries(values).map(([k, v]) => [k, v === null ? null : validate(k, v)] as const);
+    const clean = Object.entries(values).map(([k, v]) => {
+      if (k === "pausedUntil" || k.startsWith("planWeeklyGoal:")) {
+        throw new SettingError(`“${k}” is not a setting you can change here`);
+      }
+      if (!byKey.has(k)) {
+        unknown.push(k);
+        return [k, v === null ? null : String(v).slice(0, 200)] as const;
+      }
+      return [k, v === null ? null : validate(k, v)] as const;
+    });
     for (const [k, v] of clean) {
       if (v === null) del.run(k);
       else upsert.run(k, v, now);
       changed.push(k);
     }
-    return { changed, restart: changed.filter((k) => byKey.get(k)?.restart) };
+    return { changed, restart: changed.filter((k) => byKey.get(k)?.restart), unknown };
   }
 
   /** Settings the web and Mini App use for display (name, theme, accent…). */

@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.4] — 2026-12-15 · Plan import, CCNA plan, ink notes
+- Plan import (Settings): preview/idempotent JSON plans; bundled CCNA example.
+- Stylus ink notes: pressure/tilt canvas, palm rejection, PNG+strokes in vault.
+- Vault sync: SAF Obsidian folder (SD/internal) two-way hash sync, conflict copies, no auto-delete.
+- Custom dropdowns replace native selects; name autosave + clearer save errors.
+
 ## [0.8.3] — 2026-12-15 · In-app Android updates, login backup
 
 ### Added

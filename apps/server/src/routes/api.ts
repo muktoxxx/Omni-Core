@@ -47,6 +47,7 @@ import {
 import type { AppContext } from "../context.js";
 import { SettingError } from "../settings.js";
 import { backupNow, listBackups } from "../snapshot.js";
+import { importPlan, parsePlanFile, previewPlan } from "../plan-import.js";
 import { getMiniAppUrl } from "../telegram/format.js";
 import { AuthGate, tokenMatches } from "../security.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
@@ -56,6 +57,8 @@ import { notificationCenter, notificationSchedule, removeSubscription, saveSubsc
 import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
 import { checkIn, getPlan, later, packOverview, recordShieldAttempts, setPlan, shieldStatus, snoozeHistory, spendScroll, startNow, startSession, tomorrowPreview } from "../antipro.js";
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
+import { InkError, loadInkDoc, loadInkPng, saveInk, SaveInkBody } from "../ink.js";
+import { downloadVaultFile, listVaultFiles, uploadVaultFile, UploadVaultFileBody, VaultSyncError } from "../vault-sync.js";
 
 const Status = z.enum(TASK_STATUSES);
 const IsoDate = z.string().refine(isRealDate, "not a real calendar date (YYYY-MM-DD)");
@@ -127,6 +130,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (err instanceof UpdaterMissingError) return reply.status(409).send({ error: "updater_missing", message: err.message });
     if (err instanceof UpdateBusyError) return reply.status(409).send({ error: "update_busy", message: err.message });
     if (err instanceof CaptureError) return reply.status(err.status).send({ error: err.code, message: err.message });
+    if (err instanceof InkError) return reply.status(err.status).send({ error: err.code, message: err.message });
+    if (err instanceof VaultSyncError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof AiUnavailableError) {
       return reply.status(err.reason === "busy" ? 429 : 503).send({ error: "ai_unavailable", reason: err.reason, message: err.message });
     }
@@ -306,6 +311,25 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const n = db.select({ id: notes.id }).from(notes).where(eq(notes.path, path)).get();
       return reply.status(201).send(n ? noteDetail(db, n.id, nag()) : { path });
     });
+    // --- stylus ink attached to a note (PNG + editable strokes in vault/assets/ink/)
+    const notePath = (id: string) => db.select({ path: notes.path }).from(notes).where(eq(notes.id, id)).get()?.path ?? null;
+    api.post<{ Params: { id: string } }>("/notes/:id/ink", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
+      const path = notePath(req.params.id);
+      if (!path) return reply.status(404).send({ error: "not_found" });
+      return reply.status(201).send(await saveInk(ctx, path, SaveInkBody.parse(req.body)));
+    });
+    api.get<{ Params: { id: string; inkId: string } }>("/notes/:id/ink/:inkId", async (req, reply) => {
+      const path = notePath(req.params.id);
+      if (!path) return reply.status(404).send({ error: "not_found" });
+      return { inkId: req.params.inkId, doc: await loadInkDoc(ctx, path, req.params.inkId) };
+    });
+    api.get<{ Params: { id: string; inkId: string } }>("/notes/:id/ink/:inkId/png", async (req, reply) => {
+      const path = notePath(req.params.id);
+      if (!path) return reply.status(404).send({ error: "not_found" });
+      const png = await loadInkPng(ctx, path, req.params.inkId);
+      // Re-saving an edited drawing overwrites the same file, so never cache it.
+      return reply.type("image/png").header("cache-control", "private, no-store").send(png);
+    });
     api.post("/log", async (req) => ({ path: await ctx.tasks.appendLog(Text(4000).parse(req.body).text) }));
 
     api.get("/version", async () => ({ ...updateInfo(), repo: config.UPDATE_CHECK_REPO ?? null, updateCommand: "scripts/update.sh", dockerUpdate: "docker compose pull && docker compose up -d" }));
@@ -318,7 +342,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       canRestart: process.env.OMNICORE_DOCKER === "1",
     }));
     api.put("/settings", async (req, reply) => {
-      const body = z.object({ values: z.record(z.string(), z.union([z.string().max(200), z.null()])) }).parse(req.body);
+      const body = z.object({ values: z.record(z.string().min(1).max(64), z.union([z.string().max(200), z.null()])).refine((v) => Object.keys(v).length <= 50, "too many settings at once") }).parse(req.body);
       try {
         const r = ctx.settings.set(body.values);
         // Read-per-use settings take effect now.
@@ -499,6 +523,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabit(ctx, z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body).name) }));
     api.post<{ Params: { id: string } }>("/habits/:id/tick", async (req) => ({ habits: tickHabit(ctx, req.params.id) }));
     api.delete<{ Params: { id: string } }>("/habits/:id", async (req) => ({ habits: deleteHabit(ctx, req.params.id) }));
+    // --- plan import: preview first, then apply (docs/PLAN_IMPORT.md)
+    api.post("/plan/preview", { bodyLimit: 2 * 1024 * 1024 }, async (req) =>
+      ({ preview: previewPlan(ctx, parsePlanFile(req.body)) }));
+    api.post("/plan/import", { bodyLimit: 2 * 1024 * 1024 }, async (req) =>
+      ({ result: await importPlan(ctx, parsePlanFile(req.body)) }));
     api.get("/export.json", async (_req, reply) =>
       reply.type("application/json").header("content-disposition", 'attachment; filename="omnicore-export.json"').send(JSON.stringify(exportAll(ctx), null, 2)));
     api.post("/version/check", async () => {
@@ -508,5 +537,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     });
     api.get("/graph", async () => graph(db));
     api.post("/vault/reindex", async () => ctx.indexer.fullScan());
+    // --- vault sync: device Obsidian folder <-> server vault (see vault-sync.ts).
+    // Same auth as everything else here; uploads are baseHash-guarded, no deletes.
+    api.get("/vault-sync/list", async () => listVaultFiles(ctx));
+    api.get("/vault-sync/file", async (req) =>
+      downloadVaultFile(ctx, z.object({ path: z.string().min(1).max(500) }).parse(req.query).path));
+    api.put("/vault-sync/file", { bodyLimit: 16 * 1024 * 1024 }, async (req) =>
+      uploadVaultFile(ctx, UploadVaultFileBody.parse(req.body)));
   });
 }

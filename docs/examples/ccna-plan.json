@@ -1,0 +1,1448 @@
+{
+  "kind": "omnicore-plan",
+  "version": 1,
+  "name": "CCNA 200-301 — Jeremy's IT Lab, 2 lessons a day",
+  "description": "63 course days (126 videos, ~58h) at 2 course-days per study day, 6 days a week (Sun-Thu + Sat, Friday off), starting Wed 2026-12-16, finishing Thu 2027-01-21, plus the Mega Lab on Sat 2027-01-23. First lesson booked 19:00 Asia/Riyadh, second 20:10 (50-min focus + break) — edit the times in this file before importing if evenings differ. Lesson/lab titles from the course index; a few v1.1-updated titles may differ slightly on YouTube (approximate). LinkedIn twice a week (Mon + Wed) and a Saturday weekly review.",
+  "timezone": "Asia/Riyadh",
+  "project": {
+    "name": "CCNA 200-301"
+  },
+  "weeklyGoal": {
+    "label": "CCNA lessons finished (2 per study day, 6 study days)",
+    "target": 12,
+    "unit": "lessons/week"
+  },
+  "habit": {
+    "name": "CCNA study / Anki (Fri = Anki only)"
+  },
+  "tasks": [
+    {
+      "title": "CCNA Day 1: Network Devices + lab",
+      "dueDate": "2026-12-16",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-16",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 1 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 1: Network Devices. Lab: Packet Tracer Introduction. Also: Anki Flashcards extra — set up the deck today. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 2: Interfaces and Cables + lab",
+      "dueDate": "2026-12-16",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-16",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 2 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 2: Interfaces and Cables. Lab: Connecting Devices. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: post a progress update (CCNA week 1)",
+      "dueDate": "2026-12-16",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Post what you learned this week in plain words: one concept, one lab screenshot/diagram, one thing that finally clicked. End with a question so people reply. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 3: How the TCP/IP Model Actually Works + lab",
+      "dueDate": "2026-12-17",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-17",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 3 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 3: How the TCP/IP Model Actually Works. Lab: OSI Model. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 4: Intro to the CLI + lab",
+      "dueDate": "2026-12-17",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-17",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 4 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 4: Intro to the CLI. Lab: Basic Device Security. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 5: Ethernet LAN Switching (Part 1) + lab",
+      "dueDate": "2026-12-19",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-19",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 5 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 5: Ethernet LAN Switching (Part 1). Lab: None. No separate lab video — sketch a switch MAC table from memory. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 6: Ethernet LAN Switching (Part 2) + lab",
+      "dueDate": "2026-12-19",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-19",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 6 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 6: Ethernet LAN Switching (Part 2). Lab: Analyzing Ethernet Switching. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA weekly review 1: goal check (12 lessons/week)",
+      "dueDate": "2026-12-19",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Adjust next week's start time in the plan file/app if 19:00 keeps slipping — move the time, don't drop the days."
+    },
+    {
+      "title": "CCNA Day 7: IPv4 Addressing (Part 1) + lab",
+      "dueDate": "2026-12-20",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-20",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 7 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 7: IPv4 Addressing (Part 1). Lab: None. No separate lab video — write out 5 addresses in binary by hand. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 8: IPv4 Addressing (Part 2) + lab",
+      "dueDate": "2026-12-20",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-20",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 8 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 8: IPv4 Addressing (Part 2). Lab: Configuring IP Addresses. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 9: Switch Interfaces + lab",
+      "dueDate": "2026-12-21",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-21",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 9 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 9: Switch Interfaces. Lab: Configuring Interfaces. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 10: IPv4 Header + lab",
+      "dueDate": "2026-12-21",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-21",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 10 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 10: IPv4 Header. Lab: None. No separate lab video — capture a ping in Wireshark and find the header fields. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: connect and comment (CCNA week 1)",
+      "dueDate": "2026-12-21",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Connect with 5 people in networking (add a short personal note), and leave 3 real comments on networking posts — answer a question or add an example, not just 'great post'. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 11: Routing Fundamentals + Static Routing + lab",
+      "dueDate": "2026-12-22",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-22",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 11 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 11: Routing Fundamentals + Static Routing. Lab: Configuring Static Routes + Troubleshooting Static Routes. Two lectures + two labs today — longest day, start on time. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 12: The Life of a Packet + lab",
+      "dueDate": "2026-12-22",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-22",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 12 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 12: The Life of a Packet. Lab: Life of a Packet. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 13: Subnetting (Part 1) + lab",
+      "dueDate": "2026-12-23",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-23",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 13 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 13: Subnetting (Part 1). Lab: None. No separate lab video — 10 subnetting drills, timed. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 14: Subnetting (Part 2) + lab",
+      "dueDate": "2026-12-23",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-23",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 14 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 14: Subnetting (Part 2). Lab: None. No separate lab video — 10 subnetting drills, timed. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: share a lab (CCNA week 2)",
+      "dueDate": "2026-12-23",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Share one lab you did: topology screenshot, the 3 commands that mattered, and what broke before it worked. Tag nothing spammy; write it like a mini tutorial. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 15: Subnetting (Part 3 - VLSM) + lab",
+      "dueDate": "2026-12-24",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-24",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 15 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 15: Subnetting (Part 3 - VLSM). Lab: Subnetting (VLSM). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 16: VLANs (Part 1) + lab",
+      "dueDate": "2026-12-24",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-24",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 16 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 16: VLANs (Part 1). Lab: VLANs (Part 1). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 17: VLANs (Part 2) + lab",
+      "dueDate": "2026-12-26",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-26",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 17 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 17: VLANs (Part 2). Lab: VLANs (Part 2). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 18: VLANs (Part 3) + lab",
+      "dueDate": "2026-12-26",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-26",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 18 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 18: VLANs (Part 3). Lab: VLANs (Part 3). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA weekly review 2: goal check (12 lessons/week)",
+      "dueDate": "2026-12-26",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Adjust next week's start time in the plan file/app if 19:00 keeps slipping — move the time, don't drop the days."
+    },
+    {
+      "title": "CCNA Day 19: DTP/VTP + lab",
+      "dueDate": "2026-12-27",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-27",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 19 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 19: DTP/VTP. Lab: DTP/VTP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 20: Spanning Tree Protocol (Part 1) + lab",
+      "dueDate": "2026-12-27",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-27",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 20 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 20: Spanning Tree Protocol (Part 1). Lab: Analyzing STP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 21: Spanning Tree Protocol (Part 2) + STP Toolkit + lab",
+      "dueDate": "2026-12-28",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-28",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 21 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 21: Spanning Tree Protocol (Part 2) + STP Toolkit. Lab: Configuring STP (PVST+). Extra lectures: PortFast, BPDU Guard/Filter, Root Guard, Loop Guard. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 22: Rapid Spanning Tree Protocol + lab",
+      "dueDate": "2026-12-28",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-28",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 22 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 22: Rapid Spanning Tree Protocol. Lab: Rapid STP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: post a progress update (CCNA week 2)",
+      "dueDate": "2026-12-28",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Post what you learned this week in plain words: one concept, one lab screenshot/diagram, one thing that finally clicked. End with a question so people reply. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 23: EtherChannel + lab",
+      "dueDate": "2026-12-29",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-29",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 23 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 23: EtherChannel. Lab: Configuring EtherChannel. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 24: Dynamic Routing + lab",
+      "dueDate": "2026-12-29",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-29",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 24 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 24: Dynamic Routing. Lab: Floating Static Routes. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 25: RIP & EIGRP + lab",
+      "dueDate": "2026-12-30",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-30",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 25 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 25: RIP & EIGRP. Lab: Configuring EIGRP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 26: OSPF Part 1 + lab",
+      "dueDate": "2026-12-30",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-30",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 26 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 26: OSPF Part 1. Lab: Configuring OSPF (1). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: connect and comment (CCNA week 3)",
+      "dueDate": "2026-12-30",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Connect with 5 people in networking (add a short personal note), and leave 3 real comments on networking posts — answer a question or add an example, not just 'great post'. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 27: OSPF Part 2 + lab",
+      "dueDate": "2026-12-31",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-31",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 27 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 27: OSPF Part 2. Lab: Configuring OSPF (2). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 28: OSPF Part 3 + lab",
+      "dueDate": "2026-12-31",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2026-12-31",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 28 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 28: OSPF Part 3. Lab: Configuring OSPF (3). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 29: First Hop Redundancy Protocols (FHRP) + lab",
+      "dueDate": "2027-01-02",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-02",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 29 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 29: First Hop Redundancy Protocols (FHRP). Lab: Configuring HSRP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 30: TCP & UDP + lab",
+      "dueDate": "2027-01-02",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-02",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 30 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 30: TCP & UDP. Lab: Wireshark Demo (TCP/UDP). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA weekly review 3: goal check (12 lessons/week)",
+      "dueDate": "2027-01-02",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Adjust next week's start time in the plan file/app if 19:00 keeps slipping — move the time, don't drop the days."
+    },
+    {
+      "title": "CCNA Day 31: IPv6 Part 1 + lab",
+      "dueDate": "2027-01-03",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-03",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 31 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 31: IPv6 Part 1. Lab: Configuring IPv6 (Part 1). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 32: IPv6 Part 2 + lab",
+      "dueDate": "2027-01-03",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-03",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 32 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 32: IPv6 Part 2. Lab: Configuring IPv6 (Part 2). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 33: IPv6 Part 3 + lab",
+      "dueDate": "2027-01-04",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-04",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 33 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 33: IPv6 Part 3. Lab: Configuring IPv6 (Part 3). Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 34: Standard ACLs + lab",
+      "dueDate": "2027-01-04",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-04",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 34 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 34: Standard ACLs. Lab: Standard ACLs. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: share a lab (CCNA week 3)",
+      "dueDate": "2027-01-04",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Share one lab you did: topology screenshot, the 3 commands that mattered, and what broke before it worked. Tag nothing spammy; write it like a mini tutorial. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 35: Extended ACLs + lab",
+      "dueDate": "2027-01-05",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-05",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 35 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 35: Extended ACLs. Lab: Extended ACLs. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 36: CDP & LLDP + lab",
+      "dueDate": "2027-01-05",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-05",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 36 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 36: CDP & LLDP. Lab: CDP & LLDP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 37: NTP + lab",
+      "dueDate": "2027-01-06",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-06",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 37 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 37: NTP. Lab: NTP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 38: DNS + lab",
+      "dueDate": "2027-01-06",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-06",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 38 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 38: DNS. Lab: DNS. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: post a progress update (CCNA week 4)",
+      "dueDate": "2027-01-06",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Post what you learned this week in plain words: one concept, one lab screenshot/diagram, one thing that finally clicked. End with a question so people reply. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 39: DHCP + lab",
+      "dueDate": "2027-01-07",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-07",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 39 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 39: DHCP. Lab: DHCP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 40: SNMP + lab",
+      "dueDate": "2027-01-07",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-07",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 40 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 40: SNMP. Lab: SNMP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 41: Syslog + lab",
+      "dueDate": "2027-01-09",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-09",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 41 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 41: Syslog. Lab: Syslog. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 42: SSH + lab",
+      "dueDate": "2027-01-09",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-09",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 42 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 42: SSH. Lab: SSH. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA weekly review 4: goal check (12 lessons/week)",
+      "dueDate": "2027-01-09",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Adjust next week's start time in the plan file/app if 19:00 keeps slipping — move the time, don't drop the days."
+    },
+    {
+      "title": "CCNA Day 43: FTP & TFTP + lab",
+      "dueDate": "2027-01-10",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-10",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 43 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 43: FTP & TFTP. Lab: FTP & TFTP. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 44: NAT (Part 1) + lab",
+      "dueDate": "2027-01-10",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-10",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 44 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 44: NAT (Part 1). Lab: Static NAT. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 45: NAT (Part 2) + lab",
+      "dueDate": "2027-01-11",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-11",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 45 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 45: NAT (Part 2). Lab: Dynamic NAT. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 46: QoS (Part 1) + lab",
+      "dueDate": "2027-01-11",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-11",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 46 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 46: QoS (Part 1). Lab: Voice VLANs. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: connect and comment (CCNA week 4)",
+      "dueDate": "2027-01-11",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Connect with 5 people in networking (add a short personal note), and leave 3 real comments on networking posts — answer a question or add an example, not just 'great post'. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 47: QoS (Part 2) + lab",
+      "dueDate": "2027-01-12",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-12",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 47 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 47: QoS (Part 2). Lab: QoS. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 48: Security Fundamentals + lab",
+      "dueDate": "2027-01-12",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-12",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 48 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 48: Security Fundamentals. Lab: Kali Linux Demo. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 49: Port Security + lab",
+      "dueDate": "2027-01-13",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-13",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 49 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 49: Port Security. Lab: Port Security. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 50: DHCP Snooping + lab",
+      "dueDate": "2027-01-13",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-13",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 50 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 50: DHCP Snooping. Lab: DHCP Snooping. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: share a lab (CCNA week 5)",
+      "dueDate": "2027-01-13",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Share one lab you did: topology screenshot, the 3 commands that mattered, and what broke before it worked. Tag nothing spammy; write it like a mini tutorial. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 51: Dynamic ARP Inspection + lab",
+      "dueDate": "2027-01-14",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-14",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 51 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 51: Dynamic ARP Inspection. Lab: Dynamic ARP Inspection. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 52: LAN Architectures + lab",
+      "dueDate": "2027-01-14",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-14",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 52 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 52: LAN Architectures. Lab: STP & FHRP Synchronization. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 53: WAN Architectures + lab",
+      "dueDate": "2027-01-16",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-16",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 53 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 53: WAN Architectures. Lab: GRE Tunnels. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 54: Virtualization & Cloud + lab",
+      "dueDate": "2027-01-16",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-16",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 54 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 54: Virtualization & Cloud. Lab: Oracle VirtualBox. Three lectures: Virtualization & Cloud, Containers, VRF. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA weekly review 5: goal check (12 lessons/week)",
+      "dueDate": "2027-01-16",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Adjust next week's start time in the plan file/app if 19:00 keeps slipping — move the time, don't drop the days."
+    },
+    {
+      "title": "CCNA Day 55: Wireless Fundamentals + lab",
+      "dueDate": "2027-01-17",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-17",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 55 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 55: Wireless Fundamentals. Lab: None. No separate lab video — list the 802.11 standards from memory. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 56: Wireless Architectures + lab",
+      "dueDate": "2027-01-17",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-17",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 56 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 56: Wireless Architectures. Lab: None. No separate lab video — sketch autonomous vs lightweight AP deployment. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 57: Wireless Security + lab",
+      "dueDate": "2027-01-18",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-18",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 57 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 57: Wireless Security. Lab: None. No separate lab video — compare WPA2/WPA3 modes from memory. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 58: Wireless Configuration + lab",
+      "dueDate": "2027-01-18",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-18",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 58 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 58: Wireless Configuration. Lab: Wireless LANs. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: post a progress update (CCNA week 5)",
+      "dueDate": "2027-01-18",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Post what you learned this week in plain words: one concept, one lab screenshot/diagram, one thing that finally clicked. End with a question so people reply. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 59: Intro to Network Automation + AI & Machine Learning + lab",
+      "dueDate": "2027-01-19",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-19",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 59 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 59: Intro to Network Automation + AI & Machine Learning. Lab: None. Two lectures, no lab — write down 3 tasks you would automate first. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 60: JSON, XML, & YAML + lab",
+      "dueDate": "2027-01-19",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-19",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 60 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 60: JSON, XML, & YAML. Lab: None. No separate lab video — rewrite one device config snippet in all three formats. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 61: REST APIs + REST API Authentication + lab",
+      "dueDate": "2027-01-20",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-20",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 61 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 61: REST APIs + REST API Authentication. Lab: None. Two lectures, no lab — sketch a GET request + auth header. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA Day 62: Software-Defined Networking + lab",
+      "dueDate": "2027-01-20",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-20",
+        "time": "20:10",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "Straight after the break from lesson 1 — no phone in between",
+        "firstStep": "Open the Day 62 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 62: Software-Defined Networking. Lab: None. No separate lab video — sketch control plane vs data plane. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "LinkedIn: connect and comment (CCNA week 6)",
+      "dueDate": "2027-01-20",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Connect with 5 people in networking (add a short personal note), and leave 3 real comments on networking posts — answer a question or add an example, not just 'great post'. Keep it honest and specific — building in public beats polished. 20 minutes max, then close the app."
+    },
+    {
+      "title": "CCNA Day 63: Ansible, Puppet, & Chef + Terraform + lab",
+      "dueDate": "2027-01-21",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lesson"
+      ],
+      "bookedStart": {
+        "date": "2027-01-21",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Day 63 video and Packet Tracer; put the lab file where you can see it"
+      },
+      "note": "Jeremy's IT Lab CCNA Day 63: Ansible, Puppet, & Chef + Terraform. Lab: None. Two lectures, no lab — final lesson; plan the Mega Lab. Watch at 1x, pause and predict before he shows it. Do the lab yourself in Packet Tracer, then redo the key commands from memory. Add today's Anki cards and review old ones (10 min). Note template — Learned: / Commands I must remember: / Got stuck on: / One line I could post on LinkedIn: / Tomorrow's first step:"
+    },
+    {
+      "title": "CCNA final review: plan mock exams + exam date",
+      "dueDate": "2027-01-21",
+      "dueTime": "21:30",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "review"
+      ],
+      "note": "Count lessons done vs the 12/week goal (first and last weeks are partial — judge by study days, 2 lessons each). Check Anki streak, list the 3 weakest topics, and re-do one lab from the weakest. Then: Mega Lab Saturday, pick a mock-exam source, and set a real exam target date."
+    },
+    {
+      "title": "LinkedIn: post CCNA course finished + Mega Lab plan",
+      "dueDate": "2027-01-21",
+      "dueTime": "21:00",
+      "priority": 3,
+      "tags": [
+        "ccna",
+        "linkedin"
+      ],
+      "note": "Course Days 1-63 done. Post: what the 32 study days looked like, your favourite lab, and the next step (Mega Lab, then mock exams / exam date). Thank people who commented along the way."
+    },
+    {
+      "title": "CCNA Mega Lab: full network configuration (bonus)",
+      "dueDate": "2027-01-23",
+      "dueTime": "22:00",
+      "priority": 2,
+      "tags": [
+        "ccna",
+        "lab"
+      ],
+      "bookedStart": {
+        "date": "2027-01-23",
+        "time": "19:00",
+        "timezone": "Asia/Riyadh",
+        "sessionMinutes": 50,
+        "trigger": "After dinner, phone on Focus Shield",
+        "firstStep": "Open the Mega Lab topology and read the requirements once, fully"
+      },
+      "note": "The course's final Mega Lab (~2h40 video). Split it into 50-minute blocks with breaks; do not just watch — configure along, then check. Note template — Learned: / Commands I must remember: / Got stuck on: / Next: book a mock exam date."
+    }
+  ],
+  "notes": [
+    {
+      "title": "CCNA plan — how this works",
+      "content": "# CCNA plan — how this works\n\n- **Course:** Jeremy's IT Lab free CCNA 200-301 (Days 1-63, ~126 videos, ~58h) + final Mega Lab.\n- **Pace:** 2 course-days per study day, 6 days a week (Sun-Thu + Sat). **Friday off** — Anki review only, so the habit streak survives.\n- **Dates:** Wed 2026-12-16 to Thu 2027-01-21 (32 study days), Mega Lab Sat 2027-01-23.\n- **Evenings:** lesson 1 booked 19:00, lesson 2 at 20:10 (Asia/Riyadh), 50-minute focus each. If 19:00 keeps slipping, move the booked start — don't drop days. Edit times in `ccna-plan.json` before importing, or per task in the app after.\n- **Weekly goal:** 12 lessons/week. First/last weeks are partial; judge by study days done.\n- **LinkedIn:** Mon + Wed (rotate: progress post, connect/comment, share a lab), final post on 2027-01-21.\n- **Review:** Saturday night, 15 minutes, against the goal.\n- **Missed a day?** Don't double up to 4 lessons. Shift everything: the next study day takes the next two lessons, finish date moves. Consistency beats catching up.\n\n## Notes on the SD card (Obsidian)\n\nThe vault lives on the VM — check `VAULT_PATH` in `.env` (in Docker it is `/vault`, bind-mounted; confirm the mount is the folder you expect). To keep the same notes on the phone SD card: Syncthing on the VM + phone, share **only the vault folder** (never the database/`data/` folder), point Obsidian on the phone at the synced SD folder. OmniCore watches the vault, so Obsidian edits show up in the app. One editor at a time per note, let sync finish, and back up the vault before the first sync.\n"
+    },
+    {
+      "title": "CCNA lesson note template",
+      "content": "# CCNA Day N: <title>\n\n- **Learned:**\n- **Commands I must remember:**\n- **Got stuck on:**\n- **One line I could post on LinkedIn:**\n- **Tomorrow's first step:**\n\nCopy this per lesson (or use the note attached to each task). Five honest lines beat a page of copied slides.\n"
+    },
+    {
+      "title": "LinkedIn post templates (CCNA)",
+      "content": "# LinkedIn post templates (CCNA)\n\n**Progress update:** \"Week N of CCNA: finished <topics>. The thing that finally clicked: <one concept in plain words>. Next: <topics>. Anyone else studying 200-301 — how are you handling <hard part>?\"\n\n**Share a lab:** topology screenshot + \"3 commands that mattered: … What broke first: … Fix: …\"\n\n**Connect/comment:** personal note (\"Studying CCNA, saw your post on <topic>…\"), comments that add an example or answer, never just praise.\n\nRules: specific over polished, 20 minutes max, no engagement bait, post the lab even if it's small.\n"
+    }
+  ]
+}

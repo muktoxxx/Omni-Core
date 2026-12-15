@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import type { InkDoc } from "./ink";
 import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export class ApiError extends Error {
@@ -60,6 +61,22 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return json as T;
 }
 
+export interface PlanPreview {
+  name: string; project: string; projectExists: boolean; timezone: string;
+  tasks: { total: number; new: number; duplicates: number; duplicateTitles: string[]; firstDate: string | null; lastDate: string | null; bookedStarts: number };
+  habit: { name: string; exists: boolean } | null;
+  weeklyGoal: { label: string; target: number; unit?: string } | null;
+  notes: { title: string; exists: boolean }[];
+}
+export interface VaultSyncMeta { path: string; hash: string; mtime: number; size: number }
+
+export interface PlanImportResult {
+  project: string; projectCreated: boolean; tasksCreated: number; tasksSkippedDuplicates: number;
+  bookedStartsSet: number; bookedStartsSkippedPast: number; habitCreated: boolean;
+  weeklyGoal: { label: string; target: number; unit?: string } | null;
+  notesCreated: number; notesSkippedExisting: number;
+}
+
 export const api = {
   me: () => req<{ authenticated: boolean; mode?: string }>("GET", "/me"),
   login: async (token: string, server = "") => {
@@ -102,7 +119,7 @@ export const api = {
   projects: () => req<Project[]>("GET", "/projects"),
   prefs: () => req<Prefs>("GET", "/prefs"),
   settings: () => req<SettingsPage>("GET", "/settings"),
-  saveSettings: (values: Record<string, string | null>) => req<SettingsPage & { restart: string[] }>("PUT", "/settings", { values }),
+  saveSettings: (values: Record<string, string | null>) => req<SettingsPage & { restart: string[]; unknown?: string[] }>("PUT", "/settings", { values }),
   restart: () => req<{ restarting: boolean }>("POST", "/settings/restart"),
   pause: (minutes: number) => req<{ pausedUntil: string | null }>("POST", "/reminders/pause", { minutes }),
   system: () => req<SystemInfo>("GET", "/system"),
@@ -122,6 +139,21 @@ export const api = {
   noteByPath: (path: string) => req<NoteDetail>("GET", `/notes/by-path?path=${encodeURIComponent(path)}`),
   saveNote: (id: string, content: string, checksum: string) => req<NoteDetail>("PUT", `/notes/${encodeURIComponent(id)}`, { content, checksum }),
   createNote: (title: string, content = "") => req<NoteDetail>("POST", "/notes", { title, content }),
+  saveInk: (noteId: string, body: { inkId?: string; pngBase64: string; doc: InkDoc }) =>
+    req<{ inkId: string; pngPath: string; jsonPath: string }>("POST", `/notes/${encodeURIComponent(noteId)}/ink`, body),
+  inkDoc: (noteId: string, inkId: string) =>
+    req<{ inkId: string; doc: InkDoc }>("GET", `/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}`),
+  /** Ink PNG as an object URL (the endpoint needs the auth header / cookie). Caller revokes. */
+  inkPngUrl: async (noteId: string, inkId: string): Promise<string> => {
+    const token = store.get("oc-token");
+    const res = await fetch(`${serverUrl()}/api/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}/png`, {
+      credentials: "same-origin",
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new ApiError(res.status, null);
+    return URL.createObjectURL(await res.blob());
+  },
+
   log: (text: string) => req<{ path: string }>("POST", "/log", { text }),
   graph: () => req<GraphData>("GET", "/graph"),
   ai: () => req<AiStatus>("GET", "/ai/status"),
@@ -165,6 +197,14 @@ export const api = {
   createHabit: (name: string) => req<{ habits: Habit[] }>("POST", "/habits", { name }),
   tickHabit: (id: string) => req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/tick`),
   deleteHabit: (id: string) => req<{ habits: Habit[] }>("DELETE", `/habits/${encodeURIComponent(id)}`),
+  previewPlan: (plan: unknown) => req<{ preview: PlanPreview }>("POST", "/plan/preview", plan),
+  importPlan: (plan: unknown) => req<{ result: PlanImportResult }>("POST", "/plan/import", plan),
+  // Vault sync (device Obsidian folder <-> server vault; engine in lib/vaultSync.ts)
+  vaultSyncList: () => req<{ files: VaultSyncMeta[]; skipped: string[] }>("GET", "/vault-sync/list"),
+  vaultSyncDownload: (path: string) =>
+    req<VaultSyncMeta & { contentBase64: string }>("GET", `/vault-sync/file?path=${encodeURIComponent(path)}`),
+  vaultSyncUpload: (path: string, contentBase64: string, baseHash: string | null) =>
+    req<VaultSyncMeta & { unchanged: boolean }>("PUT", "/vault-sync/file", { path, contentBase64, baseHash }),
   checkVersion: () => req<VersionInfo>("POST", "/version/check"),
   downloadExport: async () => {
     const token = store.get("oc-token");

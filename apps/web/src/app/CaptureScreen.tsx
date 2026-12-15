@@ -6,7 +6,7 @@ import { api, ApiError, refreshAll } from "../lib/api";
 import type { CaptureAction, CaptureKind, CaptureResult } from "../lib/types";
 import { isNative, nativeSpeech, syncNativeNotifications, syncWidgets } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Card, Group, hint, PageTitle, useToast } from "./ui";
+import { Card, Group, hint, PageTitle, Select, useToast } from "./ui";
 
 const KINDS: CaptureKind[] = ["task", "reminder", "project", "note", "log"];
 const KIND_LABEL: Record<CaptureKind, string> = { task: "Task", reminder: "Reminder", project: "New project", note: "Note", log: "Log" };
@@ -185,9 +185,8 @@ export function CaptureScreen() {
             {actions.map((a, i) => (
               <div key={i} className="flex flex-col gap-2 px-4 py-3.5">
                 <div className="flex items-center gap-2">
-                  <select value={a.kind} onChange={(e) => patch(i, { kind: e.target.value as CaptureKind })} className="rounded-[8px] px-2 py-1.5 text-[13.5px] font-semibold" style={inputStyle} aria-label="Kind">
-                    {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                  </select>
+                  <Select value={a.kind} onChange={(v) => patch(i, { kind: v as CaptureKind })} ariaLabel="Kind" className="text-[13.5px] font-semibold"
+                    options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
                   <span className="text-[12.5px]" style={hint}>{Math.round(a.confidence * 100)}% sure</span>
                   <span className="flex-1" />
                   <button type="button" aria-label="Remove" onClick={() => setActions((xs) => xs.filter((_, j) => j !== i))} style={hint}><Trash2 size={16} aria-hidden /></button>
@@ -197,9 +196,8 @@ export function CaptureScreen() {
                   <div className="flex flex-wrap gap-2">
                     <input type="date" value={a.dueDate ?? ""} onChange={(e) => patch(i, { dueDate: e.target.value || undefined })} className="rounded-[10px] px-2 py-2 text-[14px]" style={inputStyle} aria-label="Date" />
                     <input type="time" value={a.dueTime ?? ""} onChange={(e) => patch(i, { dueTime: e.target.value || undefined })} className="rounded-[10px] px-2 py-2 text-[14px]" style={inputStyle} aria-label="Time" />
-                    <select value={a.priority ?? 3} onChange={(e) => patch(i, { priority: Number(e.target.value) })} className="rounded-[10px] px-2 py-2 text-[14px]" style={inputStyle} aria-label="Priority">
-                      <option value={1}>Urgent</option><option value={2}>High</option><option value={3}>Normal</option>
-                    </select>
+                    <Select value={String(a.priority ?? 3)} onChange={(v) => patch(i, { priority: Number(v) })} ariaLabel="Priority" className="text-[14px]"
+                      options={[{ value: "1", label: "Urgent" }, { value: "2", label: "High" }, { value: "3", label: "Normal" }]} />
                     <input value={a.projectName ?? a.projectSlug ?? ""} placeholder="Project (optional)"
                       onChange={(e) => patch(i, { projectName: e.target.value || undefined, projectSlug: undefined })}
                       className="min-w-[130px] flex-1 rounded-[10px] px-3 py-2 text-[14px]" style={inputStyle} aria-label="Project" />

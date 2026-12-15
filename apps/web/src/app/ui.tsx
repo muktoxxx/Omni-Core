@@ -1,5 +1,6 @@
-import { Check, ChevronRight, HelpCircle, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight, HelpCircle, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, refreshAll } from "../lib/api";
 import { nagLine, progressOf } from "../lib/nag";
@@ -267,5 +268,177 @@ export function ToastHost({ children }: { children: ReactNode }) {
         </div>
       )}
     </ToastCtx.Provider>
+  );
+}
+
+export interface SelectOption { value: string; label: string }
+
+/**
+ * Custom listbox replacing native <select>: Android WebView renders native
+ * selects as giant platform ovals that ignore the Paper tokens. Button +
+ * portalled popover (Cards clip overflow), full keyboard support
+ * (arrows/Home/End/Enter/Escape, typeahead), optional search for long lists
+ * like time zones, focus returns to the button on close.
+ */
+export function Select({ id, value, options, onChange, ariaLabel, className = "", searchable = false }: {
+  id?: string;
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  ariaLabel?: string;
+  className?: string;
+  searchable?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const typeahead = useRef({ text: "", at: 0 });
+  const listId = useId();
+  const shown = searchable && query
+    ? options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()) || o.value.toLowerCase().includes(query.toLowerCase()))
+    : options;
+  const selected = options.find((o) => o.value === value);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    setQuery("");
+    if (refocus) btnRef.current?.focus();
+  };
+  const openList = () => {
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) {
+      const width = Math.min(Math.max(r.width, 220), window.innerWidth - 16);
+      const below = window.innerHeight - r.bottom - 12;
+      const above = r.top - 12;
+      const up = below < 240 && above > below;
+      const maxHeight = Math.max(160, Math.min(340, up ? above : below));
+      setPos({ top: up ? Math.max(8, r.top - maxHeight - 6) : r.bottom + 6, left: Math.min(Math.max(8, r.left), window.innerWidth - width - 8), width, maxHeight });
+    }
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setOpen(true);
+  };
+  const pick = (o: SelectOption | undefined) => {
+    if (!o) return;
+    close();
+    if (o.value !== value) onChange(o.value);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    (searchable ? searchRef.current : listRef.current)?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!popRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) close(false);
+    };
+    const onScroll = (e: Event) => { if (!popRef.current?.contains(e.target as Node)) close(false); };
+    const onResize = () => close(false);
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.querySelector(`[data-idx="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active, open, shown.length]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((a) => Math.min(shown.length - 1, Math.max(0, a + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Home") { e.preventDefault(); setActive(0); }
+    else if (e.key === "End") { e.preventDefault(); setActive(shown.length - 1); }
+    else if (e.key === "Enter" || (!searchable && e.key === " ")) { e.preventDefault(); pick(shown[active]); }
+    else if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Tab") close(false);
+    else if (!searchable && e.key.length === 1) {
+      const now = Date.now();
+      typeahead.current = { text: now - typeahead.current.at > 700 ? e.key : typeahead.current.text + e.key, at: now };
+      const i = shown.findIndex((o) => o.label.toLowerCase().startsWith(typeahead.current.text.toLowerCase()));
+      if (i >= 0) setActive(i);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        id={id}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={ariaLabel}
+        onClick={() => (open ? close() : openList())}
+        onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openList(); } }}
+        className={`flex min-h-10 items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
+        style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
+      >
+        <span className="min-w-0 truncate">{selected?.label ?? value}</span>
+        <ChevronDown size={16} aria-hidden className="flex-none" style={hint} />
+      </button>
+      {open && pos && createPortal(
+        <div
+          ref={popRef}
+          className="anim-in fixed z-50 flex flex-col overflow-hidden rounded-[14px] p-1.5"
+          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "var(--tg-ring), 0 12px 32px rgba(0,0,0,.18)" }}
+        >
+          {searchable && (
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+              onKeyDown={onKey}
+              placeholder="Search…"
+              aria-label={ariaLabel ? `Search ${ariaLabel}` : "Search options"}
+              className="mb-1.5 min-h-10 w-full rounded-[10px] px-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)]"
+              style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
+            />
+          )}
+          <div
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            aria-label={ariaLabel}
+            aria-activedescendant={shown[active] ? `${listId}-${active}` : undefined}
+            tabIndex={searchable ? -1 : 0}
+            onKeyDown={searchable ? undefined : onKey}
+            className="min-h-0 overflow-y-auto outline-none"
+          >
+            {shown.length === 0 && <p className="m-0 px-2.5 py-2 text-[14px]" style={hint}>No matches</p>}
+            {shown.map((o, i) => (
+              <div
+                key={o.value}
+                id={`${listId}-${i}`}
+                data-idx={i}
+                role="option"
+                aria-selected={o.value === value}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(o)}
+                className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[15px]"
+                style={{
+                  background: i === active ? "var(--tg-chip)" : "transparent",
+                  fontWeight: o.value === value ? 600 : 400,
+                }}
+              >
+                <span className="min-w-0 truncate">{o.label}</span>
+                {o.value === value && <Check size={16} aria-hidden className="flex-none" style={{ color: "var(--tg-accent)" }} />}
+              </div>
+            ))}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

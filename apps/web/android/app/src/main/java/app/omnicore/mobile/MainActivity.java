@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(OmniNativePlugin.class);
         registerPlugin(ShieldPlugin.class);
+        registerPlugin(VaultSyncPlugin.class);
         super.onCreate(savedInstanceState);
         // targetSdk 35+ forces edge-to-edge: without insets padding the page
         // draws under the status/nav bars and the bar icons keep whatever
