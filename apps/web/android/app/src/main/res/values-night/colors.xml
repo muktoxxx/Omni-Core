@@ -4,4 +4,5 @@
     <color name="colorPrimaryDark">#2f6feb</color>
     <color name="colorAccent">#5b8def</color>
     <color name="appBackground">#16171a</color>
+    <color name="selectionHighlight">#233150</color>
 </resources>

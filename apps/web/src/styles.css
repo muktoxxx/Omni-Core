@@ -96,7 +96,17 @@ body { margin: 0; background: var(--tg-bg); color: var(--tg-fg); font-family: va
 :focus-visible { outline: 2px solid var(--tg-accent); outline-offset: 2px; border-radius: 6px; }
 button, a[href], summary, select, label[for] { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-::selection { background: color-mix(in oklab, var(--tg-accent) 30%, transparent); }
+/* Solid selection tint from the theme tokens. The previous color-mix with
+   transparent made Android WebView derive its selection handles/magnifier
+   from a translucent accent, which rendered as giant accent-coloured blobs
+   covering the screen on tablet. --tg-accent-soft is already defined per
+   theme and accent, so selected text stays readable in both modes. */
+::selection { background: var(--tg-accent-soft); color: var(--tg-fg); }
+body { -webkit-tap-highlight-color: transparent; }
+/* Chrome is not text: long-pressing nav/buttons should not start a selection
+   (another route to the WebView selection UI). Content stays selectable. */
+button, nav, aside, [role="tab"], [role="button"] { -webkit-user-select: none; user-select: none; }
+input, textarea, pre, code, [contenteditable] { -webkit-user-select: text; user-select: text; }
 * { scrollbar-width: thin; scrollbar-color: var(--tg-check) transparent; }
 
 .tg {

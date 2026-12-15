@@ -85,6 +85,8 @@ Existing Obsidian vault? Change `./vault:/vault` in `docker-compose.yml` to its 
 - it runs as the owner of the checkout, so the files stay yours;
 - it does nothing until you tap a button. The app and the helper talk through `data/.update/` (`request.json`, `status.json`, `last.log`).
 
+If the button fails with "backup failed" and the log is a `docker --help` dump, the helper could not use `docker compose` (fixed in 0.8.2, but the backup step runs from your current checkout, so a pre-0.8.2 checkout cannot fix itself this way). One-time fix on the server, from the checkout: `git pull` once, then tap Update again; or rebuild the helper: `docker compose --profile updater build omnicore-updater && docker compose --profile updater up -d omnicore-updater`.
+
 If the button says the fetch failed, run `git fetch` on the server as the same user once; the helper can't answer password prompts or add new SSH host keys.
 
 **From the command line:**

@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "app.omnicore.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 801
-        versionName "0.8.1"
+        versionCode 802
+        versionName "0.8.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

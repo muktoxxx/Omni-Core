@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.2] — 2026-12-15 · Updater compose fix, text-selection fix
+
+### Fixed
+- **Settings → Update no longer dies with "backup failed" and a `docker --help` dump.** That log meant `docker compose` was unusable inside the updater helper (plugin discovery depended on the host home mounted read-only at `/host-home`). The helper and `scripts/update.sh` now give docker a writable `DOCKER_CONFIG` (host config/plugins linked in), probe compose once and fall back to standalone `docker-compose`, and fail before touching anything with a clear message plus the one-time helper-rebuild command when neither exists. Database backup, stop and restore now go through plain `docker exec/stop/run` on the app container, so they do not depend on compose at all. Note: a server whose checkout predates this fix must `git pull` once (or rebuild the helper) before the in-app Update can use it, because the backup step runs from the old checkout.
+- **Android text selection no longer covers the screen with giant accent-coloured blobs.** Selection now uses a solid theme tint with readable text (was a translucent `color-mix` accent that WebView turned into oversized handles/magnifier), the native theme sets a sane selection highlight colour in light and dark, WebView text zoom is pinned, and nav/buttons are not selectable while content, inputs and logs still are.
+
 ## [0.8.1] — 2026-12-15 · Android status bar, tablet layout, bug fixes
 
 ### Fixed

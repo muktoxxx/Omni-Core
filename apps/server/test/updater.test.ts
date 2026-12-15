@@ -58,7 +58,7 @@ describe("update.sh when the checkout is current but the running app is not", ()
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8" }).trim();
 
-  function harness(mode: "docker" | "image") {
+  function harness(mode: "docker" | "image", opts: { composeMissing?: boolean; standalone?: boolean } = {}) {
     const base = mkdtempSync(join(tmpdir(), "omni-update-sh-"));
     const src = join(base, "src");
     mkdirSync(src);
@@ -91,6 +91,10 @@ sha="$(cat "$STUB_HEALTH_SHA" 2>/dev/null || true)"
 printf '{"ok":true,"version":"0.8.0","sha":"%s"}\\n' "$sha"`);
     stub("docker", `
 echo "docker $*" >> "$STUB_LOG"
+if [[ -n "\${STUB_COMPOSE_MISSING:-}" && "$1" == compose ]]; then echo "Usage:  docker [OPTIONS] COMMAND"; echo "Run 'docker --help' for more information."; exit 1; fi
+if [[ "$1" == exec ]]; then echo "/data/backups/app-test.db"; exit 0; fi
+if [[ "$1" == inspect && "$*" == *State.Running* ]]; then echo true; exit 0; fi
+if [[ "$1" == inspect && "$*" == *Config.Image* ]]; then echo "omnicore-workspace:local"; exit 0; fi
 if [[ "$1 $2" == "image inspect" ]]; then echo "sha256:currentimage"; exit 0; fi
 if [[ "$1" == inspect ]]; then cat "$STUB_CONTAINER_IMAGE"; exit 0; fi
 if [[ "$1 $2" == "compose ps" ]]; then echo container123; exit 0; fi
@@ -101,6 +105,14 @@ if [[ "$1 $2" == "compose up" ]]; then
   exit 0
 fi
 exit 0`);
+
+    if (opts.standalone) stub("docker-compose", `
+echo "docker-compose $*" >> "$STUB_LOG"
+if [[ "$1" == version ]]; then echo "docker-compose version 2.0.0"; exit 0; fi
+if [[ "$1" == ps ]]; then echo container123; exit 0; fi
+if [[ "$1" == up ]]; then cat "$STUB_AFTER_SHA" > "$STUB_HEALTH_SHA"; echo "sha256:currentimage" > "$STUB_CONTAINER_IMAGE"; exit 0; fi
+exit 0`);
+    else stub("docker-compose", `echo "docker-compose $*" >> "$STUB_LOG"; exit 127`);
 
     const run = (...args: string[]) => {
       const r = spawnSync("bash", [join(ROOT, "scripts/update.sh"), ...args], {
@@ -119,6 +131,7 @@ exit 0`);
           STUB_HEALTH_SHA: files.healthSha,
           STUB_AFTER_SHA: files.afterSha,
           STUB_CONTAINER_IMAGE: files.containerImage,
+          STUB_COMPOSE_MISSING: opts.composeMissing ? "1" : "",
         },
       });
       return { status: r.status, out: `${r.stdout}\n${r.stderr}`.replace(/\x1b\[[0-9;]*m/g, "") };
@@ -149,8 +162,8 @@ exit 0`);
     expect(upd.out).not.toMatch(/already up to date/);
     expect(upd.out).toMatch(/rebuilt: running 0\.8\.0 /);
     const log = h.log();
-    expect(log.indexOf("compose exec")).toBeGreaterThanOrEqual(0); // DB backup…
-    expect(log.indexOf("compose exec")).toBeLessThan(log.indexOf("compose build")); // …before rebuild
+    expect(log.indexOf("docker exec omnicore_app")).toBeGreaterThanOrEqual(0); // DB backup, no compose needed…
+    expect(log.indexOf("docker exec omnicore_app")).toBeLessThan(log.indexOf("compose build")); // …before rebuild
     expect(log).toMatch(/compose up/);
     expect(readFileSync(join(h.checkout, "data/.update/prev-commit"), "utf8")).toBe("previousprev\n");
   }, 30_000);
@@ -162,7 +175,7 @@ exit 0`);
     const upd = h.run("--yes");
     expect(upd.status, upd.out).toBe(0);
     expect(upd.out).toMatch(/already up to date/);
-    expect(h.log()).not.toMatch(/compose (build|up|exec)/);
+    expect(h.log()).not.toMatch(/compose (build|up)/); expect(h.log()).not.toMatch(/docker exec/);
   }, 30_000);
 
   it("git mode: app not answering or reporting no sha → rebuilds the current checkout", () => {
@@ -172,13 +185,13 @@ exit 0`);
     expect(down.status, down.out).toBe(0);
     expect(down.out).toMatch(/isn't answering/);
     expect(h.log()).toMatch(/compose up/);
-    expect(h.log()).toMatch(/compose exec/); // container is running: snapshot before rebuild even though health is down, as before
+    expect(h.log()).toMatch(/docker exec omnicore_app/); // container is running: snapshot before rebuild even though health is down, as before
 
     h.clearLog();
     h.setHealth(""); // healthy but no sha (e.g. built without GIT_SHA)
     const noSha = h.run("--yes");
     expect(noSha.status, noSha.out).toBe(0);
-    expect(h.log().indexOf("compose exec")).toBeLessThan(h.log().indexOf("compose build"));
+    expect(h.log().indexOf("docker exec omnicore_app")).toBeLessThan(h.log().indexOf("compose build"));
   }, 30_000);
 
   it("image mode: pulled image current but container still on the old image → rebuilds; matching container → up to date", () => {
@@ -192,7 +205,7 @@ exit 0`);
     expect(upd.status, upd.out).toBe(0);
     expect(upd.out).not.toMatch(/already up to date/);
     const log = h.log();
-    expect(log.indexOf("compose exec")).toBeLessThan(log.indexOf("compose up")); // backup first
+    expect(log.indexOf("docker exec omnicore_app")).toBeLessThan(log.indexOf("compose up")); // backup first
     expect(log).toMatch(/compose up .*--force-recreate/);
 
     h.clearLog();
@@ -200,5 +213,32 @@ exit 0`);
     expect(again.status, again.out).toBe(0);
     expect(again.out).toMatch(/already up to date/);
     expect(h.log()).not.toMatch(/compose up/);
+  }, 30_000);
+
+  it("compose plugin missing but standalone docker-compose present → updates via standalone, backup via docker exec, no help dump", () => {
+    const h = harness("docker", { composeMissing: true, standalone: true });
+    h.setHealth("111111111111");
+    const upd = h.run("--yes");
+    expect(upd.status, upd.out).toBe(0);
+    expect(upd.out).not.toMatch(/Usage:  docker/);
+    const log = h.log();
+    expect(log.indexOf("docker exec omnicore_app")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("docker exec omnicore_app")).toBeLessThan(log.indexOf("docker-compose build"));
+    expect(log).toMatch(/docker-compose up/);
+  }, 30_000);
+
+  it("compose plugin and standalone both missing → clear actionable error, no docker help dump, nothing touched", () => {
+    const h = harness("docker", { composeMissing: true });
+    h.setHealth("111111111111");
+    const upd = h.run("--yes");
+    expect(upd.status, upd.out).toBe(1);
+    expect(upd.out).toMatch(/docker compose.*(not available|missing)/i);
+    expect(upd.out).toMatch(/--profile updater build/); // one-time helper rebuild instruction
+    expect(upd.out).not.toMatch(/Usage:  docker/);
+    expect(h.log()).not.toMatch(/docker exec|compose (build|up)/);
+    // --check still answers in git mode instead of dying on compose
+    const check = h.run("--check");
+    expect(check.status, check.out).toBe(10);
+    expect(check.out).not.toMatch(/Usage:  docker/);
   }, 30_000);
 });

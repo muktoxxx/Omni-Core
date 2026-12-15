@@ -46,6 +46,29 @@ else
   git config --global --add safe.directory '*'
 fi
 export HOME=/host-home COMPOSE_PROJECT_NAME="$PROJECT" OMNICORE_URL="${OMNICORE_URL:-http://omnicore-app:3000}" OMNICORE_DIR="$WD"
+# Docker looks for its config (and CLI plugins) under $HOME/.docker, but
+# /host-home is mounted read-only and belongs to the host user. Give docker a
+# writable config dir inside this container, linking the host's config.json /
+# cli-plugins in so registry logins and host plugins still work. Without this,
+# compose plugin discovery depends on the host home and can fail with docker
+# dumping its top-level --help on every compose call.
+if [[ -z "${DOCKER_CONFIG:-}" ]]; then
+  export DOCKER_CONFIG=/tmp/omnicore-docker-config
+  mkdir -p "$DOCKER_CONFIG"
+  for f in config.json cli-plugins; do
+    if [[ -e "/host-home/.docker/$f" && ! -e "$DOCKER_CONFIG/$f" ]]; then
+      ln -s "/host-home/.docker/$f" "$DOCKER_CONFIG/$f" 2>/dev/null || true
+    fi
+  done
+  chmod a+rwx "$DOCKER_CONFIG" 2>/dev/null || true
+fi
+if docker compose version >/dev/null 2>&1; then
+  echo "updater: docker compose plugin found ($(docker compose version --short 2>/dev/null || echo ok))"
+elif command -v docker-compose >/dev/null && docker-compose version >/dev/null 2>&1; then
+  echo "updater: no compose plugin; standalone docker-compose will be used"
+else
+  echo "updater: WARNING docker compose is not available in this helper image; Settings -> Update cannot rebuild the app. One-time fix on the server: docker compose --profile updater build omnicore-updater && docker compose --profile updater up -d omnicore-updater"
+fi
 export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 echo "updater: ready — project '$PROJECT' at $WD, running as uid $OWNER_UID"
 

@@ -58,15 +58,61 @@ IMAGE="${OMNICORE_IMAGE:-$(envval OMNICORE_IMAGE)}"
 SERVICE="${OMNICORE_SERVICE:-omnicore}"
 HEALTH_TIMEOUT="${OMNICORE_HEALTH_TIMEOUT:-120}"
 
+# Docker's config dir defaults to $HOME/.docker. In the updater helper HOME is
+# the host home mounted read-only (/host-home), so plugin discovery and any
+# config writes there are unreliable. When HOME is not writable, point
+# DOCKER_CONFIG at a writable folder under data/.update, linking the host's
+# config.json / cli-plugins in so registry logins and extra plugins still work.
+if [[ -z "${DOCKER_CONFIG:-}" && -n "${HOME:-}" && ! -w "$HOME" ]]; then
+  export DOCKER_CONFIG="$STATE_DIR/docker-config"
+  mkdir -p "$DOCKER_CONFIG"
+  for f in config.json cli-plugins; do
+    if [[ -e "$HOME/.docker/$f" && ! -e "$DOCKER_CONFIG/$f" ]]; then
+      ln -s "$HOME/.docker/$f" "$DOCKER_CONFIG/$f" 2>/dev/null || true
+    fi
+  done
+fi
+
+# Which compose command actually works here? `docker compose` needs the CLI
+# plugin; when it is missing, docker dumps its top-level --help and every
+# compose call fails (seen in the wild as "backup failed" with a help dump in
+# the log). Probe once, fall back to standalone docker-compose, and remember
+# "none" so we can fail with a clear message instead of the help text.
+COMPOSE=()
+if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
+  COMPOSE=(docker compose)
+elif command -v docker-compose >/dev/null && docker-compose version >/dev/null 2>&1; then
+  COMPOSE=(docker-compose)
+fi
+compose() { "${COMPOSE[@]}" "$@"; }
+have_compose() { (( ${#COMPOSE[@]} > 0 )); }
+
 if [[ -z "$MODE" ]]; then
   if [[ -n "$IMAGE" ]]; then MODE=image
-  elif command -v docker >/dev/null && docker compose ps --status running -q omnicore-app 2>/dev/null | grep -q .; then MODE=docker
+  elif have_compose && compose ps --status running -q omnicore-app 2>/dev/null | grep -q .; then MODE=docker
   elif [[ -f docker-compose.yml ]] && command -v docker >/dev/null && [[ ! -d node_modules ]]; then MODE=docker
   else MODE=node; fi
 fi
 [[ "$MODE" =~ ^(docker|image|node)$ ]] || die "--mode must be docker, image or node"
 
-compose() { docker compose "$@"; }
+# Building/starting/pulling needs compose. Fail before touching anything
+# (no backup, no checkout) with the one-time fix, instead of dying halfway
+# with docker's help text. A git-mode --check needs no compose, so it still
+# answers; it just warns that the update itself would fail.
+if [[ "$MODE" != node ]] && ! have_compose; then
+  if (( CHECK )) && [[ "$MODE" == docker ]]; then
+    warn "docker compose is not available here; checking only. Updating will fail until compose is fixed (see below)."
+  else
+    die "docker compose is not available here (no compose plugin and no standalone docker-compose), so the app cannot be rebuilt or restarted. Nothing was changed. One-time fix on the server: rebuild the updater helper image so it carries the compose plugin: docker compose --profile updater build omnicore-updater && docker compose --profile updater up -d omnicore-updater (run from this checkout). If you run update.sh on the host instead, install the docker compose plugin there."
+  fi
+fi
+
+# The app container's fixed name (docker-compose.yml). Backup/stop/restore go
+# through plain `docker exec/stop/run` on it when possible, so they do not
+# depend on compose at all; compose is the fallback (e.g. Coolify names).
+APP_CONTAINER="${OMNICORE_CONTAINER:-omnicore_app}"
+app_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$APP_CONTAINER" 2>/dev/null)" == true ]]; }
+app_exists() { docker inspect "$APP_CONTAINER" >/dev/null 2>&1; }
 
 health() { # prints "version sha" when healthy (plain sed: the host may not have Node)
   local body v h
@@ -92,8 +138,16 @@ wait_healthy() { # $1 = expected sha prefix (optional)
 backup_db() { # $1 = label; prints the backup path
   local out
   case "$MODE" in
-    docker|image) out="$(compose exec -T omnicore-app node apps/server/dist/backup.js --label "$1" | tail -1)" || return 1
-                  out="$DIR/data/${out#/data/}" ;;
+    docker|image)
+      if app_running; then
+        out="$(docker exec "$APP_CONTAINER" node apps/server/dist/backup.js --label "$1" | tail -1)" || return 1
+      elif have_compose; then
+        out="$(compose exec -T omnicore-app node apps/server/dist/backup.js --label "$1" | tail -1)" || return 1
+      else
+        warn "the app container ($APP_CONTAINER) is not running and docker compose is not available, so no backup could be taken"
+        return 1
+      fi
+      out="$DIR/data/${out#/data/}" ;;
     node)         out="$(node apps/server/dist/backup.js --label "$1" | tail -1)" || return 1 ;;
   esac
   echo "$out"
@@ -101,7 +155,8 @@ backup_db() { # $1 = label; prints the backup path
 
 stop_app() {
   case "$MODE" in
-    docker|image) compose stop omnicore-app >/dev/null ;;
+    docker|image) if app_exists; then docker stop "$APP_CONTAINER" >/dev/null
+                  elif have_compose; then compose stop omnicore-app >/dev/null; fi ;;
     node) if [[ -n "${OMNICORE_STOP_CMD:-}" ]]; then bash -c "$OMNICORE_STOP_CMD"
           elif systemctl list-units --all "$SERVICE.service" 2>/dev/null | grep -q "$SERVICE"; then sudo systemctl stop "$SERVICE"
           elif command -v pm2 >/dev/null; then pm2 stop "$SERVICE" >/dev/null; fi ;;
@@ -113,7 +168,19 @@ restore_db() { # $1 = backup file on the host
   say "restoring database from $(basename "$1")"
   stop_app || true
   case "$MODE" in
-    docker|image) compose run --rm --no-deps -T omnicore-app node apps/server/dist/backup.js --restore "/data/${1#"$DIR/data/"}" ;;
+    docker|image)
+      if app_exists; then
+        # One-off container from the app's own image, data folder mounted the
+        # same way compose mounts it; no compose needed for the restore.
+        local img; img="$(docker inspect -f '{{.Config.Image}}' "$APP_CONTAINER")"
+        docker run --rm -v "$DIR/data:/data" -e DATABASE_PATH=/data/app.db "$img" \
+          node apps/server/dist/backup.js --restore "/data/${1#"$DIR/data/"}"
+      elif have_compose; then
+        compose run --rm --no-deps -T omnicore-app node apps/server/dist/backup.js --restore "/data/${1#"$DIR/data/"}"
+      else
+        warn "cannot restore: no app container ($APP_CONTAINER) and docker compose is not available"
+        return 1
+      fi ;;
     node) node apps/server/dist/backup.js --restore "$1" ;;
   esac
 }
@@ -175,7 +242,7 @@ if [[ "$MODE" == image ]]; then
     [[ "$a" =~ ^[Yy] ]] || exit 0
   fi
   bk=""
-  if health >/dev/null || compose ps --status running -q omnicore-app 2>/dev/null | grep -q . || [[ -f data/app.db ]]; then
+  if health >/dev/null || app_running || { have_compose && compose ps --status running -q omnicore-app 2>/dev/null | grep -q .; } || [[ -f data/app.db ]]; then
     # Health failing is not proof there's no database: snapshot first, stop if it fails.
     bk="$(backup_db pre-update)" || die "backup failed — nothing changed"
     say "database backed up: $(basename "$bk")"

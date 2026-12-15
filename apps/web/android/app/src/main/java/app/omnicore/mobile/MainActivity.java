@@ -36,6 +36,11 @@ public class MainActivity extends BridgeActivity {
         // the padded area with the app background instead.
         EdgeToEdge.enable(this);
         applyInsetsPadding();
+        // Pin text zoom: a system font-size scale leaking into the WebView
+        // also scales its text-selection handles/magnifier (giant blobs).
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setTextZoom(100);
+        }
         SharedPreferences prefs = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE);
         applySystemBars(prefs.getBoolean("dark", false));
         rememberLaunch(getIntent());

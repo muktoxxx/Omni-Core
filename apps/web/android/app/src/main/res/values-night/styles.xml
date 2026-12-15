@@ -12,5 +12,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <!-- WebView text selection: fixed sane highlight colour instead of
+             deriving handles/magnifier from the accent (giant teal blobs). -->
+        <item name="android:textColorHighlight">@color/selectionHighlight</item>
     </style>
 </resources>

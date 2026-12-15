@@ -2,6 +2,19 @@
 
 _Last updated: 2026-12-15 · 0.8.1 status-bar/tablet/bug-fix pass on branch `iggy/updater-stuck-rebuild`._ Update this file whenever you finish, start or drop something.
 
+## 0.8.2 fixes (2026-12-15)
+Updater: writable DOCKER_CONFIG in helper + update.sh (host config/plugins
+linked in), compose probed once with standalone docker-compose fallback,
+clear preflight error with one-time helper-rebuild command instead of a
+docker --help dump; backup/stop/restore via plain docker exec/stop/run on
+omnicore_app (compose only as fallback). Regression tests: compose-plugin
+missing with/without standalone (failed before: "backup failed", pass after).
+Android selection: solid ::selection tint, native textColorHighlight both
+modes, textZoom pinned, chrome non-selectable. NOT verified: real VM/helper
+container, on-device selection (no Docker/SDK/device here).
+One-time: a checkout predating 0.8.2 must git pull once (or rebuild helper)
+before in-app Update can use the fix; backup runs from the old checkout.
+
 ## 0.8.1 fixes (2026-12-15)
 Android edge-to-edge status/nav bars: insets padding (incl. keyboard), theme-aware
 bar icon contrast via `OmniNative.setSystemBars` (persisted for cold start),
