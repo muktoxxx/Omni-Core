@@ -21,6 +21,7 @@ Your data stays plain Markdown (Obsidian-compatible). The AI runs locally.
 - **Notifications everywhere.** Telegram nagging, Android local notifications (with Done/Snooze in the shade), optional browser Web Push (`VAPID_*`), and an in-app notification center — all sharing quiet hours and lead-time settings.
 - **Android widgets, shortcuts, share target.** Today/next-up and quick voice-capture home-screen widgets (refresh on app sync), long-press shortcuts, and share-text-into-capture.
 - **Daily-use screens.** Agenda (week view), Focus (top 3 + timer), overdue triage, daily review, habit streaks, natural-language quick add, offline queue, one-tap JSON export + calendar (.ics).
+- **Anti-procrastination pack.** Booked start times with if-then triggers, "Starting now?" check-ins, no vague "later" (reason + exact time, shrink to a 2-minute step, park with a review date, or drop it), snooze-debt decisions, earned scroll minutes — and an Android Focus Shield pause screen before distracting apps during focus ([docs/FOCUS_SHIELD.md](docs/FOCUS_SHIELD.md)).
 - **Updates.** The app checks GitHub Releases (default `muktoxxx/Omni-Core`, `UPDATE_CHECK_REPO=` turns it off), shows release notes, offers the release APK on Android (never silent install), prompts to reload the PWA, and surfaces Docker/server update instructions. Tagging `vX.Y.Z` attaches the APK to the release automatically.
 - **One app on the web and in Telegram.** The same screens and plain words in both: Today, Upcoming, Projects, Notes, Board, Map, search. A welcome guide and a Help page explain everything.
 - **Settings in the app.** Reminder rhythm, quiet hours, daily summaries, time zone, light/dark and accent colour, backups, and how to update. No `.env` editing needed for any of these.
@@ -114,7 +115,7 @@ Working with an AI assistant (Claude, Antigravity/Gemini, Cursor…)? It should 
 
 ## Status
 
-v0.7.0 covers the data engine, Telegram + nag engine, web app + Mini App, local AI, and deploy/update tooling.
+v0.8.0 covers the data engine, Telegram + nag engine, web app + Mini App, local AI, and deploy/update tooling.
 - **Next**: a work diary (mockups done), then Drive/WebDAV/S3/git sync.
 - **Known gaps** (milestones UI, Gantt, filtered list view, `project_index.md`): [docs/PROGRESS.md](docs/PROGRESS.md).
 

@@ -12,4 +12,31 @@
     <string name="shortcut_today_long">Today\'s tasks</string>
     <string name="shortcut_agenda">Agenda</string>
     <string name="shortcut_agenda_long">Week agenda</string>
+    <!-- Focus Shield pause screen + guard notification -->
+    <string name="shield_activity_label">Focus Shield</string>
+    <string name="shield_paused_app">%1$s is paused</string>
+    <string name="shield_task">You are focusing on: %1$s</string>
+    <string name="shield_task_fallback">You are in a focus session</string>
+    <string name="shield_breathe_in">Breathe in…</string>
+    <string name="shield_breathe_out">Breathe out…</string>
+    <string name="shield_breathe_done">Still want to open it?</string>
+    <string name="shield_countdown_done">✓</string>
+    <string name="shield_no_earned">No earned scroll minutes. Wait, then say why you are opening it.</string>
+    <string name="shield_intention_hint">Why am I opening this?</string>
+    <string name="shield_back_to_task">Back to task</string>
+    <string name="shield_open_anyway_earned">Open anyway for %1$d minutes (spends earned minutes)</string>
+    <string name="shield_open_anyway_intention">Open anyway for %1$d minutes</string>
+    <string name="shield_hard_mode">Hard mode is on. This app stays paused until your session ends.</string>
+    <string name="shield_emergency_hint">Type: I choose to stop</string>
+    <string name="shield_emergency_exit">End session and open it</string>
+    <string name="shield_channel_name">Focus Shield</string>
+    <string name="shield_channel_desc">Shown while a focus session is guarding your shielded apps</string>
+    <string name="shield_notification_title">Focus session running</string>
+    <string name="shield_notification_text">%1$s · shielded apps paused until %2$s</string>
+    <string name="shield_notification_text_no_task">Shielded apps paused until %1$s</string>
+    <string name="shield_notification_paused">%1$s opened during your focus session. Tap to pause and breathe.</string>
+    <plurals name="shield_earned_minutes">
+        <item quantity="one">You have %1$d earned scroll minute.</item>
+        <item quantity="other">You have %1$d earned scroll minutes.</item>
+    </plurals>
 </resources>

@@ -1,6 +1,13 @@
 # Progress
 
-_Last updated: 2026-12-12 · version 0.7.0 (PR #1 merged to `main`)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-15 · anti-procrastination pack on branch `iggy/anti-procrastination` (not pushed)._ Update this file whenever you finish, start or drop something.
+
+## Anti-procrastination pack (2026-12-15, branch iggy/anti-procrastination)
+Booked starts + if-then triggers, no-naked-later with snooze debt, start/check-in
+prompts, earned scroll bank, tomorrow preview, Android Focus Shield
+(`docs/FOCUS_SHIELD.md`). Server/web/Telegram verified by unit tests + live API
+exercise; shield native code compile/resource-checked, on-phone behaviour NOT
+verified. Not pushed; deployment needs owner approval + backup first.
 
 ## 0.7 daily-use expansion (2026-12-12)
 

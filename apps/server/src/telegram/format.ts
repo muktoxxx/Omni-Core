@@ -68,8 +68,8 @@ export function reminderKeyboard(taskId: string): InlineKeyboard {
     .text("🌗 Partly done", `t:menu:${taskId}`)
     .text("💬 Update", `t:rem:${taskId}`)
     .row()
-    .text("⏱ In 1 hour", `t:snooze1h:${taskId}`)
-    .text("🌅 Tomorrow", `t:tomorrow:${taskId}`)
+    .text("▶️ Start now", `ap:start:${taskId}`)
+    .text("🕐 Later…", `ap:later:${taskId}`)
     .text("🔕 Quiet today", `t:mute:${taskId}`);
   if (miniAppUrl) kb.row().webApp("📱 Open in app", `${miniAppUrl}/task/${encodeURIComponent(taskId)}`);
   return kb;
@@ -200,4 +200,48 @@ export function formatExtracted(transcript: string, summary: string, found: { ti
     lines.push(`${i + 1}. ${esc(t.title)}${meta ? `  <i>${esc(meta)}</i>` : ""}`);
   });
   return lines.join("\n");
+}
+
+/** Anti-procrastination: "later" always needs a reason, then an exact choice. */
+export const LATER_REASONS: Record<string, string> = {
+  busy: "Busy with something else right now",
+  energy: "No energy for this right now",
+  waiting: "Waiting on someone/something",
+  big: "Feels too big to start",
+  unclear: "Not clear what to do first",
+};
+export function laterReasonKeyboard(taskId: string): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const [code, label] of Object.entries(LATER_REASONS)) kb.text(label, `ap:why:${code}:${taskId}`).row();
+  return kb.text("⬅️ Back", `t:back:${taskId}`);
+}
+export function laterChoiceKeyboard(taskId: string, reasonCode: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("🕐 Start in 1 hour", `ap:at:${reasonCode}:1h:${taskId}`)
+    .text("🌆 Start tonight 20:00", `ap:at:${reasonCode}:tonight:${taskId}`).row()
+    .text("🌅 Start tomorrow 08:00", `ap:at:${reasonCode}:tomorrow:${taskId}`).row()
+    .text("✂️ Shrink it — 2-min first step now", `ap:shrink:${reasonCode}:${taskId}`).row()
+    .text("📦 Park it — review in 3 days", `ap:park:${reasonCode}:${taskId}`)
+    .text("🗑 Drop it", `ap:drop:${reasonCode}:${taskId}`);
+}
+export function startPromptKeyboard(taskId: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("▶️ Start now", `ap:start:${taskId}`)
+    .text("✂️ Shrink it", `ap:shrink:big:${taskId}`).row()
+    .text("🕐 Reschedule…", `ap:later:${taskId}`);
+}
+export function checkinKeyboard(sessionId: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("✅ Done", `ap:check:done:${sessionId}`)
+    .text("🌗 Partial", `ap:check:partial:${sessionId}`)
+    .text("🧱 Stuck", `ap:check:stuck:${sessionId}`);
+}
+export function decisionKeyboard(taskId: string): InlineKeyboard {
+  const kb = new InlineKeyboard()
+    .text("▶️ Book a start now", `ap:start:${taskId}`)
+    .text("✂️ Shrink it", `ap:shrink:big:${taskId}`).row()
+    .text("📦 Park — review in 3 days", `ap:park:busy:${taskId}`)
+    .text("🗑 Drop it", `ap:drop:busy:${taskId}`);
+  if (miniAppUrl) kb.row().webApp("📱 Split it in the app", `${miniAppUrl}/task/${encodeURIComponent(taskId)}`);
+  return kb;
 }

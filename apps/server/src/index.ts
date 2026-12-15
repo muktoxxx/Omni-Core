@@ -13,6 +13,7 @@ import { runDigest } from "./ai.js";
 import { checkForUpdate, newerThan, VERSION } from "./version.js";
 import { ensureApiToken } from "./token.js";
 import { withStoredSettings } from "./settings.js";
+import { dueCheckins, dueStartPrompts, markCheckinPrompted, markPrompted } from "./antipro.js";
 import { watchQuickTunnel } from "./quicktunnel.js";
 
 async function main() {
@@ -92,6 +93,18 @@ async function main() {
           `; speech-to-text ${ai.speechToText ? "on" : "off"}; vectors ${ctx.semantic?.engine ?? "off"}`
       : "ai: off (AI_PROVIDER=none and no cloud)",
   );
+
+  // Anti-procrastination: booked-start prompts + focus check-ins, once a minute.
+  // Quiet hours and the pack on/off setting are honoured inside antipro.ts.
+  const antiProTimer = setInterval(() => {
+    const n = hooks.notifier as TelegramNotifier | undefined;
+    if (!n) return;
+    void (async () => {
+      for (const p of dueStartPrompts(ctx)) { await n.sendStartPrompt(p); markPrompted(ctx, p.promptId); }
+      for (const c of dueCheckins(ctx)) { await n.sendCheckin(c); markCheckinPrompted(ctx, c.id); }
+    })().catch((e) => app.log.warn(`anti-procrastination prompts failed: ${e}`));
+  }, 60_000);
+  antiProTimer.unref();
 
   const scheduler: Scheduler = config.REDIS_URL
     ? await startBullScheduler(ctx, hooks, config.REDIS_URL)

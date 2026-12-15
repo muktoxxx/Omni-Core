@@ -7,6 +7,7 @@ import type { MiniTask } from "../lib/types";
 import { disableWebPush, enableWebPush, isNative, syncNativeNotifications } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
 import { Card, Group, hint, PageTitle, useToast } from "./ui";
+import { ShieldCard } from "./AntiPro";
 
 function useScreenBack() {
   const navigate = useNavigate();
@@ -136,6 +137,7 @@ export function FocusScreen() {
       {q.data && q.data.next.length > 0 && (
         <Group title="Then"><Card>{q.data.next.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>
       )}
+      <div className="px-4"><ShieldCard /></div>
     </div>
   );
 }
@@ -174,8 +176,9 @@ export function TriageScreen() {
 }
 
 export function ReviewScreen() {
-  useScreenBack();
+  const { navigate, to } = useScreenBack();
   const q = useQuery({ queryKey: ["review"], queryFn: api.review });
+  const tm = useQuery({ queryKey: ["tomorrow"], queryFn: api.tomorrow });
   const [log, setLog] = useState("");
   const toast = useToast();
   return (
@@ -189,6 +192,31 @@ export function ReviewScreen() {
         {q.data && !q.data.stillOpen.length && <Empty text="All clear for today." />}</Card></Group>
       <Group title="Tomorrow, first things"><Card>{q.data?.tomorrow.map((t) => <TaskLine key={t.id} t={t} />)}
         {q.data && !q.data.tomorrow.length && <Empty text="Nothing scheduled tomorrow yet." />}</Card></Group>
+      <Group title="What tomorrow inherits">
+        <Card>
+          {tm.data?.bookedStarts.map((b) => (
+            <button key={b.taskId} type="button" onClick={() => navigate(to(`/task/${b.taskId}`))} className="flex w-full flex-col px-4 py-3 text-left">
+              <span className="text-[15.5px] font-medium">▶️ {b.title}</span>
+              <span className="text-[13px]" style={hint}>Booked start {new Date(b.startAt).toLocaleString()} · {b.sessionMinutes} min{b.triggerText ? ` · ${b.triggerText}` : ""}</span>
+            </button>
+          ))}
+          {tm.data?.snoozeDebt.map((d) => (
+            <button key={d.taskId} type="button" onClick={() => navigate(to(`/task/${d.taskId}`))} className="flex w-full flex-col px-4 py-3 text-left">
+              <span className="text-[15.5px] font-medium">{d.decisionDue ? "⚠️" : "🕐"} {d.title}</span>
+              <span className="text-[13px]" style={hint}>Deferred {d.snoozeCount}×{d.decisionDue ? " — decision due: split, book, park, or drop" : ""}</span>
+            </button>
+          ))}
+          {tm.data?.parkedDue.map((d) => (
+            <button key={d.taskId} type="button" onClick={() => navigate(to(`/task/${d.taskId}`))} className="flex w-full flex-col px-4 py-3 text-left">
+              <span className="text-[15.5px] font-medium">📦 {d.title}</span>
+              <span className="text-[13px]" style={hint}>Parked — review due {d.parkedUntil}</span>
+            </button>
+          ))}
+          {tm.data && !tm.data.bookedStarts.length && !tm.data.snoozeDebt.length && !tm.data.parkedDue.length &&
+            <Empty text="No booked starts, no deferral debt. Tomorrow starts clean." />}
+          {tm.data && <div className="px-4 py-3 text-[13.5px]" style={hint}>🎁 Scroll bank: {tm.data.scrollBalance} min · shield attempts today: {tm.data.shield.attemptsToday}</div>}
+        </Card>
+      </Group>
       <Group title="Log one line about today">
         <Card><div className="flex flex-col gap-2 px-4 py-3.5">
           <input value={log} onChange={(e) => setLog(e.target.value)} placeholder="e.g. Fixed the rack, called ISP, gym done"

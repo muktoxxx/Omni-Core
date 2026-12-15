@@ -23,7 +23,9 @@ import {
 import { eq, like, or, sql } from "drizzle-orm";
 import { Bot, GrammyError, type BotConfig, type Context } from "grammy";
 import type { AppContext } from "../context.js";
-import { esc, formatExtracted, formatProject, formatTaskCreated, formatTasksCreated, formatToday, getMiniAppUrl, HELP, partialKeyboard, reminderKeyboard } from "./format.js";
+import { checkinKeyboard, decisionKeyboard, esc, formatExtracted, formatProject, formatTaskCreated, formatTasksCreated, formatToday, getMiniAppUrl, HELP, LATER_REASONS, laterChoiceKeyboard, laterReasonKeyboard, partialKeyboard, reminderKeyboard } from "./format.js";
+import { checkIn, later, startNow } from "../antipro.js";
+import { addDays, zonedToInstant } from "@omnicore/core";
 import { InlineKeyboard } from "grammy";
 import { randomBytes } from "node:crypto";
 import { runDigest } from "../ai.js";
@@ -305,6 +307,75 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
     if (msg && "text" in msg && msg.text) {
       // Append the outcome, keep original formatting via entities, drop the keyboard.
       await ctx.editMessageText(`${msg.text}\n\n${summary}`, { entities: msg.entities }).catch(() => {});
+    }
+  });
+
+
+  // --- anti-procrastination: start now / later-with-reason / check-in ---
+  bot.callbackQuery(/^ap:(.+)$/, async (ctx) => {
+    const parts = ctx.match![1]!.split(":");
+    const say = async (text: string, kb?: InlineKeyboard) => {
+      await ctx.answerCallbackQuery();
+      await ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: kb }).catch(() =>
+        ctx.reply(text, { parse_mode: "HTML", reply_markup: kb }));
+    };
+    try {
+      if (parts[0] === "start") {
+        const id = parts.slice(1).join(":");
+        const r = startNow(app, id);
+        return void (await say(
+          `▶️ <b>Started: ${esc(r.session.title)}</b>\nFirst step: ${esc(r.firstStep)}${r.stopNote ? `\n📌 Last stop note: ${esc(r.stopNote)}` : ""}\n⏱ ${r.session.minutes} minutes. I'll check in when time is up. Scroll bank: ${r.session.earnedMinutesAvailable} min.`,
+          checkinKeyboard(r.session.id)));
+      }
+      if (parts[0] === "later") {
+        const id = parts.slice(1).join(":");
+        const task = app.tasks.get(id);
+        return void (await say(`🕐 <b>Later is fine — vague later is not.</b>\nWhy not now: <b>${esc(task.title)}</b>?`, laterReasonKeyboard(id)));
+      }
+      if (parts[0] === "why") {
+        const [, code, ...rest] = parts; const id = rest.join(":");
+        return void (await say(`OK: <i>${esc(LATER_REASONS[code!] ?? code!)}</i>. Now pick exactly what happens instead:`, laterChoiceKeyboard(id, code!)));
+      }
+      if (parts[0] === "check") {
+        const [, outcome, sessionId] = parts;
+        const r = checkIn(app, sessionId!, outcome as "done" | "partial" | "stuck");
+        return void (await say(
+          `${outcome === "done" ? "✅ Done" : outcome === "partial" ? "🌗 Partial — progress counts" : "🧱 Stuck — noted, no shame"}.` +
+          `${r.earnedMinutes ? `\n🎁 Earned ${r.earnedMinutes} scroll minutes (bank: ${r.scrollBalance}).` : ""}` +
+          `\n<i>Tip: add a stop note in the app so restarting is easy.</i>`));
+      }
+      // ap:at:<reason>:<when>:<id> | ap:shrink|park|drop:<reason>:<id>
+      const [kind, code, ...rest] = parts;
+      const reason = LATER_REASONS[code!] ?? "Deferred from Telegram";
+      const today = todayInTz(config.TIMEZONE);
+      let result;
+      if (kind === "at") {
+        const [when, ...idParts] = rest; const id = idParts.join(":");
+        const at = when === "1h" ? new Date(Date.now() + 3_600_000)
+          : when === "tonight" ? zonedToInstant(today, "20:00", config.TIMEZONE)
+          : zonedToInstant(addDays(today, 1), "08:00", config.TIMEZONE);
+        const when2 = at.getTime() <= Date.now() ? new Date(Date.now() + 3_600_000) : at;
+        result = await later(app, id, { choice: "reschedule", reason, newStartAt: when2.toISOString() });
+        return void (await say(`🕐 Booked start: <b>${esc(app.tasks.get(id).title)}</b> at ${when2.toLocaleString("en-GB", { timeZone: config.TIMEZONE })}. I'll ask "starting now?" then.${result.message ? `\n\n⚠️ ${esc(result.message)}` : ""}`,
+          result.decisionDue ? decisionKeyboard(id) : undefined));
+      }
+      const id = rest.join(":");
+      if (kind === "shrink") {
+        result = await later(app, id, { choice: "shrink", reason });
+        return void (await say(`✂️ Shrunk. First step (2 min): <b>${esc(result.firstStep ?? "")}</b>\n⏱ 5-minute session started — I'll check in.`,
+          result.session ? checkinKeyboard(result.session.id) : undefined));
+      }
+      if (kind === "park") {
+        result = await later(app, id, { choice: "park", reason, reviewDate: addDays(today, 3) });
+        return void (await say(`📦 Parked with a review date (${addDays(today, 3)}). It will resurface then — not before, not never.`));
+      }
+      if (kind === "drop") {
+        result = await later(app, id, { choice: "drop", reason });
+        return void (await say(`🗑 Dropped. A clear no beats a guilty maybe.`));
+      }
+      await ctx.answerCallbackQuery("Unknown action");
+    } catch (e) {
+      await ctx.answerCallbackQuery((e as Error).message.slice(0, 180)).catch(() => {});
     }
   });
 

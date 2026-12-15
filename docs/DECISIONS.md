@@ -115,3 +115,16 @@ data is written by the app on sync (SharedPreferences), so widgets are as fresh 
 last sync and need no server credentials on the home screen.
 **Why:** three channels with three rule sets would fight; one set of preferences keeps
 "quiet" meaning quiet everywhere.
+
+### D25 · Anti-procrastination pack: friction, not prison (Unreleased)
+Booked starts, if-then triggers, reason-required deferral and snooze debt live in app
+state (migration 0006), not in task lines — Obsidian syntax stays clean and the vault
+remains the truth for tasks. The Android Focus Shield detects the foreground app with
+UsageStatsManager polling from a foreground service during sessions only, plus an
+overlay pause activity, instead of an AccessibilityService: it sees package names only,
+never screen content, at the cost of ~1s detection latency and a possible brief flash.
+Earned scroll minutes are a server ledger reconciled from the phone's local deduction;
+the balance never goes negative. Old snooze actions stay for API compatibility, but
+new UI flows never offer vague deferral.
+**Why:** the owner's two causes are phone distraction and "later"; the pack adds friction
+to both without surveillance, money stakes, or locking the owner out of their own phone.

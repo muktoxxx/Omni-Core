@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Focus Shield pause screen. Plain framework views only: this Activity is
+     not an AppCompat/Bridge activity and must come up fast over other apps. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#E61B1730"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="32dp">
+
+        <TextView
+            android:id="@+id/shield_app"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="48dp"
+            android:gravity="center"
+            android:textColor="#C9C2E8"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/shield_task"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textColor="#F5F1E8"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/shield_countdown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="40dp"
+            android:gravity="center"
+            android:textColor="#F5F1E8"
+            android:textSize="72sp" />
+
+        <TextView
+            android:id="@+id/shield_breathe"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textColor="#C9C2E8"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/shield_earned"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:gravity="center"
+            android:textColor="#C9C2E8"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/shield_intention"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:hint="@string/shield_intention_hint"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLines="2"
+            android:textColor="#F5F1E8"
+            android:textColorHint="#8E86B8"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/shield_back"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:minHeight="56dp"
+            android:text="@string/shield_back_to_task"
+            android:textSize="17sp" />
+
+        <Button
+            android:id="@+id/shield_open_anyway"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="56dp"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <EditText
+            android:id="@+id/shield_emergency_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:hint="@string/shield_emergency_hint"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="#F5F1E8"
+            android:textColorHint="#8E86B8"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/shield_emergency_exit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="56dp"
+            android:text="@string/shield_emergency_exit"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+    </LinearLayout>
+</ScrollView>

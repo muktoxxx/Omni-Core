@@ -170,7 +170,7 @@ describe("telegram bot", () => {
     expect(r.sent).toBe(1);
     const msg = h.last("sendMessage").payload;
     expect(msg.text).toContain("⏰ <b>Overdue</b> by 1h");
-    expect(msg.reply_markup.inline_keyboard[1].map((b: any) => b.text)).toEqual(["⏱ In 1 hour", "🌅 Tomorrow", "🔕 Quiet today"]);
+    expect(msg.reply_markup.inline_keyboard[1].map((b: any) => b.text)).toEqual(["▶️ Start now", "🕐 Later…", "🔕 Quiet today"]);
     expect((await runNagTick(h.ctx.db, notifier, h.ctx.nag, new Date(at.getTime() + 60_000))).sent).toBe(0);
   });
 });

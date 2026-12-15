@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(OmniNativePlugin.class);
+        registerPlugin(ShieldPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         rememberLaunch(getIntent());

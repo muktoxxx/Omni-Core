@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, SystemInfo, TaskAction, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly body: unknown) {
@@ -148,6 +148,19 @@ export const api = {
     req<{ focusMinutesToday: number }>("POST", "/focus/session", { title, minutes, completed, taskId }),
   triage: () => req<{ total: number; stale: (MiniTask & { ageDays: number })[]; older: (MiniTask & { ageDays: number })[]; thisWeek: (MiniTask & { ageDays: number })[]; suggestions: string[] }>("GET", "/triage"),
   review: () => req<{ date: string; doneToday: MiniTask[]; stillOpen: MiniTask[]; tomorrow: MiniTask[]; habits: Habit[]; focusMinutesToday: number; prompt: string }>("GET", "/review"),
+  plan: (id: string) => req<{ plan: TaskPlan; history: SnoozeEvent[] }>("GET", `/tasks/${encodeURIComponent(id)}/plan`),
+  setPlan: (id: string, body: { startAt?: string | null; sessionMinutes?: number; triggerText?: string | null; firstStep?: string | null }) =>
+    req<{ plan: TaskPlan }>("POST", `/tasks/${encodeURIComponent(id)}/plan`, body),
+  later: (id: string, body: { choice: "reschedule" | "shrink" | "park" | "drop"; reason: string; newStartAt?: string; reviewDate?: string; sessionMinutes?: number }) =>
+    req<{ plan: TaskPlan; firstStep?: string; decisionDue: boolean; message?: string }>("POST", `/tasks/${encodeURIComponent(id)}/later`, body),
+  startNow: (id: string, minutes?: number) =>
+    req<{ firstStep: string; stopNote: string | null; session: { id: string; title: string; minutes: number; endsAt: string } }>("POST", `/tasks/${encodeURIComponent(id)}/start-now`, { minutes }),
+  checkin: (sessionId: string, outcome: "done" | "partial" | "stuck", stopNote?: string) =>
+    req<{ earnedMinutes: number; scrollBalance: number }>("POST", `/focus/session/${encodeURIComponent(sessionId)}/checkin`, { outcome, stopNote }),
+  tomorrow: () => req<TomorrowPreview>("GET", "/tomorrow"),
+  shieldStatus: () => req<ShieldStatus>("GET", "/shield/status"),
+  syncShieldAttempts: (attempts: { packageName: string; label?: string; action: string; taskTitle?: string; earnedSpent?: number; at?: string }[]) =>
+    req<ShieldStatus>("POST", "/shield/attempts", { attempts }),
   habits: () => req<{ habits: Habit[] }>("GET", "/habits"),
   createHabit: (name: string) => req<{ habits: Habit[] }>("POST", "/habits", { name }),
   tickHabit: (id: string) => req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/tick`),

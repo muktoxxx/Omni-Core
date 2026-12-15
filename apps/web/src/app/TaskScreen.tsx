@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellOff, Clock, ExternalLink, FileText, Pin, Plus, Sunrise, Trash2 } from "lucide-react";
+import { Clock, ExternalLink, FileText, Pin, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, refreshAll } from "../lib/api";
@@ -11,6 +11,7 @@ import { TgBreakdown } from "../tg/TgBreakdown";
 import { useBack, usePlatform, usePrimary, useTo } from "./platform";
 import { Button, Card, Confirm, Explain, hint, TaskCheck, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
+import { LaterSheet, PlanCard } from "./AntiPro";
 
 /** One task: everything about it, and every action, in plain words. Same screen on web and in Telegram. */
 export function TaskScreen() {
@@ -146,6 +147,8 @@ function TaskBody({ t }: { t: TaskDetail }) {
         </div>
       </Card>
 
+      {open && <PlanCard taskId={t.id} />}
+
       {/* Steps */}
       <section aria-label="Steps" className="flex flex-col gap-2">
         <h2 className="m-0 flex items-center gap-2 px-1.5 font-display text-[14.5px] font-bold" style={{ color: "var(--tg-fg-2)" }}>
@@ -239,15 +242,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
           <Button onClick={() => { setSheet(null); void act("start", "Marked as started"); }}>Just started</Button>
         </Confirm>
       )}
-      {sheet === "later" && (
-        <Confirm title="Remind me later" text="Pushes the next reminder. The task stays on your list." confirm="" onClose={() => setSheet(null)} onConfirm={() => setSheet(null)}>
-          <div className="flex flex-col gap-2">
-            <Button onClick={() => { setSheet(null); void act("snooze1h", "Quiet for an hour"); }}><Clock size={16} aria-hidden />In 1 hour</Button>
-            <Button onClick={() => { setSheet(null); void act("tomorrow", "Moved to tomorrow"); }}><Sunrise size={16} aria-hidden />Tomorrow morning ({item("tomorrowTime") ?? "08:00"})</Button>
-            <Button onClick={() => { setSheet(null); void act("mute", "No more reminders today"); }}><BellOff size={16} aria-hidden />Quiet for the rest of today</Button>
-          </div>
-        </Confirm>
-      )}
+      {sheet === "later" && <LaterSheet taskId={t.id} onClose={() => setSheet(null)} />}
       {sheet === "delete" && (
         <Confirm
           title="Delete this task?"

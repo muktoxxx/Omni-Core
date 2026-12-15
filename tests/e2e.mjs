@@ -301,7 +301,7 @@ await c.run("/todo creates the task and replies with 6 action buttons", async ()
   tgTask = await byTitle("Flash router firmware");
   assert(tgTask && tgTask.priority === 1, "task");
   const btns = m.payload.reply_markup.inline_keyboard.flat();
-  eq(btns.map((b) => b.text), ["✅ Done", "🌗 Partly done", "💬 Update", "⏱ In 1 hour", "🌅 Tomorrow", "🔕 Quiet today"]);
+  eq(btns.map((b) => b.text), ["✅ Done", "🌗 Partly done", "💬 Update", "▶️ Start now", "🕐 Later…", "🔕 Quiet today"]);
   assert(btns.every((b) => Buffer.byteLength(b.callback_data) <= 64), "callback_data > 64 bytes");
 });
 await c.run("'+ text' quick task", async () => {

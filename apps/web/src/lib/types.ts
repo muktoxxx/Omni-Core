@@ -151,3 +151,25 @@ export interface NotificationCenter {
   telegramHistory: { id: string; channel: string; title: string; sentAt: string }[];
 }
 export interface Habit { id: string; name: string; doneToday: boolean; streak: number; totalDays: number; last7: { date: string; done: boolean }[] }
+
+export interface TaskPlan {
+  taskId: string; startAt: string | null; sessionMinutes: number;
+  triggerText: string | null; firstStep: string | null; stopNote: string | null;
+  snoozeCount: number; parkedUntil: string | null; parkReason: string | null;
+  updatedAt: string; decisionDue: boolean;
+}
+export interface SnoozeEvent { reason: string; choice: string; newStartAt: string | null; createdAt: string }
+export interface ShieldStatus {
+  enabled: boolean; hardMode: boolean; scrollBalance: number; attemptsToday: number;
+  byApp: { packageName: string; label: string; attempts: number; opened: number }[];
+  recent: { packageName: string; label: string | null; action: string; taskTitle: string | null; earnedSpent: number; attemptedAt: string }[];
+}
+export interface TomorrowPreview {
+  today: string; tomorrow: string;
+  bookedStarts: { taskId: string; title: string; startAt: string; sessionMinutes: number; triggerText: string | null }[];
+  snoozeDebt: { taskId: string; title: string; snoozeCount: number; decisionDue: boolean }[];
+  parkedDue: { taskId: string; title: string; parkedUntil: string }[];
+  overdue: { id: string; title: string; dueDate: string | null }[];
+  dueTomorrow: { id: string; title: string; dueTime: string | null }[];
+  shield: ShieldStatus; scrollBalance: number;
+}

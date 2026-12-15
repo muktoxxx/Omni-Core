@@ -54,6 +54,7 @@ import { checkForUpdate, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
 import { notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
 import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
+import { checkIn, getPlan, later, packOverview, recordShieldAttempts, setPlan, shieldStatus, snoozeHistory, spendScroll, startNow, startSession, tomorrowPreview } from "../antipro.js";
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
 
 const Status = z.enum(TASK_STATUSES);
@@ -449,6 +450,50 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.post("/focus/session", async (req) =>
       recordFocus(ctx, z.object({ taskId: z.string().max(80).optional(), title: z.string().min(1).max(200), minutes: z.number().int().min(1).max(480), completed: z.boolean() }).parse(req.body)));
     api.get("/triage", async () => triage(ctx));
+    // --- anti-procrastination pack: booked starts, no naked later, shield bank
+    api.get("/antipro", async () => packOverview(ctx));
+    api.get<{ Params: { id: string } }>("/tasks/:id/plan", async (req) => ({ plan: getPlan(ctx, req.params.id), history: snoozeHistory(ctx, req.params.id) }));
+    api.post<{ Params: { id: string } }>("/tasks/:id/plan", async (req) => {
+      const body = z.object({
+        startAt: z.string().max(40).nullable().optional(),
+        sessionMinutes: z.number().int().optional(),
+        triggerText: z.string().max(120).nullable().optional(),
+        firstStep: z.string().max(200).nullable().optional(),
+      }).parse(req.body);
+      return { plan: setPlan(ctx, req.params.id, body) };
+    });
+    api.post<{ Params: { id: string } }>("/tasks/:id/later", async (req) => {
+      const body = z.object({
+        choice: z.enum(["reschedule", "shrink", "park", "drop"]),
+        reason: z.string().min(1).max(300),
+        newStartAt: z.string().max(40).optional(),
+        reviewDate: z.string().max(10).optional(),
+        sessionMinutes: z.number().int().optional(),
+      }).parse(req.body);
+      return later(ctx, req.params.id, body);
+    });
+    api.post<{ Params: { id: string } }>("/tasks/:id/start-now", async (req) =>
+      startNow(ctx, req.params.id, z.object({ minutes: z.number().int().optional() }).parse(req.body ?? {}).minutes));
+    api.post<{ Params: { id: string } }>("/tasks/:id/start-session", async (req) => {
+      const body = z.object({ minutes: z.number().int() }).parse(req.body);
+      return { session: startSession(ctx, req.params.id, body.minutes) };
+    });
+    api.post<{ Params: { id: string } }>("/focus/session/:id/checkin", async (req) => {
+      const body = z.object({ outcome: z.enum(["done", "partial", "stuck"]), stopNote: z.string().max(300).optional() }).parse(req.body);
+      return checkIn(ctx, req.params.id, body.outcome, body.stopNote);
+    });
+    api.get("/tomorrow", async () => tomorrowPreview(ctx));
+    api.get("/shield/status", async () => shieldStatus(ctx));
+    api.post("/shield/attempts", async (req) => {
+      const body = z.object({ attempts: z.array(z.object({
+        packageName: z.string().min(1).max(200), appLabel: z.string().max(100).optional(), label: z.string().max(100).optional(), at: z.string().max(40).optional(),
+        action: z.string().max(30), taskTitle: z.string().max(200).optional(),
+        earnedSpent: z.number().int().min(0).max(600).optional(), attemptedAt: z.string().max(40).optional(),
+      })).max(200) }).parse(req.body);
+      return recordShieldAttempts(ctx, body.attempts);
+    });
+    api.post("/shield/spend", async (req) => spendScroll(ctx, z.object({ minutes: z.number().int().min(0).max(600) }).parse(req.body).minutes));
+
     api.get("/review", async () => dailyReview(ctx));
     api.get("/habits", async () => ({ habits: listHabits(ctx) }));
     api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabit(ctx, z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body).name) }));

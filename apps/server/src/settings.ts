@@ -11,7 +11,7 @@ import type { DB } from "@omnicore/core";
 export type SettingType = "text" | "time" | "optional-time" | "timezone" | "select" | "minutes" | "quiet-hours" | "weekdays";
 export interface SettingDef {
   key: string;
-  group: "profile" | "reminders" | "summaries" | "appearance";
+  group: "profile" | "reminders" | "summaries" | "appearance" | "focus";
   label: string;
   help: string;
   type: SettingType;
@@ -43,6 +43,14 @@ export const SETTINGS: SettingDef[] = [
   // Daily summaries
   { key: "morning", group: "summaries", label: "Morning summary", help: "What you finished yesterday and what's on today, sent to Telegram and saved in the day's note.", type: "optional-time", env: "DIGEST_TIME", restart: true, default: "08:00" },
   { key: "evening", group: "summaries", label: "Evening review", help: "What got done today and what's still open.", type: "optional-time", env: "RETRO_TIME", restart: true, default: "21:00" },
+  // Focus & anti-procrastination ("phone + later" pack)
+  { key: "antiProcrastination", group: "focus", label: "Anti-procrastination pack", help: "Booked start times, no vague “later”, snooze debt and start check-ins. Turning it off hides the pack; your data stays.", type: "select", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }], default: "on" },
+  { key: "defaultSessionMinutes", group: "focus", label: "Default focus session", help: "Length offered when you book a start or tap Start now.", type: "select", options: [{ value: "5", label: "5 minutes" }, { value: "10", label: "10 minutes" }, { value: "25", label: "25 minutes" }, { value: "50", label: "50 minutes" }], default: "25" },
+  { key: "snoozeThreshold", group: "focus", label: "Deferrals before a forced decision", help: "After this many “later” choices on one task, OmniCore insists: split it, book a start, park it with a date, or drop it.", type: "select", options: [{ value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" }, { value: "5", label: "5" }], default: "3" },
+  { key: "startEscalationMinutes", group: "focus", label: "Re-prompt an ignored start after", help: "If a booked start prompt is ignored, ask again after this long (up to 4 prompts, quiet hours respected).", type: "minutes", default: "15" },
+  { key: "focusShield", group: "focus", label: "Phone Focus Shield", help: "Android app only: a pause screen before distracting apps during focus sessions. Needs Usage Access + draw-over-apps permission on the phone (see docs/FOCUS_SHIELD.md).", type: "select", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }], default: "on" },
+  { key: "shieldHardMode", group: "focus", label: "Shield hard mode", help: "During a focus session, shielded apps bounce straight back — no “open anyway”. Emergency exit needs typing a phrase.", type: "select", options: [{ value: "off", label: "Off — pause screen only" }, { value: "on", label: "On — bounce back" }], default: "off" },
+  { key: "scrollEarnRate", group: "focus", label: "Earned scroll time", help: "Scroll minutes earned per completed focus minute. 0.2 means a 25-minute session earns 5 minutes of guilt-free scrolling.", type: "select", options: [{ value: "0", label: "Off" }, { value: "0.1", label: "0.1× focus time" }, { value: "0.2", label: "0.2× focus time" }, { value: "0.5", label: "0.5× focus time" }, { value: "1", label: "1× focus time" }], default: "0.2" },
   // Appearance
   { key: "theme", group: "appearance", label: "Theme", help: "Light, dark, or follow your phone / computer.", type: "select", options: [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Automatic" }], default: "light" },
   { key: "accent", group: "appearance", label: "Accent colour", help: "Buttons and highlights.", type: "select", options: [{ value: "blue", label: "Blue" }, { value: "teal", label: "Teal" }, { value: "violet", label: "Violet" }, { value: "pink", label: "Pink" }], default: "blue" },
@@ -52,6 +60,7 @@ export const GROUPS = [
   { id: "profile", title: "You & your time" },
   { id: "reminders", title: "Reminders" },
   { id: "summaries", title: "Daily summaries" },
+  { id: "focus", title: "Focus & anti-procrastination" },
   { id: "appearance", title: "Look" },
 ] as const;
 
