@@ -10,6 +10,28 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -37,6 +59,7 @@ public class OmniNativePlugin extends Plugin {
 
     public static final String WIDGET_PREFS = "omnicore_widget";
     public static final String LAUNCH_PREFS = "omnicore_launch";
+    public static final String CONNECTION_PREFS = "omnicore_connection";
 
     @PluginMethod
     public void syncWidget(PluginCall call) {
@@ -150,5 +173,240 @@ public class OmniNativePlugin extends Plugin {
             if (settled.compareAndSet(false, true)) call.reject("Speech recognition failed to start.");
           }
         });
+    }
+
+    // ---- Connection (server + password) mirror, survives WebView storage loss ----
+    @PluginMethod
+    public void saveConnection(PluginCall call) {
+        getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("server", call.getString("server", ""))
+            .putString("token", call.getString("token", "")).apply();
+        call.resolve();
+    }
+    @PluginMethod
+    public void loadConnection(PluginCall call) {
+        SharedPreferences p = getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE);
+        JSObject ret = new JSObject();
+        ret.put("server", p.getString("server", ""));
+        ret.put("token", p.getString("token", ""));
+        call.resolve(ret);
+    }
+    @PluginMethod
+    public void clearConnection(PluginCall call) {
+        getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        call.resolve();
+    }
+    /** Write connection JSON to Downloads (survives uninstall). Contains the password: caller warns. */
+    @PluginMethod
+    public void exportConnection(PluginCall call) {
+        new Thread(() -> {
+            try {
+                SharedPreferences p = getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE);
+                JSONObject json = new JSONObject();
+                json.put("server", p.getString("server", ""));
+                json.put("token", p.getString("token", ""));
+                String where = writeToDownloads("omnicore-connection.json", "application/json", json.toString().getBytes("UTF-8"));
+                JSObject ret = new JSObject(); ret.put("where", where); call.resolve(ret);
+            } catch (Exception e) { call.reject("Could not export the connection file."); }
+        }).start();
+    }
+    /** Read omnicore-connection.json back from Downloads after a reinstall. */
+    @PluginMethod
+    public void importConnection(PluginCall call) {
+        new Thread(() -> {
+            try {
+                String text = readFromDownloads("omnicore-connection.json");
+                if (text == null) { call.reject("No omnicore-connection.json found in Downloads."); return; }
+                JSONObject json = new JSONObject(text);
+                String server = json.optString("server", ""), token = json.optString("token", "");
+                getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("server", server).putString("token", token).apply();
+                JSObject ret = new JSObject(); ret.put("server", server); ret.put("token", token); call.resolve(ret);
+            } catch (Exception e) { call.reject("Could not read the connection file."); }
+        }).start();
+    }
+
+    // ---- In-app APK update: download in background, install without a browser ----
+    private File updateDir() { File d = new File(getContext().getCacheDir(), "updates"); d.mkdirs(); return d; }
+
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        final String url = call.getString("url", "");
+        String name = call.getString("name", "omnicore-update.apk");
+        if (!name.endsWith(".apk")) name = "omnicore-update.apk";
+        final String fileName = new File(name).getName();
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL(url);
+                String host = u.getHost();
+                if (!"https".equals(u.getProtocol()) || !(host.equals("github.com") || host.endsWith(".githubusercontent.com")))
+                    { call.reject("Update download must come from GitHub over https."); return; }
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(20000); conn.setReadTimeout(60000);
+                conn.setRequestProperty("User-Agent", "OmniCore-Android");
+                if (conn.getResponseCode() != 200) { call.reject("Download failed (HTTP " + conn.getResponseCode() + ")."); return; }
+                long total = conn.getContentLengthLong();
+                File part = new File(updateDir(), fileName + ".part");
+                File dest = new File(updateDir(), fileName);
+                long done = 0; int lastPct = -1;
+                try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n); done += n;
+                        int pct = total > 0 ? (int) (done * 100 / total) : -1;
+                        if (pct != lastPct) { lastPct = pct;
+                            JSObject ev = new JSObject(); ev.put("percent", pct); ev.put("downloaded", done); ev.put("total", total);
+                            notifyListeners("updateProgress", ev);
+                        }
+                    }
+                }
+                if (dest.exists()) dest.delete();
+                if (!part.renameTo(dest)) { call.reject("Could not save the downloaded update."); return; }
+                call.resolve(apkInfo(dest));
+            } catch (Exception e) { call.reject("Download failed. Check your connection and try again."); }
+            finally { if (conn != null) conn.disconnect(); }
+        }).start();
+    }
+
+    private JSObject apkInfo(File apk) {
+        JSObject ret = new JSObject();
+        ret.put("path", apk.getAbsolutePath());
+        PackageManager pm = getContext().getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        boolean match = false; String version = "";
+        if (archive != null) {
+            version = archive.versionName == null ? "" : archive.versionName;
+            try {
+                PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(), flags);
+                match = certs(archive).equals(certs(installed)) && !certs(archive).isEmpty();
+            } catch (Exception ignored) {}
+        }
+        ret.put("version", version);
+        ret.put("signatureMatch", match);
+        ret.put("canInstall", Build.VERSION.SDK_INT < 26 || getContext().getPackageManager().canRequestPackageInstalls());
+        return ret;
+    }
+    private Set<String> certs(PackageInfo info) {
+        Set<String> out = new HashSet<>();
+        Signature[] sigs = null;
+        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null)
+            sigs = info.signingInfo.hasMultipleSigners() ? info.signingInfo.getApkContentsSigners() : info.signingInfo.getSigningCertificateHistory();
+        else sigs = info.signatures;
+        if (sigs != null) for (Signature s : sigs) {
+            try { byte[] d = MessageDigest.getInstance("SHA-256").digest(s.toByteArray());
+                StringBuilder sb = new StringBuilder(); for (byte b : d) sb.append(String.format("%02x", b));
+                out.add(sb.toString());
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        File apk = new File(call.getString("path", ""));
+        if (!apk.exists()) { call.reject("The downloaded update is gone. Download it again."); return; }
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + ctx.getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(settings);
+            ret.put("needsPermission", true); call.resolve(ret); return;
+        }
+        Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(intent);
+        ret.put("needsPermission", false); call.resolve(ret);
+    }
+
+    /** Signature changed: copy APK + connection file to Downloads so they survive uninstall. */
+    @PluginMethod
+    public void prepareReinstall(PluginCall call) {
+        final File apk = new File(call.getString("path", ""));
+        new Thread(() -> {
+            try {
+                if (!apk.exists()) { call.reject("The downloaded update is gone. Download it again."); return; }
+                String where = copyToDownloads(apk);
+                SharedPreferences p = getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE);
+                JSONObject json = new JSONObject();
+                json.put("server", p.getString("server", "")); json.put("token", p.getString("token", ""));
+                writeToDownloads("omnicore-connection.json", "application/json", json.toString().getBytes("UTF-8"));
+                JSObject ret = new JSObject(); ret.put("where", where); ret.put("apkName", apk.getName()); call.resolve(ret);
+            } catch (Exception e) { call.reject("Could not copy the update to Downloads."); }
+        }).start();
+    }
+    @PluginMethod
+    public void uninstallSelf(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_DELETE,
+            Uri.parse("package:" + getContext().getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(intent);
+        call.resolve();
+    }
+    /** Delete downloaded APKs (called on launch: a finished install leaves nothing behind). */
+    @PluginMethod
+    public void cleanupUpdate(PluginCall call) {
+        File[] files = updateDir().listFiles();
+        if (files != null) for (File f : files) f.delete();
+        call.resolve();
+    }
+
+    private String writeToDownloads(String name, String mime, byte[] bytes) throws Exception {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            ContentResolver resolver = ctx.getContentResolver();
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("insert failed");
+            try (OutputStream out = resolver.openOutputStream(uri)) { out.write(bytes); }
+            return "Downloads/" + name;
+        }
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        dir.mkdirs(); File f = new File(dir, name);
+        try (OutputStream out = new FileOutputStream(f)) { out.write(bytes); }
+        return f.getAbsolutePath();
+    }
+    private String copyToDownloads(File apk) throws Exception {
+        try (InputStream in = new FileInputStream(apk)) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return writeToDownloads(apk.getName(), "application/vnd.android.package-archive", bos.toByteArray());
+        }
+    }
+    private String readFromDownloads(String name) throws Exception {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver resolver = ctx.getContentResolver();
+            try (android.database.Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[] { MediaStore.Downloads._ID },
+                    MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { name }, null)) {
+                if (c == null || !c.moveToFirst()) return null;
+                Uri uri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
+                try (InputStream in = resolver.openInputStream(uri)) {
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                    return bos.toString("UTF-8");
+                }
+            }
+        }
+        File f = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), name);
+        if (!f.exists()) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toString("UTF-8");
+        }
     }
 }

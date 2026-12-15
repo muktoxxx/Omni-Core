@@ -228,3 +228,37 @@ Snapshots keep the newest 20 (`--keep N`). The **vault is plain files**: back it
 | `update.sh`: "local changes to tracked files" | Someone edited files on the server: `git stash` or `git diff` them, then retry |
 | `update.sh`: "this branch tracks nothing" | You're on a pinned tag: `git checkout main`, then `scripts/update.sh` |
 | Health check never passes | `docker compose logs --tail 100 omnicore-app`; the script has already rolled back |
+
+## Android APK signing (one-time, do this once)
+
+Without signing secrets, GitHub Actions ships a **debug APK**: each build runner
+generates a fresh debug key, so every release is signed differently and Android
+refuses to install it over the previous version ("app not installed" / signature
+mismatch). The in-app updater detects this and offers a guided
+uninstall-then-install, but proper signing makes updates one tap.
+
+One-time setup (the keystore is yours — never commit it):
+
+1. Create a keystore on a computer with a JDK (or in Termux with `openjdk`):
+   `keytool -genkeypair -v -keystore omnicore.jks -alias omnicore -keyalg RSA -keysize 2048 -validity 10000`
+   Choose strong passwords and back the `.jks` file up somewhere private.
+   Losing it means future updates need uninstall-then-install again.
+2. Base64-encode it: `base64 -w0 omnicore.jks` (macOS: `base64 -i omnicore.jks`).
+3. In GitHub: repo → Settings → Secrets and variables → Actions → add:
+   - `OMNICORE_KEYSTORE_BASE64` — the base64 text
+   - `OMNICORE_KEYSTORE_PASSWORD` — keystore password
+   - `OMNICORE_KEY_ALIAS` — `omnicore`
+   - `OMNICORE_KEY_PASSWORD` — key password
+4. Next version tag: the workflow builds the signed release APK and attaches
+   that to the Release instead of the debug one. The first signed build still
+   won't install over a debug-signed install (different key) — use the in-app
+   guided reinstall once; every update after that installs in place, keeping
+   your login.
+
+In-app updates (0.8.3+): Settings → App & updates downloads the APK inside the
+app with progress (no browser), checks the signing key against the installed
+app, and hands it to the Android installer. Server address + password are
+mirrored to native storage so they survive WebView storage loss, and can be
+backed up to / restored from `Downloads/omnicore-connection.json` (contains
+your password — keep it private) for the uninstall case. Downloaded APKs are
+deleted on next launch.

@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.3] — 2026-12-15 · In-app Android updates, login backup
+
+### Added
+- **Android updates download inside the app** (Settings → App & updates): progress bar, no browser, then the system installer asks you to confirm. The downloaded APK's signing key is checked against the installed app first. If it differs (debug-signed builds each have a different key), the app says so plainly and offers a guided path: back up the APK + login file to Downloads, uninstall, tap the APK in Downloads, restore login. Downloaded APKs are deleted on next launch.
+- **Login survives updates and reinstalls.** Server address + password are mirrored to native storage and restored if WebView storage is lost; "Back up login to Downloads" / "Restore login from Downloads" (`omnicore-connection.json`, contains your password) covers uninstall-then-install.
+- Signing setup documented in `docs/DEPLOY.md`: add the four `OMNICORE_KEYSTORE_*` / `OMNICORE_KEY_*` GitHub secrets once and every release is signed with the same key, so updates install in place. The workflow already supported this; no workflow change needed.
+
 ## [0.8.2] — 2026-12-15 · Updater compose fix, text-selection fix
 
 ### Fixed

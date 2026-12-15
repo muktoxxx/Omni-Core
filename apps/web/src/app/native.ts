@@ -153,3 +153,60 @@ export async function disableWebPush(): Promise<string> {
   if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => undefined); await sub.unsubscribe(); }
   return "Browser notifications are off for this device.";
 }
+
+// ------------------------------------------------------- connection + APK update
+export interface DownloadedUpdate { path: string; version: string; signatureMatch: boolean; canInstall: boolean }
+interface OmniNativeUpdatePlugin {
+  saveConnection(o: { server: string; token: string }): Promise<void>;
+  loadConnection(): Promise<{ server: string; token: string }>;
+  clearConnection(): Promise<void>;
+  exportConnection(): Promise<{ where: string }>;
+  importConnection(): Promise<{ server: string; token: string }>;
+  downloadUpdate(o: { url: string; name: string }): Promise<DownloadedUpdate>;
+  installUpdate(o: { path: string }): Promise<{ needsPermission: boolean }>;
+  prepareReinstall(o: { path: string }): Promise<{ where: string; apkName: string }>;
+  uninstallSelf(): Promise<void>;
+  cleanupUpdate(): Promise<void>;
+  addListener(event: "updateProgress", cb: (e: { percent: number; downloaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
+}
+const OmniUpdate = registerPlugin<OmniNativeUpdatePlugin>("OmniNative");
+
+/** Mirror server+password into native storage (survives WebView storage loss; not uninstall). */
+export function saveNativeConnection(server: string, token: string) {
+  if (!isNative() || !server) return;
+  void OmniUpdate.saveConnection({ server, token }).catch(() => undefined);
+}
+export function clearNativeConnection() {
+  if (!isNative()) return;
+  void OmniUpdate.clearConnection().catch(() => undefined);
+}
+/** On launch: restore into localStorage if empty, else mirror what's there (upgrade path). */
+export async function restoreNativeConnection() {
+  if (!isNative()) return;
+  try {
+    const server = localStorage.getItem("oc-server") ?? "";
+    const token = localStorage.getItem("oc-token") ?? "";
+    if (server && token) { saveNativeConnection(server, token); return; }
+    const saved = await OmniUpdate.loadConnection();
+    if (saved.server && saved.token) {
+      localStorage.setItem("oc-server", saved.server);
+      localStorage.setItem("oc-token", saved.token);
+    }
+  } catch { /* older APK without the bridge */ }
+  void OmniUpdate.cleanupUpdate().catch(() => undefined);
+}
+export const exportNativeConnection = () => OmniUpdate.exportConnection();
+export async function importNativeConnection() {
+  const c = await OmniUpdate.importConnection();
+  if (c.server) localStorage.setItem("oc-server", c.server);
+  if (c.token) localStorage.setItem("oc-token", c.token);
+  return c;
+}
+export async function downloadNativeUpdate(url: string, name: string, onProgress: (percent: number) => void): Promise<DownloadedUpdate> {
+  const listener = await OmniUpdate.addListener("updateProgress", (e) => onProgress(e.percent));
+  try { return await OmniUpdate.downloadUpdate({ url, name }); }
+  finally { void listener.remove().catch(() => undefined); }
+}
+export const installNativeUpdate = (path: string) => OmniUpdate.installUpdate({ path });
+export const prepareNativeReinstall = (path: string) => OmniUpdate.prepareReinstall({ path });
+export const uninstallNativeSelf = () => OmniUpdate.uninstallSelf();

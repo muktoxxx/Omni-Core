@@ -108,6 +108,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app APK update: user still confirms every install in the system installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Voice capture (on-device speech recognition) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Local notifications are also declared by the Capacitor plugin; kept explicit here. -->

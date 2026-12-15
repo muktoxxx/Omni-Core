@@ -11,7 +11,7 @@ import { Notes } from "../web/Notes";
 import { AddSheet } from "./AddSheet";
 import { CaptureScreen } from "./CaptureScreen";
 import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
-import { consumeLaunch, isNative, listenNativeNotifications, syncNativeNotifications, syncWidgets } from "./native";
+import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets } from "./native";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
 import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
@@ -44,6 +44,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
     window.addEventListener("online", flush);
     flush();
     if (isNative()) {
+      void restoreNativeConnection();
       void syncNativeNotifications();
       void syncWidgets();
       void listenNativeNotifications((url) => navigate(to(url)));
@@ -314,6 +315,7 @@ export function useSignOut() {
   return async () => {
     try {
       await api.logout();
+      clearNativeConnection();
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
     }

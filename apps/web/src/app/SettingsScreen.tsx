@@ -6,6 +6,7 @@ import { api, ApiError, refreshAll } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
+import { downloadNativeUpdate, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, type DownloadedUpdate } from "./native";
 import { Button, Card, Confirm, Explain, hint, PageTitle, useToast } from "./ui";
 import { howRemindersWork } from "./words";
 
@@ -254,6 +255,82 @@ function PauseCard({ pausedUntil }: { pausedUntil: string | null }) {
   );
 }
 
+/** Android: download the release APK in-app (no browser), then hand it to the system installer. */
+function ApkUpdate({ apkUrl, apkName }: { apkUrl: string; apkName: string | null }) {
+  const toast = useToast();
+  const [state, setState] = useState<"idle" | "downloading" | "ready" | "mismatch" | "prepared">("idle");
+  const [percent, setPercent] = useState(0);
+  const [dl, setDl] = useState<DownloadedUpdate | null>(null);
+  const [confirmReinstall, setConfirmReinstall] = useState(false);
+  if (!isNative())
+    return <Button tone="accent" onClick={() => window.open(apkUrl, "_blank", "noopener")}>Download Android APK</Button>;
+  const download = async () => {
+    setState("downloading"); setPercent(0);
+    try {
+      const r = await downloadNativeUpdate(apkUrl, apkName ?? "omnicore-update.apk", setPercent);
+      setDl(r);
+      setState(r.signatureMatch ? "ready" : "mismatch");
+    } catch (e) {
+      setState("idle");
+      toast.show({ text: e instanceof Error ? e.message : "Download failed. Try again." });
+    }
+  };
+  const install = async () => {
+    if (!dl) return;
+    try {
+      const r = await installNativeUpdate(dl.path);
+      if (r.needsPermission) toast.show({ text: "Allow OmniCore to install apps, then tap Install again." });
+    } catch { toast.show({ text: "Could not open the installer. Download again." }); setState("idle"); }
+  };
+  const prepare = async () => {
+    if (!dl) return;
+    try {
+      const r = await prepareNativeReinstall(dl.path);
+      setState("prepared");
+      toast.show({ text: `Saved ${r.apkName} and your login file to Downloads.` });
+    } catch { toast.show({ text: "Could not copy to Downloads." }); }
+  };
+  return (
+    <span className="flex w-full flex-col gap-2">
+      {state === "idle" && <Button tone="accent" onClick={() => void download()}>Download update in app</Button>}
+      {state === "downloading" && (
+        <span role="status" className="flex flex-col gap-1.5">
+          <span className="text-[13.5px]" style={hint}>Downloading update{percent >= 0 ? ` — ${percent}%` : "…"}</span>
+          <span className="h-1.5 overflow-hidden rounded-full" style={{ background: "var(--tg-secondary)" }} role="progressbar" aria-valuenow={Math.max(0, percent)} aria-valuemin={0} aria-valuemax={100}>
+            <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(0, percent)}%`, background: "var(--tg-accent)" }} />
+          </span>
+        </span>
+      )}
+      {state === "ready" && <Button tone="accent" onClick={() => void install()}>Install update{dl?.version ? ` ${dl.version}` : ""}</Button>}
+      {(state === "mismatch" || state === "prepared") && (
+        <span className="flex flex-col gap-2">
+          <span className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
+            This update is signed with a different key than the installed app, so Android won't install it over the top.
+            {state === "mismatch"
+              ? " Back up your login and the APK to Downloads, uninstall OmniCore, then tap the APK in Downloads to install. Your server, tasks and notes are untouched."
+              : " Now uninstall OmniCore, then tap the APK in Downloads. After installing, use “Restore login from Downloads” below if it asks you to sign in."}
+          </span>
+          {state === "mismatch" && <Button tone="accent" onClick={() => void prepare()}>Back up login + APK to Downloads</Button>}
+          {state === "prepared" && <Button tone="accent" onClick={() => setConfirmReinstall(true)}>Uninstall OmniCore now</Button>}
+        </span>
+      )}
+      <span className="flex flex-wrap gap-2">
+        <Button onClick={async () => { try { const r = await exportNativeConnection(); toast.show({ text: `Login file saved to ${r.where}. It contains your password — keep it private.` }); } catch { toast.show({ text: "Could not save the login file." }); } }}>Back up login to Downloads</Button>
+        <Button onClick={async () => { try { await importNativeConnection(); toast.show({ text: "Login restored. Reloading…" }); setTimeout(() => location.reload(), 800); } catch { toast.show({ text: "No login file found in Downloads." }); } }}>Restore login from Downloads</Button>
+      </span>
+      {confirmReinstall && (
+        <Confirm
+          title="Uninstall OmniCore?"
+          text="The new APK and your login file are in Downloads. After uninstalling, tap the APK in Downloads to install, then restore your login if asked. Your server data is not touched."
+          confirm="Uninstall"
+          onClose={() => setConfirmReinstall(false)}
+          onConfirm={() => { setConfirmReinstall(false); void uninstallNativeSelf().catch(() => undefined); }}
+        />
+      )}
+    </span>
+  );
+}
+
 function SystemSection() {
   const [busyPoll, setBusyPoll] = useState(false);
   const sys = useQuery({ queryKey: ["system"], queryFn: api.system, refetchInterval: busyPoll ? 2000 : false, retry: busyPoll ? true : 3, retryDelay: 2000 });
@@ -331,10 +408,10 @@ function SystemSection() {
           <div className="flex flex-wrap gap-2">
             <Button onClick={async () => { const r = await api.checkVersion(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: r.updateAvailable ? `Version ${r.latest?.version} is available` : r.checkError ? `Check failed: ${r.checkError}` : "You're on the latest version" }); }}>Check GitHub now</Button>
             {v.latest?.url && <Button onClick={() => window.open(v.latest!.url, "_blank", "noopener")}>Release notes</Button>}
-            {v.latest?.apkUrl && <Button tone="accent" onClick={() => window.open(v.latest!.apkUrl!, "_blank", "noopener")}>Download Android APK</Button>}
+            {v.latest?.apkUrl && <ApkUpdate apkUrl={v.latest.apkUrl} apkName={v.latest.apkName ?? null} />}
           </div>
           {v.latest?.notes && <span className="whitespace-pre-wrap text-[13px] leading-snug" style={hint}>{v.latest.notes.slice(0, 600)}</span>}
-          <span className="text-[13px] leading-snug" style={hint}>Docker update: <code>docker compose pull &amp;&amp; docker compose up -d</code> — or use the update button below when the helper is enabled. The Android app never installs silently; it downloads the APK and Android asks you.</span>
+          <span className="text-[13px] leading-snug" style={hint}>Docker update: <code>docker compose pull &amp;&amp; docker compose up -d</code> — or use the update button below when the helper is enabled. The Android app downloads the APK in the app and Android asks you before installing.</span>
           {up.available ? (
             <>
               {stateLine && <span role="status" className="text-[13.5px] leading-snug" style={{ color: stateLine[1] }}>{up.busy && <RefreshCw size={13} className="mr-1 inline animate-spin" aria-hidden />}{stateLine[0]}</span>}

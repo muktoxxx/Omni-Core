@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, ApiError, refreshAll, savedServer } from "../lib/api";
+import { saveNativeConnection } from "../app/native";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
@@ -12,6 +13,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     setError("");
     try {
       await api.login(token, server);
+      saveNativeConnection(server.trim().replace(/\/+$/, ""), token);
       await refreshAll();
       onDone();
     } catch (err) {
