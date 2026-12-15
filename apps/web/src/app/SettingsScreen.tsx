@@ -10,6 +10,7 @@ import { downloadNativeUpdate, exportNativeConnection, importNativeConnection, i
 import { Button, Card, Confirm, Explain, hint, PageTitle, Select, useToast } from "./ui";
 import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
+import { appUpdateButton, serverUpdateButton, type AppPhase } from "./updateState";
 
 const DAYS: [string, string][] = [["sat", "Sat"], ["sun", "Sun"], ["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"]];
 const MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
@@ -315,69 +316,115 @@ function PauseCard({ pausedUntil }: { pausedUntil: string | null }) {
   );
 }
 
-/** Android: download the release APK in-app (no browser), then hand it to the system installer. */
-function ApkUpdate({ apkUrl, apkName }: { apkUrl: string; apkName: string | null }) {
+function StatusRow({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-1">
+      <span className="text-[13.5px]" style={hint}>{label}</span>
+      <span className="text-right text-[14px] font-medium" style={tone ? { color: tone } : undefined}>{value}</span>
+    </div>
+  );
+}
+
+function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <div className="flex flex-col gap-2 px-4 py-3.5">
+        <h3 className="m-0 text-[15.5px] font-semibold">{title}</h3>
+        {children}
+      </div>
+    </Card>
+  );
+}
+
+/** Android app update: one dynamic button (check, download, install, guided reinstall). */
+function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkError, onCheck }: {
+  version: string;
+  latest: { version: string; apkUrl?: string | null; apkName?: string | null } | null;
+  updateAvailable: boolean;
+  checkedAt: string | null;
+  checkError: string | null;
+  onCheck: () => Promise<void>;
+}) {
   const toast = useToast();
-  const [state, setState] = useState<"idle" | "downloading" | "ready" | "mismatch" | "prepared">("idle");
+  const [phase, setPhase] = useState<AppPhase>("idle");
   const [percent, setPercent] = useState(0);
   const [dl, setDl] = useState<DownloadedUpdate | null>(null);
   const [confirmReinstall, setConfirmReinstall] = useState(false);
-  if (!isNative())
-    return <Button tone="accent" onClick={() => window.open(apkUrl, "_blank", "noopener")}>Download Android APK</Button>;
-  const download = async () => {
-    setState("downloading"); setPercent(0);
-    try {
-      const r = await downloadNativeUpdate(apkUrl, apkName ?? "omnicore-update.apk", setPercent);
-      setDl(r);
-      setState(r.signatureMatch ? "ready" : "mismatch");
-    } catch (e) {
-      setState("idle");
-      toast.show({ text: e instanceof Error ? e.message : "Download failed. Try again." });
+  const native = isNative();
+  const btn = appUpdateButton({
+    phase, percent, hasLatest: !!latest, updateAvailable,
+    apkAvailable: !!latest?.apkUrl, latestVersion: latest?.version ?? null, native,
+  });
+  const run = async () => {
+    if (btn.action === "check") {
+      setPhase("checking");
+      try { await onCheck(); } finally { setPhase("idle"); }
+    } else if (btn.action === "download" && latest?.apkUrl) {
+      if (!native) { window.open(latest.apkUrl, "_blank", "noopener"); return; }
+      setPhase("downloading"); setPercent(0);
+      try {
+        const r = await downloadNativeUpdate(latest.apkUrl, latest.apkName ?? "omnicore-update.apk", setPercent);
+        setDl(r);
+        setPhase(r.signatureMatch ? "ready" : "mismatch");
+      } catch (e) {
+        setPhase("error");
+        toast.show({ text: e instanceof Error ? e.message : "Download failed. Try again." });
+      }
+    } else if (btn.action === "install" && dl) {
+      try {
+        const r = await installNativeUpdate(dl.path);
+        if (r.needsPermission) toast.show({ text: "Allow OmniCore to install apps, then tap Install again." });
+      } catch { toast.show({ text: "Could not open the installer. Download again." }); setPhase("error"); }
+    } else if (btn.action === "prepare" && dl) {
+      try {
+        const r = await prepareNativeReinstall(dl.path);
+        setPhase("prepared");
+        toast.show({ text: `Saved ${r.apkName} and your login file to Downloads.` });
+      } catch { toast.show({ text: "Could not copy to Downloads." }); }
+    } else if (btn.action === "uninstall") {
+      setConfirmReinstall(true);
     }
   };
-  const install = async () => {
-    if (!dl) return;
-    try {
-      const r = await installNativeUpdate(dl.path);
-      if (r.needsPermission) toast.show({ text: "Allow OmniCore to install apps, then tap Install again." });
-    } catch { toast.show({ text: "Could not open the installer. Download again." }); setState("idle"); }
-  };
-  const prepare = async () => {
-    if (!dl) return;
-    try {
-      const r = await prepareNativeReinstall(dl.path);
-      setState("prepared");
-      toast.show({ text: `Saved ${r.apkName} and your login file to Downloads.` });
-    } catch { toast.show({ text: "Could not copy to Downloads." }); }
-  };
   return (
-    <span className="flex w-full flex-col gap-2">
-      {state === "idle" && <Button tone="accent" onClick={() => void download()}>Download update in app</Button>}
-      {state === "downloading" && (
-        <span role="status" className="flex flex-col gap-1.5">
-          <span className="text-[13.5px]" style={hint}>Downloading update{percent >= 0 ? ` — ${percent}%` : "…"}</span>
-          <span className="h-1.5 overflow-hidden rounded-full" style={{ background: "var(--tg-secondary)" }} role="progressbar" aria-valuenow={Math.max(0, percent)} aria-valuemin={0} aria-valuemax={100}>
-            <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(0, percent)}%`, background: "var(--tg-accent)" }} />
-          </span>
+    <SectionCard title="Android app">
+      <div>
+        <StatusRow label="Installed version" value={version} />
+        <StatusRow
+          label="Latest version"
+          value={latest ? latest.version : "Not checked yet"}
+          tone={updateAvailable ? "var(--tg-warn)" : undefined}
+        />
+        {checkedAt && <StatusRow label="Last checked" value={checkedAt} />}
+      </div>
+      {checkError && <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>Last check failed: {checkError}</span>}
+      {phase === "downloading" && (
+        <span className="h-1.5 overflow-hidden rounded-full" style={{ background: "var(--tg-secondary)" }} role="progressbar" aria-valuenow={Math.max(0, percent)} aria-valuemin={0} aria-valuemax={100} aria-label="Download progress">
+          <span className="block h-full rounded-full transition-[width]" style={{ width: `${Math.max(0, percent)}%`, background: "var(--tg-accent)" }} />
         </span>
       )}
-      {state === "ready" && <Button tone="accent" onClick={() => void install()}>Install update{dl?.version ? ` ${dl.version}` : ""}</Button>}
-      {(state === "mismatch" || state === "prepared") && (
-        <span className="flex flex-col gap-2">
-          <span className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
-            This update is signed with a different key than the installed app, so Android won't install it over the top.
-            {state === "mismatch"
-              ? " Back up your login and the APK to Downloads, uninstall OmniCore, then tap the APK in Downloads to install. Your server, tasks and notes are untouched."
-              : " Now uninstall OmniCore, then tap the APK in Downloads. After installing, use “Restore login from Downloads” below if it asks you to sign in."}
-          </span>
-          {state === "mismatch" && <Button tone="accent" onClick={() => void prepare()}>Back up login + APK to Downloads</Button>}
-          {state === "prepared" && <Button tone="accent" onClick={() => setConfirmReinstall(true)}>Uninstall OmniCore now</Button>}
+      {(phase === "mismatch" || phase === "prepared") && (
+        <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
+          This update is signed with a different key than the installed app, so Android won't install it over the top.
+          {phase === "mismatch"
+            ? " Back up your login and the APK to Downloads, uninstall OmniCore, then tap the APK in Downloads to install. Your server, tasks and notes are untouched."
+            : " Now uninstall OmniCore, then tap the APK in Downloads. After installing, restore your login from Downloads if it asks you to sign in."}
         </span>
       )}
-      <span className="flex flex-wrap gap-2">
-        <Button onClick={async () => { try { const r = await exportNativeConnection(); toast.show({ text: `Login file saved to ${r.where}. It contains your password — keep it private.` }); } catch { toast.show({ text: "Could not save the login file." }); } }}>Back up login to Downloads</Button>
-        <Button onClick={async () => { try { await importNativeConnection(); toast.show({ text: "Login restored. Reloading…" }); setTimeout(() => location.reload(), 800); } catch { toast.show({ text: "No login file found in Downloads." }); } }}>Restore login from Downloads</Button>
-      </span>
+      <Button tone="accent" disabled={btn.disabled} onClick={() => void run()}>
+        {btn.busy && <RefreshCw size={14} className="mr-1.5 inline animate-spin" aria-hidden />}
+        {btn.label}
+      </Button>
+      {btn.action === "none" && phase === "idle" && latest && !updateAvailable && (
+        <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => { setPhase("checking"); void onCheck().finally(() => setPhase("idle")); }}>
+          Check again
+        </button>
+      )}
+      {native && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { const r = await exportNativeConnection(); toast.show({ text: `Login file saved to ${r.where}. It contains your password. Keep it private.` }); } catch { toast.show({ text: "Could not save the login file." }); } }}>Back up login</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await importNativeConnection(); toast.show({ text: "Login restored. Reloading…" }); setTimeout(() => location.reload(), 800); } catch { toast.show({ text: "No login file found in Downloads." }); } }}>Restore login</button>
+        </div>
+      )}
       {confirmReinstall && (
         <Confirm
           title="Uninstall OmniCore?"
@@ -387,7 +434,7 @@ function ApkUpdate({ apkUrl, apkName }: { apkUrl: string; apkName: string | null
           onConfirm={() => { setConfirmReinstall(false); void uninstallNativeSelf().catch(() => undefined); }}
         />
       )}
-    </span>
+    </SectionCard>
   );
 }
 
@@ -398,6 +445,7 @@ function SystemSection() {
   const toast = useToast();
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const s = sys.data;
   const up = s?.updater;
   const wasBusy = useRef(false);
@@ -412,15 +460,13 @@ function SystemSection() {
     wasBusy.current = false;
     if (up.state === "updated") {
       toast.show({ text: `Updated to version ${s.version.version}. Reloading…` });
-      // New code means new screens: load them.
       setTimeout(() => location.reload(), 1500);
-    } else if (up.state === "uptodate") toast.show({ text: "You're on the latest version" });
-    else if (up.state === "available") toast.show({ text: "A newer version is available" });
+    } else if (up.state === "uptodate") toast.show({ text: "Server is on the latest version" });
+    else if (up.state === "available") toast.show({ text: "A newer server version is available" });
     else if (up.state === "failed") toast.show({ text: up.kind === "update" ? "Update didn't work, nothing changed" : "Couldn't check for updates" });
   }, [s, up, toast]);
   if (!s || !up) return null;
   const v = s.version;
-  const update = v.updateAvailable && v.latest ? v.latest : null;
   const cmd = "cd ~/app && scripts/update.sh";
   const copy = async () => {
     try {
@@ -444,90 +490,149 @@ function SystemSection() {
       toast.show({ text: msg ?? "Couldn't reach the update helper" });
     }
   };
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+  const checkGithub = async () => {
+    const r = await api.checkVersion();
+    await qc.invalidateQueries({ queryKey: ["system"] });
+    toast.show({ text: r.updateAvailable ? `Version ${r.latest?.version} is available` : r.checkError ? `Check failed: ${r.checkError}` : "You're on the latest version" });
+  };
+  const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null);
   const restarting = up.busy && up.kind === "update" && sys.isError;
-  const stateLine: [string, string] | null = up.busy
-    ? [up.kind === "update" ? (restarting ? "Restarting the app… this page reconnects by itself." : "Updating… backing up, downloading and rebuilding. This takes a few minutes; the app restarts by itself.") : "Checking for updates…", "var(--tg-link)"]
-    : up.state === "uptodate" ? [`You're on the latest version.${up.finishedAt ? ` Checked ${when(up.finishedAt)}.` : ""}`, "var(--tg-ok)"]
-    : up.state === "available" ? ["A newer version is available. Tap Update now.", "var(--tg-warn)"]
-    : up.state === "updated" ? [`Updated ${when(up.finishedAt)}.`, "var(--tg-ok)"]
-    : up.state === "failed" ? [`${up.kind === "update" ? "The last update didn't work. The app was put back as it was, and your data is untouched." : "Couldn't check for updates."}${up.error ? ` (${up.error})` : ""}`, "var(--tg-danger)"]
+  const serverBtn = serverUpdateButton({
+    busy: up.busy, kind: up.kind, state: up.state, restarting,
+    updateAvailable: v.updateAvailable, latestVersion: v.latest?.version ?? null,
+  });
+  const lastResult: [string, string] | null = up.busy
+    ? [restarting ? "Restarting. This page reconnects by itself." : up.kind === "update" ? "Backing up, downloading and rebuilding. A few minutes; the server restarts by itself." : "Checking GitHub for a newer release.", "var(--tg-link)"]
+    : up.state === "failed" ? [`${up.kind === "update" ? "The last update didn't work. The server was put back as it was, and your data is untouched." : "Couldn't check for updates."}${up.error ? ` (${up.error})` : ""}`, "var(--tg-danger)"]
+    : up.state === "updated" ? [`Updated ${when(up.finishedAt) ?? ""}.`.trim(), "var(--tg-ok)"]
+    : up.state === "available" ? ["A newer version is ready to install.", "var(--tg-warn)"]
     : null;
   const dot = (ok: boolean) => <span className="inline-block h-2 w-2 rounded-full" style={{ background: ok ? "var(--tg-ok)" : "var(--tg-check)" }} aria-hidden />;
   return (
-    <section aria-label="System" className="flex min-w-0 flex-col gap-2">
-      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>App & updates</h2>
-      <Card>
-        <div className="flex flex-col gap-2 px-4 py-3.5">
-          <span className="text-[15.5px] font-semibold">Version {v.version}{v.sha ? <span className="font-normal" style={hint}>{` · ${v.sha.slice(0, 7)}`}</span> : null}</span>
-          {update && <span className="text-[14px]" style={{ color: "var(--tg-warn)" }}>Version {update.version} is available.</span>}
-          <span className="text-[13.5px] leading-snug" style={hint}>
-            {v.latest ? `Latest on GitHub: ${v.latest.version}${v.checkedAt ? ` · checked ${when(v.checkedAt)}` : ""}` : "No release info yet."}
-            {v.checkError ? ` Last check failed: ${v.checkError}` : ""}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={async () => { const r = await api.checkVersion(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: r.updateAvailable ? `Version ${r.latest?.version} is available` : r.checkError ? `Check failed: ${r.checkError}` : "You're on the latest version" }); }}>Check GitHub now</Button>
-            {v.latest?.url && <Button onClick={() => window.open(v.latest!.url, "_blank", "noopener")}>Release notes</Button>}
-            {v.latest?.apkUrl && <ApkUpdate apkUrl={v.latest.apkUrl} apkName={v.latest.apkName ?? null} />}
-          </div>
-          {v.latest?.notes && <span className="whitespace-pre-wrap text-[13px] leading-snug" style={hint}>{v.latest.notes.slice(0, 600)}</span>}
-          <span className="text-[13px] leading-snug" style={hint}>Docker update: <code>docker compose pull &amp;&amp; docker compose up -d</code> — or use the update button below when the helper is enabled. The Android app downloads the APK in the app and Android asks you before installing.</span>
-          {up.available ? (
-            <>
-              {stateLine && <span role="status" className="text-[13.5px] leading-snug" style={{ color: stateLine[1] }}>{up.busy && <RefreshCw size={13} className="mr-1 inline animate-spin" aria-hidden />}{stateLine[0]}</span>}
-              <span className="text-[13.5px] leading-snug" style={hint}>Updating backs up your data first and puts everything back by itself if the new version doesn't start.</span>
-              <div className="flex gap-2">
-                <Button className="flex-1" disabled={up.busy} onClick={() => void ask("check")}>Check for updates</Button>
-                <Button className="flex-1" tone="accent" disabled={up.busy} onClick={() => setConfirmUpdate(true)}>Update now</Button>
-              </div>
-              {up.log.length > 0 && (
-                <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => setShowLog((x) => !x)} aria-expanded={showLog}>
-                  {showLog ? "Hide details" : "Show details"}
-                </button>
-              )}
-              {showLog && up.log.length > 0 && (
-                <pre className="m-0 max-h-56 overflow-auto whitespace-pre-wrap rounded-[10px] px-3 py-2 font-mono text-[11.5px] leading-snug" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg-2)" }}>{up.log.join("\n")}</pre>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="text-[13.5px] leading-snug" style={hint}>To update, run this on your server. It backs up first and rolls back by itself if something goes wrong:</span>
-              <button type="button" onClick={() => void copy()} className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left font-mono text-[13px]" style={{ background: "var(--tg-secondary)" }}>
-                {cmd}<Copy size={14} aria-label="Copy" />
-              </button>
-              {s.docker && (
-                <span className="text-[13px] leading-snug" style={hint}>
-                  Want an <b>Update now</b> button here instead? Add <code>updater</code> to <code>COMPOSE_PROFILES</code> in <code>.env</code>, then run <code>docker compose up -d</code> once.
-                </span>
-              )}
-            </>
-          )}
+    <section aria-label="Updates" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Updates</h2>
+
+      <AppUpdateSection
+        version={v.version}
+        latest={v.latest}
+        updateAvailable={v.updateAvailable}
+        checkedAt={when(v.checkedAt)}
+        checkError={v.checkError ?? null}
+        onCheck={checkGithub}
+      />
+
+      <SectionCard title="Server">
+        <div>
+          <StatusRow label="Running version" value={v.sha ? `${v.version} · ${v.sha.slice(0, 7)}` : v.version} />
+          <StatusRow
+            label="Latest version"
+            value={v.latest ? v.latest.version : "Not checked yet"}
+            tone={v.updateAvailable ? "var(--tg-warn)" : undefined}
+          />
+          {up.finishedAt && !up.busy && <StatusRow label="Last update check" value={when(up.finishedAt) ?? ""} />}
         </div>
-        <div className="flex flex-col gap-1.5 px-4 py-3.5 text-[14.5px]">
+        {lastResult && (
+          <span role="status" className="text-[13.5px] leading-snug" style={{ color: lastResult[1] }}>{lastResult[0]}</span>
+        )}
+        {up.available ? (
+          <>
+            <Button
+              tone="accent"
+              disabled={serverBtn.disabled}
+              onClick={() => (serverBtn.action === "update" ? setConfirmUpdate(true) : void ask("check"))}
+            >
+              {serverBtn.busy && <RefreshCw size={14} className="mr-1.5 inline animate-spin" aria-hidden />}
+              {serverBtn.label}
+            </Button>
+            {serverBtn.action === "none" && !up.busy && (
+              <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => void ask("check")}>
+                Check again
+              </button>
+            )}
+            <span className="text-[13px] leading-snug" style={hint}>Updating backs up your data first and puts everything back by itself if the new version doesn't start.</span>
+            {up.log.length > 0 && (
+              <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => setShowLog((x) => !x)} aria-expanded={showLog}>
+                {showLog ? "Hide update log" : "Show update log"}
+              </button>
+            )}
+            {showLog && up.log.length > 0 && (
+              <pre className="m-0 max-h-56 overflow-auto whitespace-pre-wrap rounded-[10px] px-3 py-2 font-mono text-[11.5px] leading-snug" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg-2)" }}>{up.log.slice(-40).join("\n")}</pre>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="text-[13.5px] leading-snug" style={hint}>No update helper is running, so update from the server. It backs up first and rolls back by itself if something goes wrong:</span>
+            <button type="button" onClick={() => void copy()} className="flex items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left font-mono text-[13px]" style={{ background: "var(--tg-secondary)" }}>
+              {cmd}<Copy size={14} aria-label="Copy" />
+            </button>
+            <span className="text-[13px] leading-snug" style={hint}>
+              Docker: <code>docker compose pull &amp;&amp; docker compose up -d</code>
+              {s.docker ? <> · For an update button here, add <code>updater</code> to <code>COMPOSE_PROFILES</code> in <code>.env</code>, then run <code>docker compose up -d</code> once.</> : null}
+            </span>
+          </>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Changelog">
+        {v.latest ? (
+          <>
+            <div>
+              <StatusRow label="Latest release" value={v.latest.version} />
+              {v.latest.publishedAt && <StatusRow label="Published" value={when(v.latest.publishedAt) ?? ""} />}
+            </div>
+            {v.latest.notes ? (
+              <>
+                <button type="button" className="self-start text-[13.5px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => setShowNotes((x) => !x)} aria-expanded={showNotes}>
+                  {showNotes ? `Hide what's new in ${v.latest.version}` : `What's new in ${v.latest.version}`}
+                </button>
+                {showNotes && (
+                  <span className="whitespace-pre-wrap text-[13.5px] leading-relaxed" style={hint}>{v.latest.notes.slice(0, 2000)}</span>
+                )}
+              </>
+            ) : (
+              <span className="text-[13.5px] leading-snug" style={hint}>No release notes for this version.</span>
+            )}
+            <button type="button" className="self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => window.open(v.latest!.url, "_blank", "noopener")}>
+              Full release history on GitHub
+            </button>
+          </>
+        ) : (
+          <span className="text-[13.5px] leading-snug" style={hint}>No release info yet. Check for updates above.</span>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Status">
+        <div className="flex flex-col gap-1.5 text-[14.5px]">
           <span className="flex items-center gap-2">{dot(s.telegram.status === "running")}Telegram bot: {s.telegram.status === "running" ? "connected" : s.telegram.status === "disabled" ? "not set up (TELEGRAM_BOT_TOKEN in .env)" : s.telegram.status}</span>
           <span className="flex items-center gap-2">{dot(s.telegram.miniApp)}Telegram Mini App: {s.telegram.miniApp ? "on" : "off (needs PUBLIC_URL or the quick tunnel)"}</span>
           <span className="flex items-center gap-2">{dot(!!s.ai.ask)}AI: {s.ai.ask ? `on (${s.ai.model})` : "off"}</span>
           <span className="pt-1 text-[13.5px]" style={hint}>{`${s.counts.tasks} open tasks · ${s.counts.done} done · ${s.counts.projects} projects · ${s.counts.notes} notes`}</span>
         </div>
-        <div className="flex flex-col gap-2 px-4 py-3.5">
-          <span className="flex items-center gap-2 text-[15.5px] font-semibold"><Database size={16} aria-hidden />Backups</span>
-          <span className="text-[13.5px] leading-snug" style={hint}>
-            The app's database is backed up before every update. Your notes are plain files in the vault folder; copy that folder somewhere safe too.
-            {s.backups[0] ? ` Latest: ${new Date(s.backups[0].at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : " No backups yet."}
+      </SectionCard>
+
+      <SectionCard title="Backups">
+        <span className="flex items-center gap-2 text-[13.5px] leading-snug" style={hint}>
+          <Database size={15} aria-hidden />
+          <span>
+            The database is backed up before every update. Notes are plain files in the vault folder; copy that folder somewhere safe too.
+            {s.backups[0] ? ` Latest: ${when(s.backups[0].at)}.` : " No backups yet."}
           </span>
-          <Button onClick={async () => { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded — import it into your calendar app" }); }}>Download calendar (.ics)</Button>
-          <Button onClick={async () => { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); }}>Export everything (.json)</Button>
-          <Button onClick={async () => { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); }}>Back up now</Button>
+        </span>
+        <Button onClick={async () => { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); }}>Back up now</Button>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded. Import it into your calendar app." }); }}>Calendar (.ics)</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); }}>Export everything (.json)</button>
         </div>
-      </Card>
+      </SectionCard>
+
       {confirmUpdate && (
         <Confirm
-          title="Update now?"
+          title="Update server now?"
           tone="accent"
           confirm="Update"
           onConfirm={() => void ask("update")}
           onClose={() => setConfirmUpdate(false)}
-          text="Your data is backed up first. The app restarts during the update (usually 1 to 5 minutes) and reminders pause meanwhile. If the new version doesn't start, the old one comes back by itself."
+          text="Your data is backed up first. The server restarts during the update (usually 1 to 5 minutes) and reminders pause meanwhile. If the new version doesn't start, the old one comes back by itself."
         />
       )}
     </section>

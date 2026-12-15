@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.5] — 2026-12-15 · Settings updates, segregated
+- Settings → Updates split into Android app, Server, Changelog, Status, Backups cards.
+- One dynamic button per update section: check, download with progress, install,
+  guided reinstall; server check, update, updating/restarting, up to date, retry.
+- Changelog collapsed by default; latest release notes expand inline, history on GitHub.
+
 ## [0.8.4] — 2026-12-15 · Plan import, CCNA plan, ink notes
 - Plan import (Settings): preview/idempotent JSON plans; bundled CCNA example.
 - Stylus ink notes: pressure/tilt canvas, palm rejection, PNG+strokes in vault.
