@@ -18,7 +18,7 @@ import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platfo
 import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
 import { SettingsScreen } from "./SettingsScreen";
 import { TaskScreen } from "./TaskScreen";
-import { hint, ToastHost } from "./ui";
+import { hint, Logo, ToastHost } from "./ui";
 
 /**
  * The one app: same screens and words on the web and in Telegram.
@@ -231,7 +231,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
   return (
     <aside className="flex h-full w-60 flex-none flex-col border-r px-3 pb-3 pt-5 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
       <div className="flex items-center gap-2.5 px-2 pb-5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-[10px] font-display text-[16px] font-extrabold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>O</span>
+        <Logo size={32} />
         <span className="font-display text-[18px] font-extrabold tracking-tight">OmniCore</span>
       </div>
       <button type="button" onClick={onAdd} className="mb-2 flex h-10 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>

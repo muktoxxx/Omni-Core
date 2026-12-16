@@ -53,7 +53,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "scrollEarnRate", group: "focus", label: "Earned scroll time", help: "Scroll minutes earned per completed focus minute. 0.2 means a 25-minute session earns 5 minutes of guilt-free scrolling.", type: "select", options: [{ value: "0", label: "Off" }, { value: "0.1", label: "0.1× focus time" }, { value: "0.2", label: "0.2× focus time" }, { value: "0.5", label: "0.5× focus time" }, { value: "1", label: "1× focus time" }], default: "0.2" },
   // Appearance
   { key: "theme", group: "appearance", label: "Theme", help: "Light, dark, or follow your phone / computer.", type: "select", options: [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "auto", label: "Automatic" }], default: "light" },
-  { key: "accent", group: "appearance", label: "Accent colour", help: "Buttons and highlights.", type: "select", options: [{ value: "blue", label: "Blue" }, { value: "teal", label: "Teal" }, { value: "violet", label: "Violet" }, { value: "pink", label: "Pink" }], default: "blue" },
+  { key: "accent", group: "appearance", label: "Accent colour", help: "Buttons and highlights.", type: "select", options: [{ value: "blue", label: "Blue" }, { value: "teal", label: "Teal" }, { value: "violet", label: "Navy & brass" }, { value: "pink", label: "Pink" }], default: "blue" },
   { key: "startScreen", group: "appearance", label: "Open the app on", help: "The screen you see first.", type: "select", options: [{ value: "today", label: "Today" }, { value: "upcoming", label: "Upcoming" }, { value: "projects", label: "Projects" }], default: "today" },
 ];
 export const GROUPS = [

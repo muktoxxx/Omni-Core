@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, errorText, refreshAll, savedServer } from "../lib/api";
 import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
+import { Logo } from "../app/ui";
 import { importNativeConnection, isNative, nativeConnectionBackup, pickNativeConnection, saveNativeConnection } from "../app/native";
 
 type Mode = "password" | "token" | "setup";
@@ -143,7 +144,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     <main className="tg flex min-h-full items-center justify-center px-5">
       <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4 rounded-[22px] bg-panel p-7" style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-[15px] font-bold text-[var(--tg-accent-fg)]">O</div>
+          <Logo size={36} />
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
         </div>
         <label htmlFor="server" className={label}>

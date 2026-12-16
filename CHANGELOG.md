@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.20] — 2026-12-16 · Logo inside the app too
+- The in-app logo (sidebar, login) is now the O4 Check O mark instead of the
+  old purple "O" tile; only the launcher/PWA icons had been replaced.
+- The violet accent is now the brand navy & brass palette (stored preference
+  value unchanged, so existing installs pick it up automatically).
+
 ## [0.8.19] — 2026-12-16 · Browser notifications persist
 - Web Push now sends with high urgency and a 24-hour TTL (was 1 hour, normal
   urgency): a browser closed or a push service batching delivery no longer

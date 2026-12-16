@@ -212,7 +212,7 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
         <div role="radiogroup" aria-label={item.label} className="flex flex-wrap gap-1.5">
           {item.options!.map((o) => (
             <button key={o.value} type="button" role="radio" aria-checked={item.value === o.value} onClick={() => item.value !== o.value && onSave(item.key, o.value)} className="h-10 rounded-[10px] px-3 text-[14px] font-medium" style={item.value === o.value ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)" }}>
-              {item.key === "accent" && <span className="mr-1.5 inline-block h-3 w-3 rounded-full align-[-1px]" style={{ background: { blue: "#2f6feb", teal: "#0f766e", violet: "#7c3aed", pink: "#db2777" }[o.value] }} aria-hidden />}
+              {item.key === "accent" && <span className="mr-1.5 inline-block h-3 w-3 rounded-full align-[-1px]" style={{ background: { blue: "#2f6feb", teal: "#0f766e", violet: "#16233F", pink: "#db2777" }[o.value] }} aria-hidden />}
               {o.label}
             </button>
           ))}

@@ -11,6 +11,17 @@ import { PRIORITY } from "./words";
 
 /* Paper building blocks shared by every screen (web and Telegram). */
 
+/** O4 Check O brand mark: ivory ring, brass tick, navy tile. Same geometry as /icon.svg. */
+export function Logo({ size = 32 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 512 512" role="img" aria-label="OmniCore" className="flex-none">
+      <rect width="512" height="512" rx="112" fill="#16233F" />
+      <circle cx="256" cy="256" r="143.4" fill="none" stroke="#F2EAD8" strokeWidth="51.2" />
+      <path d="M197.1 266.2 L243.2 314.9 L337.9 202.2" fill="none" stroke="#C6A15B" strokeWidth="49.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export const hint = { color: "var(--tg-hint)" } as const;
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
