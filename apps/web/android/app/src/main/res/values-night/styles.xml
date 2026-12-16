@@ -15,5 +15,15 @@
         <!-- WebView text selection: fixed sane highlight colour instead of
              deriving handles/magnifier from the accent (giant teal blobs). -->
         <item name="android:textColorHighlight">@color/selectionHighlight</item>
+        <!-- Selection handles: explicit accent + small own drawables.
+             Without colorAccent here AppCompat defaults to teal, and its
+             handle drawables render as giant blobs in the WebView. -->
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="colorControlActivated">@color/colorAccent</item>
+        <item name="android:colorControlActivated">@color/colorAccent</item>
+        <item name="android:textSelectHandleLeft">@drawable/text_select_handle_left</item>
+        <item name="android:textSelectHandleRight">@drawable/text_select_handle_right</item>
+        <item name="android:textSelectHandle">@drawable/text_select_handle_middle</item>
     </style>
 </resources>

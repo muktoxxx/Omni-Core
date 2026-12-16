@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.11] — 2026-12-16 · Normal text-selection handles
+- Selecting text in inputs/notes showed giant teal handles and magnifier.
+  Root cause: the NoActionBar theme set no colorAccent, so AppCompat's
+  default teal tinted its oversized handle drawables in the WebView.
+  Theme now sets the app accent and small own handle drawables (24dp);
+  selection stays available in fields and note bodies, app chrome stays
+  non-selectable.
+
 ## [0.8.10] — 2026-12-16 · Selection blob root fix, tablet and notes fixes
 - Text selection is now off across the whole app UI, not just nav/buttons.
   Long-pressing a card still started Android WebView selection, whose
