@@ -141,14 +141,18 @@ textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 0.8;
 .anim-in { animation: in-up .18s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .anim-in { animation: none; } }
 
-/* Login: shell height comes from visualViewport (--vv-h, set in Login.tsx)
-   so it matches the area actually visible above the keyboard. 100dvh does
-   NOT shrink in Android WebView (native IME padding does), which left the
-   form pushed up over a void. Margin auto centers in the visible area. */
+/* Login: the shell fills the area already visible above the keyboard.
+   Native IME insets / adjustResize (Android) and interactive-widget
+   (browser) shrink that area; sizing from visualViewport counted the
+   keyboard twice and clipped the card over a void. Safe centering keeps
+   the card anchored in the visible area and falls back to top-aligned
+   scrolling when the card is taller than the space above the keyboard. */
 .login-shell {
-  height: var(--vv-h, 100dvh);
+  height: 100%;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+  justify-content: safe center;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
@@ -156,5 +160,5 @@ textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 0.8;
 @media (max-height: 560px) {
   .login-card { gap: 0.625rem; padding: 1rem; }
 }
-.login-card { margin: auto; max-width: 440px; }
+.login-card { margin-inline: auto; max-width: 440px; }
 @media (min-width: 768px) { .login-card { max-width: 480px; } }

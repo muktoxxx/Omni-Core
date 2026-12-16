@@ -47,13 +47,19 @@ describe("notification icon is PNG", () => {
 });
 
 describe("login viewport anchoring", () => {
-  it("sizes shell from visualViewport, never scrollIntoView center (void below form)", () => {
+  it("never counts the keyboard twice: no visualViewport sizing, no focus scroll shove", () => {
     const login = read("../../web/src/web/Login.tsx");
     const css = read("../../web/src/styles.css");
-    expect(login).toContain("visualViewport");
-    expect(login).toContain('"--vv-h"');
-    expect(login).not.toContain('block: "center"');
-    expect(css).toContain("height: var(--vv-h, 100dvh)");
-    expect(css).not.toMatch(/\.login-shell \{[^}]*min-height: 100dvh/);
+    const main = read("../../web/android/app/src/main/java/app/omnicore/mobile/MainActivity.java");
+    expect(login).not.toContain("window.visualViewport");
+    expect(login).not.toContain("--vv-h");
+    expect(login).not.toContain("scrollIntoView");
+    expect(login).not.toContain("keepVisible");
+    expect(css).toContain("justify-content: safe center");
+    expect(css).toMatch(/\.login-shell \{[^}]*height: 100%/);
+    expect(css).not.toContain("var(--vv-h");
+    // Native: IME padding only when adjustResize did not already shrink.
+    expect(main).toContain("alreadyResized");
+    expect(main).not.toContain("Math.max(bars.bottom, ime.bottom));\n            return");
   });
 });

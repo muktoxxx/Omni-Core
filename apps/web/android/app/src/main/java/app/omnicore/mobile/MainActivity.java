@@ -67,10 +67,23 @@ public class MainActivity extends BridgeActivity {
             Insets bars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-            // Keyboard: grow the bottom padding so inputs stay visible
-            // (the adjustResize behaviour edge-to-edge turns off).
-            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            // Keyboard: pad by the IME inset only when the window has NOT
+            // already been resized above the keyboard. Some builds apply
+            // both adjustResize and IME insets; padding unconditionally
+            // counted the keyboard twice, shrinking the WebView to a strip
+            // at the top over a void. If the root already ends at or above
+            // the keyboard top, the resize did the work.
+            int decorHeight = getWindow().getDecorView().getHeight();
+            boolean alreadyResized = ime.bottom > 0 && decorHeight > 0
+                && view.getBottom() <= decorHeight - ime.bottom + bars.bottom;
+            int bottom = alreadyResized ? bars.bottom : Math.max(bars.bottom, ime.bottom);
+            view.setPadding(bars.left, bars.top, bars.right, bottom);
             return windowInsets;
+        });
+        // The resize may land after the insets dispatch; re-check once the
+        // root height settles so the already-resized guard sees final size.
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (b - t != ob - ot) ViewCompat.requestApplyInsets(root);
         });
         ViewCompat.requestApplyInsets(root);
     }

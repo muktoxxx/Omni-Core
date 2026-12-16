@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.37] — 2026-12-16 · Sign-in keyboard layout
+- Fixed the sign-in card jumping to the top of the screen with a large
+  empty area above the keyboard. The card now stays anchored in the
+  visible area and scrolls naturally when space is tight.
+
 ## [0.8.36] — 2026-12-16 · Drive backup and restore times
 - Settings → Encrypted backup (Google Drive) now shows the last backup
   and last restore times beside Disconnect, in local time as

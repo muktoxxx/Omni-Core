@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ApiError, errorText, refreshAll, savedServer } from "../lib/api";
 import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
 import { Logo } from "../app/ui";
@@ -134,32 +134,11 @@ export function Login({ onDone }: { onDone: () => void }) {
     }
   };
 
-  // Keep the card inside the *visible* viewport. Android WebView pads the
-  // IME inset natively, so 100dvh stays full-height while the visible area
-  // shrinks; sizing the shell from visualViewport (and never scrollIntoView
-  // "center", which shoved the form up over a void) anchors it above the
-  // keyboard with no empty area below.
-  const shellRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    const shell = shellRef.current;
-    if (!vv || !shell) return;
-    const apply = () => shell.style.setProperty("--vv-h", `${vv.height}px`);
-    apply();
-    vv.addEventListener("resize", apply);
-    return () => vv.removeEventListener("resize", apply);
-  }, []);
-  const keepVisible = (e: React.FocusEvent<HTMLInputElement>) => {
-    const el = e.currentTarget;
-    window.setTimeout(() => {
-      const shell = shellRef.current;
-      if (!shell) return;
-      const r = el.getBoundingClientRect();
-      const sr = shell.getBoundingClientRect();
-      if (r.bottom > sr.bottom - 12) shell.scrollTop += r.bottom - sr.bottom + 24;
-      else if (r.top < sr.top + 12) shell.scrollTop -= sr.top - r.top + 24;
-    }, 300);
-  };
+  // No visualViewport sizing and no focus scrolling here: the native shell
+  // already shrinks the WebView for the keyboard (IME inset / adjustResize),
+  // and sizing from visualViewport counted the keyboard a second time,
+  // clipping the card at the top over a void. The shell is height:100% of
+  // the already-visible area and scrolls naturally when the card is taller.
   const switchMode = (m: Mode) => {
     setMode(m);
     setError("");
@@ -169,7 +148,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     (mode === "token" ? !!token : mode === "password" ? !!username.trim() && !!password : !!username.trim() && password.length >= 10 && !!confirm);
 
   return (
-    <main ref={shellRef} className="login-shell tg">
+    <main className="login-shell tg">
       <form method="post" action="#" onSubmit={submit} className="login-card flex w-full flex-col gap-3 rounded-[22px] bg-panel p-5 sm:p-7" style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5">
           <Logo size={36} />
@@ -178,24 +157,24 @@ export function Login({ onDone }: { onDone: () => void }) {
         <label htmlFor="server" className={label}>
           Server address <span className="font-normal text-muted">(Android app only — leave empty in a browser)</span>
         </label>
-        <input id="server" name="server" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} onFocus={keepVisible} />
+        <input id="server" name="server" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} />
 
         {mode !== "token" && (
           <>
             <label htmlFor="username" className={label}>{mode === "setup" ? "Choose a username" : "Username"}</label>
-            <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} className={input} />
             <label htmlFor="password" className={label}>{mode === "setup" ? "Choose a password (10+ characters)" : "Password"}</label>
-            <input id="password" name="password" type="password" autoComplete={mode === "setup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="password" name="password" type="password" autoComplete={mode === "setup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className={input} />
           </>
         )}
         {mode === "setup" && (
           <>
             <label htmlFor="confirm" className={label}>Repeat password</label>
-            <input id="confirm" name="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="confirm" name="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} />
             <label htmlFor="token" className={label}>
               Current API token <span className="font-normal text-muted">(proves this server is yours)</span>
             </label>
-            <input id="token" name="api-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="token" name="api-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className={input} />
             <p className="m-0 text-[13.5px] leading-snug text-muted">
               Find it on your server: <code className="font-mono">cat data/api-token</code> (or <code className="font-mono">API_TOKEN</code> in <code className="font-mono">.env</code>). After this, you sign in with your username and password; the token stays for scripts and giving someone read-only access.
             </p>
@@ -204,7 +183,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         {mode === "token" && (
           <>
             <label htmlFor="token" className={label}>API token</label>
-            <input id="token" name="password" type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="token" name="password" type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} className={input} />
             <p className="m-0 text-[13.5px] leading-snug text-muted">
               Find it on your server: <code className="font-mono">cat data/api-token</code> (or <code className="font-mono">API_TOKEN</code> in <code className="font-mono">.env</code> if you set one).
             </p>
