@@ -85,8 +85,23 @@ export interface PlanImportResult {
   notesCreated: number; notesSkippedExisting: number;
 }
 
+export interface AccountToken {
+  id: string;
+  name: string;
+  scope: "read" | "full";
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+export interface AccountInfo {
+  username: string | null;
+  hasUser: boolean;
+  mainTokenSource: "env" | "file" | "none";
+  tokens: AccountToken[];
+}
+
 export const api = {
-  me: () => req<{ authenticated: boolean; mode?: string }>("GET", "/me"),
+  me: () => req<{ authenticated: boolean; mode?: string; username?: string | null; hasUser?: boolean }>("GET", "/me"),
   login: async (token: string, server = "") => {
     // Bare LAN addresses get http://, bare domains https://, slashes trimmed.
     const base = normalizeServerUrl(server);
@@ -104,6 +119,67 @@ export const api = {
     }
   },
   loginTelegram: (initData: string) => req<{ ok: boolean; user: { id: number; firstName: string | null } }>("POST", "/session/telegram", { initData }),
+  /** Username/password login. Cross-origin (Android) the signed session token
+   *  is kept as the bearer credential — never the password itself. */
+  loginPassword: async (username: string, password: string, server = "") => {
+    const base = normalizeServerUrl(server);
+    if (base === null) throw new ApiError(0, { message: "That server address doesn't look right. Use https://your-domain or http://192.168.x.x:3000 on your home network." });
+    store.set("oc-server", base);
+    store.set("oc-token", "");
+    try {
+      const r = await req<{ ok: boolean; username: string; sessionToken: string }>("POST", "/session/password", { username, password });
+      if (base) store.set("oc-token", r.sessionToken);
+      return r;
+    } catch (e) {
+      if (base) store.set("oc-server", "");
+      throw e;
+    }
+  },
+  /** First-account setup; needs the current main API token unless open/local. */
+  setupUser: async (username: string, password: string, token: string, server = "") => {
+    const base = normalizeServerUrl(server);
+    if (base === null) throw new ApiError(0, { message: "That server address doesn't look right. Use https://your-domain or http://192.168.x.x:3000 on your home network." });
+    store.set("oc-server", base);
+    store.set("oc-token", "");
+    try {
+      const r = await req<{ ok: boolean; username: string; sessionToken: string }>("POST", "/setup/user", {
+        username,
+        password,
+        ...(token ? { token } : {}),
+      });
+      if (base) store.set("oc-token", r.sessionToken);
+      return r;
+    } catch (e) {
+      if (base) store.set("oc-server", "");
+      throw e;
+    }
+  },
+  account: () => req<AccountInfo>("GET", "/account"),
+  createAccountUser: (username: string, password: string) =>
+    req<AccountInfo & { sessionToken: string }>("POST", "/account/user", { username, password }),
+  changePassword: async (currentPassword: string, newPassword: string, username?: string) => {
+    const r = await req<{ ok: boolean; username: string; sessionToken: string }>("POST", "/account/password", {
+      currentPassword,
+      newPassword,
+      ...(username ? { username } : {}),
+    });
+    // Android bearer session was just invalidated by the change; swap in the new one.
+    if (serverUrl()) store.set("oc-token", r.sessionToken);
+    return r;
+  },
+  createApiToken: (name: string, scope: "read" | "full") =>
+    req<AccountInfo & { token: string }>("POST", "/account/tokens", { name, scope }),
+  revokeApiToken: (id: string) => req<AccountInfo>("DELETE", `/account/tokens/${encodeURIComponent(id)}`),
+  rotateMainToken: async () => {
+    const r = await req<AccountInfo & { token: string; sessionToken: string; envOverride: boolean; warning: string | null }>(
+      "POST",
+      "/account/rotate-main-token",
+    );
+    // If this device authenticated with the (now dead) main token, keep it
+    // signed in with the re-issued session instead.
+    if (serverUrl()) store.set("oc-token", r.sessionToken);
+    return r;
+  },
   logout: async () => { store.set("oc-token", ""); return req("POST", "/logout").catch(() => ({ ok: true })); },
   calendarUrl: () => `${serverUrl()}/api/calendar.ics`,
   downloadCalendar: async () => {

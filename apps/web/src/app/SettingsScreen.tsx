@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, errorText, refreshAll, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { api, ApiError, errorText, refreshAll, type AccountInfo, type PlanImportResult, type PlanPreview } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
@@ -101,7 +101,7 @@ export function SettingsScreen() {
       )}
 
       <nav aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["notes-sync", "Notes & sync"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
+        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className="min-h-11 flex-none rounded-full px-4 text-[14px] font-medium"
             style={tab === id ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>
@@ -131,6 +131,7 @@ export function SettingsScreen() {
         </section>
       ))}
 
+      {tab === "account" && <AccountSection />}
       {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /></>)}
       {tab === "updates" && <SystemSection />}
       </div>
@@ -883,5 +884,224 @@ function VaultSyncSection() {
         />
       )}
     </section>
+  );
+}
+
+/** Settings → Account: username/password, scoped API tokens, main-token rotation. */
+function AccountSection() {
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["account"], queryFn: api.account });
+  const [info, setInfo] = useState<AccountInfo | null>(null);
+  const data = info ?? q.data;
+  const [username, setUsername] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [tokenName, setTokenName] = useState("");
+  const [tokenScope, setTokenScope] = useState<"read" | "full">("read");
+  const [shownToken, setShownToken] = useState<{ label: string; token: string; warning?: string | null } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; text: string; action: string; run: () => Promise<void> } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (fn: () => Promise<void>, failText: string) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast.show({ text: errorText(e, failText) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data)
+    return (
+      <SectionCard title="Account">
+        <p className="m-0 px-4 py-3 text-[14px]" style={hint}>
+          {q.isError ? errorText(q.error, "Couldn't load account settings. API tokens can't manage accounts — sign in as yourself.") : "Loading…"}
+        </p>
+      </SectionCard>
+    );
+
+  const copyToken = async () => {
+    if (!shownToken) return;
+    try {
+      await navigator.clipboard.writeText(shownToken.token);
+      toast.show({ text: "Token copied. Store it somewhere safe — it won't be shown again." });
+    } catch {
+      toast.show({ text: "Copy didn't work here — select the token text and copy it by hand." });
+    }
+  };
+
+  return (
+    <>
+      <SectionCard title="Account">
+        <div className="flex flex-col gap-3 px-4 py-3">
+          {data.hasUser ? (
+            <>
+              <p className="m-0 text-[15px]">Signed in account: <b>{data.username ?? "—"}</b></p>
+              <label className="text-[14px] font-semibold" htmlFor="current-password">Current password</label>
+              <input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className={field} style={fieldStyle} />
+              <label className="text-[14px] font-semibold" htmlFor="new-password">New password (10+ characters)</label>
+              <input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={field} style={fieldStyle} />
+              <Button
+                tone="accent"
+                disabled={busy || !currentPassword || newPassword.length < 10}
+                onClick={() =>
+                  void run(async () => {
+                    await api.changePassword(currentPassword, newPassword, data.username ?? undefined);
+                    setCurrentPassword("");
+                    setNewPassword("");
+                    toast.show({ text: "Password changed. Other devices were signed out; this one stays signed in." });
+                  }, "Couldn't change the password. Check the current password and try again.")
+                }
+              >
+                Change password
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="m-0 text-[14.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+                No account yet — you sign in with the API token. Create your username and password for everyday sign-in; the token stays for scripts and sharing read-only access.
+              </p>
+              <label className="text-[14px] font-semibold" htmlFor="new-username">Username</label>
+              <input id="new-username" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={field} style={fieldStyle} />
+              <label className="text-[14px] font-semibold" htmlFor="new-user-password">Password (10+ characters)</label>
+              <input id="new-user-password" type="password" autoComplete="new-password" value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} className={field} style={fieldStyle} />
+              <Button
+                tone="accent"
+                disabled={busy || !username.trim() || newUserPassword.length < 10}
+                onClick={() =>
+                  void run(async () => {
+                    setInfo(await api.createAccountUser(username.trim(), newUserPassword));
+                    setNewUserPassword("");
+                    toast.show({ text: "Account created. Next time, sign in with your username and password." });
+                  }, "Couldn't create the account. Check the username and password and try again.")
+                }
+              >
+                Create account
+              </Button>
+            </>
+          )}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="API tokens">
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <p className="m-0 text-[14.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+            Give a named token to a script or another person/agent. <b>Read-only</b> can look but never change anything; <b>full</b> can also write. Tokens are shown once and stored hashed — revoke any time.
+          </p>
+          {data.tokens.length === 0 && <p className="m-0 text-[14px]" style={hint}>No tokens yet.</p>}
+          {data.tokens.map((t) => (
+            <div key={t.id} className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[15px] font-medium">
+                  {t.name} <span style={hint}>· {t.scope === "read" ? "read-only" : "full"}{t.revokedAt ? " · revoked" : ""}</span>
+                </div>
+                <div className="text-[13px]" style={hint}>
+                  Created {t.createdAt.slice(0, 10)} · {t.lastUsedAt ? `last used ${t.lastUsedAt.slice(0, 16).replace("T", " ")}` : "never used"}
+                </div>
+              </div>
+              {!t.revokedAt && (
+                <Button
+                  tone="danger"
+                  disabled={busy}
+                  onClick={() =>
+                    setConfirm({
+                      title: "Revoke token?",
+                      text: `"${t.name}" stops working immediately. Anything using it will get signed-out errors.`,
+                      action: "Revoke",
+                      run: async () => {
+                        setInfo(await api.revokeApiToken(t.id));
+                        toast.show({ text: `Token "${t.name}" revoked.` });
+                      },
+                    })
+                  }
+                >
+                  Revoke
+                </Button>
+              )}
+            </div>
+          ))}
+          <label className="text-[14px] font-semibold" htmlFor="token-name">New token name</label>
+          <input id="token-name" type="text" placeholder="e.g. Iggy read-only" value={tokenName} onChange={(e) => setTokenName(e.target.value)} className={field} style={fieldStyle} />
+          <div className="flex gap-2" role="group" aria-label="Token scope">
+            {(["read", "full"] as const).map((scope) => (
+              <button
+                key={scope}
+                type="button"
+                aria-pressed={tokenScope === scope}
+                onClick={() => setTokenScope(scope)}
+                className="min-h-11 flex-1 rounded-[12px] px-3 text-[14px] font-medium"
+                style={tokenScope === scope ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}
+              >
+                {scope === "read" ? "Read-only" : "Full access"}
+              </button>
+            ))}
+          </div>
+          <Button
+            tone="accent"
+            disabled={busy || !tokenName.trim()}
+            onClick={() =>
+              void run(async () => {
+                const r = await api.createApiToken(tokenName.trim(), tokenScope);
+                setInfo(r);
+                setShownToken({ label: `Token "${tokenName.trim()}" (${tokenScope === "read" ? "read-only" : "full"}) — copy it now, it won't be shown again`, token: r.token });
+                setTokenName("");
+              }, "Couldn't create the token. Try again.")
+            }
+          >
+            Create token
+          </Button>
+
+          <div className="flex flex-col gap-2 pt-2" style={{ borderTop: "1px solid var(--tg-sep)" }}>
+            <p className="m-0 text-[14.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
+              Main API token: {data.mainTokenSource === "env" ? "set in .env (API_TOKEN)" : data.mainTokenSource === "file" ? "saved in data/api-token on the server" : "none set"}. Rotating replaces it immediately — the old token and all signed-in sessions stop working (this device stays signed in).
+              {data.mainTokenSource === "env" && " Because .env sets it, remove API_TOKEN from .env after rotating or the old value returns on restart."}
+            </p>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                setConfirm({
+                  title: "Rotate main API token?",
+                  text: "The current main token stops working immediately, and every signed-in session ends (this device is signed back in). Scripts and saved logins using the old token must be updated." + (data.mainTokenSource === "env" ? " API_TOKEN is set in .env: remove it there, or it will win again on restart." : ""),
+                  action: "Rotate token",
+                  run: async () => {
+                    const r = await api.rotateMainToken();
+                    setInfo(r);
+                    setShownToken({ label: "New main API token — copy it now, it won't be shown again", token: r.token, warning: r.warning });
+                  },
+                })
+              }
+            >
+              Rotate main token
+            </Button>
+          </div>
+        </div>
+      </SectionCard>
+
+      {shownToken && (
+        <Confirm title="Copy this token now" text={shownToken.label} confirm="" onConfirm={() => {}} onClose={() => setShownToken(null)}>
+          <code className="block break-all rounded-[12px] px-3.5 py-3 font-mono text-[13.5px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>{shownToken.token}</code>
+          {shownToken.warning && <p className="m-0 text-[14px] leading-snug" style={{ color: "var(--tg-danger)" }}>{shownToken.warning}</p>}
+          <Button tone="accent" onClick={() => void copyToken()}>
+            <Copy size={16} aria-hidden /> Copy token
+          </Button>
+        </Confirm>
+      )}
+      {confirm && (
+        <Confirm
+          title={confirm.title}
+          text={confirm.text}
+          confirm={confirm.action}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => {
+            const c = confirm;
+            setConfirm(null);
+            void run(c.run, "That didn't work. Try again.");
+          }}
+        />
+      )}
+    </>
   );
 }

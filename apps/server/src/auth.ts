@@ -15,26 +15,32 @@ export interface Session {
   k: "web" | "tg";
   /** Telegram user id for Mini App sessions. */
   u?: number;
+  /** Username for password-login sessions (absent for token/Telegram logins). */
+  name?: string;
+  /** User session_version at login; a password change bumps it and kills old sessions. */
+  sv?: number;
   exp: number;
 }
 
-function key(config: Config): Buffer | null {
-  const material = [config.API_TOKEN, config.TELEGRAM_BOT_TOKEN].filter(Boolean).join("\n");
+function key(config: Config, extraSecret?: string): Buffer | null {
+  // extraSecret: DB-stored session secret, so password login still works on
+  // installs with no API_TOKEN and no bot token (see accounts.sessionSecret).
+  const material = [config.API_TOKEN, config.TELEGRAM_BOT_TOKEN, extraSecret].filter(Boolean).join("\n");
   if (!material) return null;
   return createHash("sha256").update("omnicore-session-v1\n" + material).digest();
 }
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
-export function signSession(config: Config, s: Session): string {
-  const k = key(config);
+export function signSession(config: Config, s: Session, extraSecret?: string): string {
+  const k = key(config, extraSecret);
   if (!k) throw new Error("No secret available to sign sessions");
   const body = b64(JSON.stringify(s));
   return `${body}.${b64(createHmac("sha256", k).update(body).digest())}`;
 }
 
-export function verifySession(config: Config, cookie: string | undefined, now = Date.now()): Session | null {
-  const k = key(config);
+export function verifySession(config: Config, cookie: string | undefined, now = Date.now(), extraSecret?: string): Session | null {
+  const k = key(config, extraSecret);
   if (!k || !cookie) return null;
   const [body, sig] = cookie.split(".");
   if (!body || !sig) return null;
@@ -61,22 +67,30 @@ export function readCookie(req: FastifyRequest, name = COOKIE): string | undefin
   return undefined;
 }
 
-export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, config: Config, s: Session): void {
+export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, config: Config, s: Session, extraSecret?: string): string {
   const secure = config.COOKIE_SECURE ?? (req.protocol === "https" || req.headers["x-forwarded-proto"] === "https");
   const maxAge = s.exp - Math.floor(Date.now() / 1000);
   // SameSite=None is required inside Telegram Web (iframe on web.telegram.org); it needs Secure.
   const sameSite = s.k === "tg" && secure ? "None" : "Strict";
+  const value = signSession(config, s, extraSecret);
   reply.header(
     "set-cookie",
-    `${COOKIE}=${signSession(config, s)}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${secure ? "; Secure" : ""}`,
+    `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${secure ? "; Secure" : ""}`,
   );
+  // Returned so the Android app (cross-origin, cookies don't stick) can keep
+  // the signed session as its bearer credential instead of the password.
+  return value;
 }
 
 export function clearSessionCookie(reply: FastifyReply): void {
   reply.header("set-cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 }
 
-export const newWebSession = (): Session => ({ k: "web", exp: Math.floor(Date.now() / 1000) + WEB_TTL_S });
+export const newWebSession = (user?: { username: string; session_version: number }): Session => ({
+  k: "web",
+  ...(user ? { name: user.username, sv: user.session_version } : {}),
+  exp: Math.floor(Date.now() / 1000) + WEB_TTL_S,
+});
 export const newTgSession = (userId: number): Session => ({ k: "tg", u: userId, exp: Math.floor(Date.now() / 1000) + TG_TTL_S });
 
 export interface TelegramUser {

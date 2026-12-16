@@ -137,10 +137,25 @@ Settings → saved in the database and they **override `.env`**. *Reset* on a se
 
 Reminder and time settings are read when the app starts, so they show *Waiting for a restart*; **Apply now** restarts the app (about 5 seconds in Docker). The rest apply immediately.
 
-Sessions:
+Sessions and sign-in:
+- **Username + password** is the everyday sign-in. First time: on the login screen choose
+  *First time? Create your account*, pick a username/password, and paste your current API
+  token once to prove the server is yours (`cat data/api-token`, or `API_TOKEN` in `.env`).
+  Or sign in with the token and create the account in **Settings → Account**. A stranger
+  cannot claim the account first on a server that has a token.
+- **API token** sign-in stays under *Use API token instead* (migration, Android restore).
+  In the Android app, username/password login stores a signed session token on the phone,
+  never your password; it lasts 30 days and dies when you change your password.
 - Both use an HttpOnly signed cookie: 30 days for the web app, 12 h for the Mini App.
-- Rotating `API_TOKEN` or the bot token logs everyone out.
-- Scripts can still use `Authorization: Bearer <API_TOKEN>`.
+  Changing your password signs out every other session. Rotating the main token or the
+  bot token logs everyone out.
+- **Settings → Account → API tokens**: create named tokens for scripts or other
+  people/agents — *read-only* (can look, never change) or *full*. Shown once, stored
+  hashed, revocable any time, with last-used times. Scoped tokens cannot manage accounts.
+- **Rotate main token** (same screen) replaces the main API token immediately and saves
+  the new one to `data/api-token`. If `API_TOKEN` is set in `.env`, remove it there too,
+  or the old value returns on restart — the app warns you when that applies.
+- Scripts use `Authorization: Bearer <token>` (main or scoped).
 
 ## AI (local first)
 

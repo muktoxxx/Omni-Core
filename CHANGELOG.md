@@ -3,6 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.13] — 2026-12-16 · Username/password sign-in and scoped API tokens
+- Sign in as yourself with a username and password (scrypt-hashed, salted,
+  constant-time check, same throttling as token guessing). First setup asks
+  for your current API token to prove the server is yours — an unauthenticated
+  stranger cannot claim the account on an install that has a token. Changing
+  your password signs out every other session.
+- API token sign-in stays as a secondary option ("Use API token instead") for
+  migration and Android connection restore. In the Android app, username/
+  password login keeps a signed session token on the device, never the password.
+- Settings → Account: change password, create named API tokens (read-only or
+  full, shown once, stored hashed, list with last-used, revoke), and rotate
+  the main API token. Read-only tokens can never write; scoped tokens cannot
+  manage accounts or other tokens. Rotating the main token kills the old one
+  and all sessions immediately; if `API_TOKEN` is set in `.env`, the app says
+  plainly that it must be removed there or it returns on restart.
+
 ## [0.8.12] — 2026-12-16 · Error messages say what actually happened
 - A task made only of tokens ("#project/personal") no longer fails with
   "Couldn't save it. Check the connection". The New task box validates

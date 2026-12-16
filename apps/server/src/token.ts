@@ -22,5 +22,26 @@ export function ensureApiToken(config: Config): { path: string; created: boolean
     created = true;
   }
   config.API_TOKEN = token;
+  config.API_TOKEN_SOURCE = "file";
   return { path, created };
+}
+
+export const apiTokenPath = (config: Config) => join(dirname(config.DATABASE_PATH), "api-token");
+
+/**
+ * Rotate the main API token: write the new one to data/api-token (0600) and
+ * swap it in for this process immediately, so the old token stops working at
+ * once (and every session cookie dies, since the signing key derives from it).
+ * If API_TOKEN is set in .env it wins again on the next restart — the caller
+ * must tell the owner to remove it there; the returned `envOverride` says so.
+ */
+export function rotateMainToken(config: Config, newToken: string): { path: string; envOverride: boolean } {
+  const path = apiTokenPath(config);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, newToken + "\n", { mode: 0o600 });
+  chmodSync(path, 0o600);
+  const envOverride = config.API_TOKEN_SOURCE === "env";
+  config.API_TOKEN = newToken;
+  config.API_TOKEN_SOURCE = "file";
+  return { path, envOverride };
 }

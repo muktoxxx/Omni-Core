@@ -5,10 +5,22 @@ Everything the web app and Mini App use. Base path `/api`.
 
 Cookie-authenticated writes must send the header `x-omnicore: 1` (CSRF guard); Bearer-token calls don't need it.
 
+Auth: username/password session cookie, main `API_TOKEN` bearer (full), or a scoped API
+token bearer (`read` = GET/HEAD only, enforced before routing; `full` = read+write).
+Scoped tokens cannot call `/api/account*` and cannot mint a session via `/api/session`.
+Passwords are scrypt-hashed; scoped tokens are stored as sha256 and shown once.
+Login attempts (password and token) share the AuthGate throttle (per-IP + global budget).
+
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/session` · `/api/session/telegram` · `/api/logout`, GET `/api/me` | `{token}` / `{initData}` → session cookie |
+| POST | `/api/session` · `/api/session/telegram` · `/api/logout`, GET `/api/me` | `{token}` (main token only) / `{initData}` → session cookie; `/me` also reports `hasUser` |
+| POST | `/api/session/password` | `{username, password}` → session cookie + `sessionToken` (Android bearer); unknown user = wrong password (same body/timing) |
+| POST | `/api/setup/user` | first account only: `{username, password, token}` — main token required unless open loopback install; 409 once a user exists |
+| GET | `/api/account` | `{username, hasUser, mainTokenSource, tokens[]}` (no plaintext; session/main-token only) |
+| POST | `/api/account/user` · `/api/account/password` | create first user (signed in) · change password `{currentPassword, newPassword}` (kills other sessions) |
+| POST/DELETE | `/api/account/tokens`, `/api/account/tokens/:id` | create named scoped token `{name, scope: read\|full}` (plaintext once) · revoke |
+| POST | `/api/account/rotate-main-token` | new main token (once), old invalid immediately, written to `data/api-token`; `envOverride: true` warns `.env` API_TOKEN must be removed |
 | GET | `/api/today/board`, `/api/upcoming?days=`, `/api/inbox`, `/api/board`, `/api/search?q=` | UI views |
 | GET | `/api/tasks/:id/detail` | task + subtasks, remarks, nudge history, source line |
 | POST | `/api/parse` | `{ text }` → preview of what quick-add will create |

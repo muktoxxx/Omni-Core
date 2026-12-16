@@ -1,6 +1,17 @@
 # Progress
 
-_Last updated: 2026-12-15 · 0.8.1 status-bar/tablet/bug-fix pass on branch `iggy/updater-stuck-rebuild`._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
+
+## 0.8.13 auth upgrade (2026-12-16)
+Username/password sign-in (scrypt, migration 0007 `users`/`api_tokens`/`auth_meta`),
+first-user setup guarded by the main token, session-version invalidation on
+password change, named scoped tokens (read-only enforced in the auth hook,
+sha256 at rest, shown once, revoke + last-used), main-token rotation writing
+`data/api-token` with honest `.env`-override warning, Settings → Account,
+login screen modes (password / API token / create account), Android keeps a
+signed session bearer instead of the password. Unit tests
+`apps/server/test/auth-accounts.test.ts` (9) + 2 security-suite checks.
+NOT verified: on-device Android login/restore, screenshots.
 
 ## 0.8.2 fixes (2026-12-15)
 Updater: writable DOCKER_CONFIG in helper + update.sh (host config/plugins

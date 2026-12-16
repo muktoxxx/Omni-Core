@@ -49,7 +49,27 @@ import { SettingError } from "../settings.js";
 import { backupNow, listBackups } from "../snapshot.js";
 import { importPlan, parsePlanFile, previewPlan } from "../plan-import.js";
 import { getMiniAppUrl } from "../telegram/format.js";
-import { AuthGate, tokenMatches } from "../security.js";
+import { AuthGate, isLoopback, tokenMatches } from "../security.js";
+import {
+  changePassword,
+  createToken,
+  createUser,
+  DUMMY_HASH,
+  findToken,
+  getUser,
+  getUserByName,
+  hasActiveToken,
+  hasUser,
+  listTokens,
+  MIN_PASSWORD,
+  newMainToken,
+  revokeToken,
+  sessionSecret,
+  USERNAME_RE,
+  verifyPassword,
+  type TokenScope,
+} from "../accounts.js";
+import { rotateMainToken } from "../token.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
 import { checkForUpdate, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
@@ -105,6 +125,9 @@ const Text = (max: number) => z.object({ text: z.string().trim().min(1).max(max)
 declare module "fastify" {
   interface FastifyRequest {
     session?: Session;
+    /** How this request authenticated; scoped tokens may not do account admin. */
+    authKind?: "session" | "main" | "scoped" | "open";
+    tokenScope?: TokenScope;
   }
 }
 
@@ -158,29 +181,116 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   });
 
   // ------------------------------------------------------------ public: sessions
-  const authOpen = !config.API_TOKEN;
+  // Open mode = loopback install with no main token, no user and no scoped
+  // token yet. Creating a user/token closes it (checked per request).
+  const authOpen = () => !config.API_TOKEN && !hasUser(db) && !hasActiveToken(db);
+  const secret = () => sessionSecret(db);
+  /** Signed session (cookie value or Android bearer), with password-change invalidation. */
+  const validSessionValue = (value: string | undefined): Session | null => {
+    const s = verifySession(config, value, Date.now(), secret());
+    if (!s) return null;
+    if (s.name) {
+      const u = getUserByName(db, s.name);
+      if (!u || u.session_version !== s.sv) return null;
+    }
+    return s;
+  };
+  const bearerValue = (req: FastifyRequest) =>
+    req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : undefined;
+  const isMainToken = (value: string | undefined) =>
+    !!value && !!config.API_TOKEN && tokenMatches(`Bearer ${value}`, config.API_TOKEN);
+  const unauthorized = (reply: { status: (n: number) => { send: (b: unknown) => unknown } }, message: string) =>
+    reply.status(401).send({ error: "unauthorized", message });
 
   app.get("/me", async (req) => {
-    if (authOpen) return { authenticated: true, mode: "open" };
-    const s = verifySession(config, readCookie(req));
-    if (s) return { authenticated: true, mode: s.k };
-    if (tokenMatches(req.headers.authorization, config.API_TOKEN!)) return { authenticated: true, mode: "token" };
-    return { authenticated: false, telegramLogin: !!config.TELEGRAM_BOT_TOKEN };
+    const base = { hasUser: hasUser(db), telegramLogin: !!config.TELEGRAM_BOT_TOKEN };
+    if (authOpen()) return { authenticated: true, mode: "open", ...base };
+    const s = validSessionValue(readCookie(req));
+    if (s) return { authenticated: true, mode: s.k, username: s.name ?? null, ...base };
+    const presented = bearerValue(req);
+    if (isMainToken(presented)) return { authenticated: true, mode: "token", scope: "full", ...base };
+    const scoped = presented ? findToken(db, presented) : null;
+    if (scoped) return { authenticated: true, mode: "token", scope: scoped.scope, ...base };
+    const bs = validSessionValue(presented);
+    if (bs) return { authenticated: true, mode: bs.k, username: bs.name ?? null, ...base };
+    return { authenticated: false, ...base };
   });
 
+  // Token login (main API token only; scoped tokens are bearer-only and never
+  // mint a session). Kept for migration and Android connection restore.
   app.post("/session", async (req, reply) => {
     const key = clientKey(req);
     if (gate.ipLocked(key)) return tooMany(reply);
     const { token } = z.object({ token: z.string().min(1).max(512) }).parse(req.body);
-    if (authOpen) return { ok: true, mode: "open" };
-    if (!tokenMatches(`Bearer ${token}`, config.API_TOKEN!)) {
+    if (authOpen()) return { ok: true, mode: "open" };
+    if (!isMainToken(token)) {
       gate.fail(key);
-      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
+      return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That API token wasn't accepted. Check it and try again.");
     }
     if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
     gate.succeed(key);
-    setSessionCookie(req, reply, config, newWebSession());
+    setSessionCookie(req, reply, config, newWebSession(), secret());
     return { ok: true, mode: "web" };
+  });
+
+  // Username + password login. Unknown user and wrong password are the same
+  // message and the same scrypt work (dummy hash), throttled by the AuthGate.
+  app.post("/session/password", async (req, reply) => {
+    const key = clientKey(req);
+    if (gate.ipLocked(key)) return tooMany(reply);
+    const { username, password } = z
+      .object({ username: z.string().min(1).max(64), password: z.string().min(1).max(256) })
+      .parse(req.body);
+    const user = getUserByName(db, username.trim());
+    const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !ok) {
+      gate.fail(key);
+      return gate.globalLocked()
+        ? tooMany(reply)
+        : unauthorized(reply, "That username or password wasn't accepted. Check them and try again.");
+    }
+    if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
+    gate.succeed(key);
+    const sessionToken = setSessionCookie(req, reply, config, newWebSession(user), secret());
+    // sessionToken lets the Android app (cross-origin) authenticate as bearer
+    // without storing the password; it expires and dies on password change.
+    return { ok: true, mode: "web", username: user.username, sessionToken };
+  });
+
+  /**
+   * First-user setup. Guarded so an unauthenticated stranger cannot take over
+   * an install that already has a main token: creating the first user needs
+   * the main token (in the body, as bearer, or an existing full session).
+   * The only tokenless path is open mode from loopback — an install that is
+   * already fully open to whoever can reach it, so this adds no exposure and
+   * closes open mode behind the new account.
+   */
+  const SetupBody = z.object({
+    username: z.string().regex(USERNAME_RE, "Use 2–40 letters, numbers, dots, dashes or underscores."),
+    password: z.string().min(MIN_PASSWORD, `Password needs at least ${MIN_PASSWORD} characters.`).max(256),
+    token: z.string().min(1).max(512).optional(),
+  });
+  app.post("/setup/user", async (req, reply) => {
+    const key = clientKey(req);
+    if (gate.ipLocked(key)) return tooMany(reply);
+    if (hasUser(db)) return reply.status(409).send({ error: "user_exists", message: "An account already exists. Sign in with it instead." });
+    const body = SetupBody.parse(req.body);
+    const presented = body.token ?? bearerValue(req);
+    const authorized =
+      (authOpen() && (isLoopback(req.ip) || req.ip === "::ffff:127.0.0.1")) ||
+      isMainToken(presented) ||
+      !!validSessionValue(readCookie(req));
+    if (!authorized) {
+      if (presented) gate.fail(key);
+      return gate.globalLocked()
+        ? tooMany(reply)
+        : unauthorized(reply, "Creating the first account needs your current API token (Settings → Account after signing in with it, or paste it here).");
+    }
+    if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
+    gate.succeed(key);
+    const user = await createUser(db, body.username, body.password);
+    const sessionToken = setSessionCookie(req, reply, config, newWebSession(user), secret());
+    return reply.status(201).send({ ok: true, username: user.username, sessionToken });
   });
 
   app.post("/session/telegram", async (req, reply) => {
@@ -191,12 +301,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     const user = validateInitData(initData, config.TELEGRAM_BOT_TOKEN);
     if (!user || !config.TELEGRAM_ALLOWED_USER_IDS.includes(user.id)) {
       gate.fail(key);
-      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
+      return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That password wasn't accepted. Check it and try again.");
     }
     // Valid signed initData cannot be guessed, so it bypasses a global lock
     // like a session does (see AuthGate).
     gate.succeed(key);
-    setSessionCookie(req, reply, config, newTgSession(user.id));
+    setSessionCookie(req, reply, config, newTgSession(user.id), secret());
     return { ok: true, mode: "tg", user: { id: user.id, firstName: user.first_name ?? null } };
   });
 
@@ -208,26 +318,150 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   // ------------------------------------------------------------ protected
   await app.register(async (api) => {
     api.addHook("onRequest", async (req, reply) => {
-      if (authOpen) return;
+      if (authOpen()) {
+        req.authKind = "open";
+        return;
+      }
       const key = clientKey(req);
       if (gate.ipLocked(key)) return tooMany(reply);
-      if (req.headers.authorization) {
-        if (tokenMatches(req.headers.authorization, config.API_TOKEN!)) {
+      const presented = bearerValue(req);
+      if (presented !== undefined || req.headers.authorization) {
+        if (isMainToken(presented)) {
           if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
           gate.succeed(key);
+          req.authKind = "main";
+          req.tokenScope = "full";
+          return;
+        }
+        const scoped = presented ? findToken(db, presented) : null;
+        if (scoped) {
+          if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
+          gate.succeed(key);
+          req.authKind = "scoped";
+          req.tokenScope = scoped.scope;
+          // Read-only tokens can never write, whatever the route.
+          if (scoped.scope === "read" && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+            return reply.status(403).send({ error: "read_only_token", message: "This API token is read-only, so it can't make changes." });
+          }
+          return;
+        }
+        // Android username/password login keeps the signed session as bearer.
+        const bs = validSessionValue(presented);
+        if (bs) {
+          gate.succeed(key);
+          req.authKind = "session";
+          req.session = bs;
           return;
         }
         gate.fail(key);
-        return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
+        return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That password wasn't accepted. Check it and try again.");
       }
-      const s = verifySession(config, readCookie(req));
-      if (!s) return reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
+      const s = validSessionValue(readCookie(req));
+      if (!s) return unauthorized(reply, "That password wasn't accepted. Check it and try again.");
       gate.succeed(key);
       // Cookie-authenticated writes must come from our own front-end (CSRF defence on top of SameSite).
       if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-omnicore"] !== "1") {
         return reply.status(403).send({ error: "csrf", message: "The server refused that request (403). Reload the app and try again." });
       }
+      req.authKind = "session";
       req.session = s;
+    });
+
+    // --- account admin (Settings → Account). Scoped tokens — even full ones —
+    // cannot manage credentials; that needs a session, the main token, or open mode.
+    const requireAdmin = (req: FastifyRequest, reply: { status: (n: number) => { send: (b: unknown) => unknown } }) =>
+      req.authKind === "scoped"
+        ? reply.status(403).send({ error: "admin_only", message: "API tokens can't manage accounts or other tokens. Sign in as yourself to do that." })
+        : null;
+    const accountView = (req: FastifyRequest) => ({
+      username: req.session?.name ?? getUser(db)?.username ?? null,
+      hasUser: hasUser(db),
+      mainTokenSource: config.API_TOKEN ? (config.API_TOKEN_SOURCE ?? "env") : "none",
+      tokens: listTokens(db).map((t) => ({
+        id: t.id,
+        name: t.name,
+        scope: t.scope,
+        createdAt: t.created_at,
+        lastUsedAt: t.last_used_at,
+        revokedAt: t.revoked_at,
+      })),
+    });
+
+    api.get("/account", async (req, reply) => requireAdmin(req, reply) ?? accountView(req));
+
+    api.post("/account/user", async (req, reply) => {
+      const denied = requireAdmin(req, reply);
+      if (denied) return denied;
+      if (hasUser(db)) return reply.status(409).send({ error: "user_exists", message: "An account already exists." });
+      const body = SetupBody.omit({ token: true }).parse(req.body);
+      const user = await createUser(db, body.username, body.password);
+      const sessionToken = setSessionCookie(req, reply, config, newWebSession(user), secret());
+      return reply.status(201).send({ ok: true, sessionToken, ...accountView(req) });
+    });
+
+    api.post("/account/password", async (req, reply) => {
+      const denied = requireAdmin(req, reply);
+      if (denied) return denied;
+      const body = z
+        .object({
+          username: z.string().min(1).max(64).optional(),
+          currentPassword: z.string().min(1).max(256),
+          newPassword: z.string().min(MIN_PASSWORD, `Password needs at least ${MIN_PASSWORD} characters.`).max(256),
+        })
+        .parse(req.body);
+      const name = body.username ?? req.session?.name;
+      const user = name ? getUserByName(db, name) : null;
+      const ok = await verifyPassword(body.currentPassword, user?.password_hash ?? DUMMY_HASH);
+      if (!user || !ok) return unauthorized(reply, "That current password wasn't accepted. Check it and try again.");
+      const updated = await changePassword(db, user, body.newPassword);
+      // Re-issue this session at the new version; every other user session is dead.
+      const sessionToken = setSessionCookie(req, reply, config, newWebSession(updated), secret());
+      return { ok: true, username: updated.username, sessionToken };
+    });
+
+    api.post("/account/tokens", async (req, reply) => {
+      const denied = requireAdmin(req, reply);
+      if (denied) return denied;
+      const body = z
+        .object({ name: z.string().trim().min(1).max(60), scope: z.enum(["read", "full"]) })
+        .parse(req.body);
+      const { row, token } = createToken(db, body.name, body.scope);
+      return reply.status(201).send({
+        token, // shown once; only its sha256 is stored
+        id: row.id,
+        name: row.name,
+        scope: row.scope,
+        createdAt: row.created_at,
+        ...accountView(req),
+      });
+    });
+
+    api.delete<{ Params: { id: string } }>("/account/tokens/:id", async (req, reply) => {
+      const denied = requireAdmin(req, reply);
+      if (denied) return denied;
+      if (!revokeToken(db, req.params.id)) return notFound(reply, "That token");
+      return { ok: true, ...accountView(req) };
+    });
+
+    api.post("/account/rotate-main-token", async (req, reply) => {
+      const denied = requireAdmin(req, reply);
+      if (denied) return denied;
+      const token = newMainToken();
+      const { envOverride } = rotateMainToken(config, token);
+      // The signing key derives from the main token, so all old sessions just
+      // died; re-issue this one (preserving the signed-in user, if any).
+      const user = req.session?.name ? getUserByName(db, req.session.name) : null;
+      const sessionToken = setSessionCookie(req, reply, config, newWebSession(user ?? undefined), secret());
+      return {
+        ok: true,
+        token, // shown once
+        sessionToken,
+        envOverride,
+        warning: envOverride
+          ? "API_TOKEN is set in .env, so it will win again when the server restarts. Remove API_TOKEN from .env to keep this new token (it is saved in data/api-token)."
+          : null,
+        ...accountView(req),
+      };
     });
 
     const nag = () => ctx.nag;

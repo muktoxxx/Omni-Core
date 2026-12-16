@@ -207,7 +207,10 @@ const Env = z.object({
     .refine((v) => v === "" || /^\d{2}:\d{2}$/.test(v), "expected HH:mm or empty"),
 });
 
-export type Config = z.infer<typeof Env>;
+export type Config = z.infer<typeof Env> & {
+  /** Where the main API token came from: .env, the generated data/api-token file, or none. */
+  API_TOKEN_SOURCE?: "env" | "file" | "none";
+};
 
 /**
  * Docker defaults from the extras switched on in .env (COMPOSE_PROFILES, passed in as
@@ -241,7 +244,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   // Fail fast on a bad timezone instead of at midnight.
   new Intl.DateTimeFormat("en-CA", { timeZone: parsed.data.TIMEZONE });
-  const c = parsed.data;
+  const c = parsed.data as Config;
+  c.API_TOKEN_SOURCE = c.API_TOKEN ? "env" : "none";
   if (c.API_TOKEN && c.API_TOKEN.length < 16) {
     throw new Error("API_TOKEN is too short (use at least 16 characters, or leave it empty in Docker to get a generated one).");
   }

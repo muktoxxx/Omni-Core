@@ -99,7 +99,7 @@ editing core before `npm test -w @omnicore/server`.
 5. **Secrets.**
    - Never log or return `API_TOKEN`, `TELEGRAM_BOT_TOKEN` or `CLOUD_API_KEY`; `redact()` exists for model errors.
    - `/health` shows the version only to local callers.
-6. **Auth.** `/api/*` accepts a Bearer `API_TOKEN` or the signed session cookie. Cookie writes need the `x-omnicore: 1` header (CSRF). Telegram Mini App sessions come only from validated `initData` for allow-listed ids.
+6. **Auth.** `/api/*` accepts the signed session cookie (username/password, token, or Telegram login), a Bearer main `API_TOKEN`, or a Bearer scoped token (`read` = GET/HEAD only; scoped tokens never do account admin or mint sessions). Cookie writes need the `x-omnicore: 1` header (CSRF). Telegram Mini App sessions come only from validated `initData` for allow-listed ids. Passwords: scrypt in `users`; tokens: sha256 in `api_tokens` (migration 0007, `apps/server/src/accounts.ts`). First-user creation requires the main token except in open loopback mode.
 7. **CSP stays strict.**
    - No inline scripts or styles injected at runtime, and no `data:` fonts (`assetsInlineLimit: 0`).
    - Pages get `APP_CSP`; API responses get `default-src 'none'`.

@@ -128,3 +128,22 @@ the balance never goes negative. Old snooze actions stay for API compatibility, 
 new UI flows never offer vague deferral.
 **Why:** the owner's two causes are phone distraction and "later"; the pack adds friction
 to both without surveillance, money stakes, or locking the owner out of their own phone.
+
+### D26 · Username/password + scoped tokens beside the main token (0.8.13)
+The owner signs in with a username/password; the main API token remains the
+full-access integration credential, and named scoped tokens (read/full) are
+for giving access away. Passwords are scrypt (node:crypto, no new dependency)
+in a dedicated `users` table (migration 0007) — not the settings store, so
+hashes never sit behind the Settings API. Scoped tokens are stored as sha256
+(high-entropy, shown once). First-user creation requires the main token (or an
+existing session); the only tokenless path is open loopback mode, which is
+already fully open to whoever can reach it and closes behind the new account.
+Sessions carry username + `session_version`; a password change bumps the
+version and kills old sessions (cookie and Android bearer alike — Android
+keeps the signed session token, never the password). Rotating the main token
+writes `data/api-token` and swaps it in immediately; when `API_TOKEN` came
+from `.env` the UI says it must be removed there or it returns on restart,
+rather than pretending rotation stuck. Scoped tokens — even full ones —
+cannot do account admin or mint sessions.
+**Why:** a token fine to hand to an agent is not a login for a person, and a
+read-only grant should be revocable without rotating the owner's own access.

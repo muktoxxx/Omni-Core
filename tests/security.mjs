@@ -95,6 +95,33 @@ await c.run("[Low] /health is public but reveals nothing sensitive (version only
   eq(Object.keys(local.json).sort(), ["ok", "sha", "telegram", "time", "version"], "local caller");
   return "tunnel/proxy callers: ok, time, telegram · local: + version, sha";
 });
+await c.run("[High] first-user setup needs the main token; password login has no user oracle", async () => {
+  const takeover = await anon.post("/api/setup/user", { username: "attacker", password: "a-long-password" });
+  eq(takeover.status, 401, "unauthenticated setup");
+  const created = await anon.post("/api/setup/user", { username: "owner", password: "a-long-password", token: API_TOKEN });
+  eq(created.status, 201, created.text);
+  const wrong = await anon.post("/api/session/password", { username: "owner", password: "wrong-password" });
+  const unknown = await anon.post("/api/session/password", { username: "nobody", password: "wrong-password" });
+  eq([wrong.status, unknown.status], [401, 401], "wrong vs unknown");
+  eq(unknown.json, wrong.json, "identical bodies");
+  const ok = await anon.post("/api/session/password", { username: "owner", password: "a-long-password" });
+  eq(ok.status, 200, ok.text);
+  return "setup guarded, identical 401s, login ok";
+});
+await c.run("[High] read-only scoped token cannot write or administer; revoked token dies", async () => {
+  const made = await api.post("/api/account/tokens", { name: "reader", scope: "read" });
+  eq(made.status, 201, made.text);
+  const reader = client(srv.base, made.json.token, { "cf-connecting-ip": "10.0.0.2" });
+  eq((await reader.get("/api/tasks")).status, 200, "read ok");
+  eq((await reader.post("/api/tasks", { text: "pwn" })).status, 403, "write refused");
+  eq((await reader.get("/api/account")).status, 403, "admin refused");
+  eq((await anon.post("/api/session", { token: made.json.token })).status, 401, "no session from scoped token");
+  const listed = await api.get("/api/account");
+  assert(!listed.text.includes(made.json.token), "plaintext token in list");
+  await api.raw("DELETE", `/api/account/tokens/${made.json.id}`);
+  eq((await reader.get("/api/tasks")).status, 401, "revoked");
+  return "read-only enforced, revoke immediate";
+});
 // ---------------------------------------------------------------- filesystem
 c.group("Filesystem safety (vault boundary)");
 await c.run("[High] notePath traversal / absolute / hidden-dir targets are refused with 400", async () => {
