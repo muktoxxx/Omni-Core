@@ -507,6 +507,15 @@ await c.run("reading template logs pages toward book progress", async () => {
   const after = logged.json.habits.find((x) => x.id === h.id);
   eq([after.todayValue, after.doneToday, after.progressPct], [25, true, 25]);
 });
+await c.run("openquran events log to quran habit, idempotent by id", async () => {
+  const ev = { events: [{ id: "e2e-oq-1", date: "2026-12-16", minutes: 20, ayahs: 40, pages: 2 }] };
+  const first = await api.post("/api/integrations/openquran/reading-events", ev);
+  eq([first.status, first.json.imported, first.json.unit], [200, 1, "pages"]);
+  const again = await api.post("/api/integrations/openquran/reading-events", ev);
+  eq([again.json.imported, again.json.duplicates], [0, 1]);
+  const status = await api.get("/api/backup/s3");
+  eq([status.status, status.json.hasKey], [200, false]);
+});
 await c.run("plan format example/schema/prompt are generated and consistent", async () => {
   const fmt = (await api.get("/api/plan/format")).json;
   eq(fmt.example.kind, "omnicore-plan");

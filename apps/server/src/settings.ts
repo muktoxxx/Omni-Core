@@ -217,7 +217,7 @@ export class SettingsStore {
     const upsert = tx.prepare("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at");
     const del = tx.prepare("DELETE FROM settings WHERE key = ?");
     const clean = Object.entries(values).map(([k, v]) => {
-      if (k === "pausedUntil" || k.startsWith("planWeeklyGoal:")) {
+      if (k === "pausedUntil" || k.startsWith("planWeeklyGoal:") || k.startsWith("backup:")) {
         throw new SettingError(`“${k}” is not a setting you can change here`);
       }
       if (!byKey.has(k)) {

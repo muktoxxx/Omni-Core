@@ -86,6 +86,11 @@ import { checkIn, getPlan, later, packOverview, recordShieldAttempts, setPlan, s
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
 import { InkError, loadInkDoc, loadInkPng, saveInk, SaveInkBody } from "../ink.js";
 import { downloadVaultFile, listVaultFiles, uploadVaultFile, UploadVaultFileBody, VaultSyncError } from "../vault-sync.js";
+import { importOpenQuranEvents, parseOpenQuranPayload } from "../openquran.js";
+import {
+  BackupError, BackupTargetSchema, backupOwner, backupStatus, generateBackupKey, importBackupKey,
+  restoreEncryptedBackup, runEncryptedBackup, saveBackupTarget, testBackupTarget,
+} from "../s3-backup.js";
 
 const Status = z.enum(TASK_STATUSES);
 const IsoDate = z.string().refine(isRealDate, "not a real calendar date (YYYY-MM-DD)");
@@ -173,6 +178,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (err instanceof CaptureError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof InkError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof VaultSyncError) return reply.status(err.status).send({ error: err.code, message: err.message });
+    if (err instanceof BackupError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof AiUnavailableError) {
       return reply.status(err.reason === "busy" ? 429 : 503).send({ error: "ai_unavailable", reason: err.reason, message: err.message });
     }
@@ -743,6 +749,59 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       };
     });
     api.post("/backup", async () => backupNow(config.DATABASE_PATH));
+    // --- OpenQuran -> OmniCore: queued reading events log to the Quran
+    // habit, idempotent by event id (docs/API.md). Any authenticated write
+    // token works (scoped "full" included; read-only is blocked above) so
+    // OpenQuran can hold its own scoped token.
+    // Exact OpenQuran contract (51101fd): Bearer + x-omnicore: 1,
+    // one event per day, response carries accepted_ids/acked_ids.
+    const openQuranImport = async (req: FastifyRequest) =>
+      importOpenQuranEvents(ctx, parseOpenQuranPayload(req.body));
+    api.post("/integrations/openquran/reading-events", { bodyLimit: 2 * 1024 * 1024 }, openQuranImport);
+    api.post("/integrations/openquran/events", { bodyLimit: 2 * 1024 * 1024 }, openQuranImport);
+
+    // --- Encrypted S3 / Sia (s3d) backup, per user: own target, own
+    // private key, no shared key. Scoped tokens may not manage backups
+    // (same admin rule as account credentials).
+    const backupUser = (req: FastifyRequest, reply: { status: (n: number) => { send: (b: unknown) => unknown } }) =>
+      requireAdmin(req, reply) ?? backupOwner(req.session);
+    api.get("/backup/s3", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return backupStatus(ctx, owner);
+    });
+    api.put("/backup/s3", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return saveBackupTarget(ctx, owner, BackupTargetSchema.parse(req.body));
+    });
+    api.post("/backup/s3/test", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return testBackupTarget(ctx, owner);
+    });
+    api.post("/backup/s3/key", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = z.object({ passphrase: z.string().min(1).max(256) }).strict().parse(req.body);
+      // Raw key returned once for export; only the wrapped copy is stored.
+      return reply.status(201).send(generateBackupKey(ctx, owner, body.passphrase));
+    });
+    api.post("/backup/s3/key/import", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = z.object({ keyFile: z.string().min(1).max(4096), passphrase: z.string().min(1).max(256) }).strict().parse(req.body);
+      return importBackupKey(ctx, owner, body.keyFile, body.passphrase);
+    });
+    const UnlockBody = z.object({
+      passphrase: z.string().min(1).max(256).optional(),
+      keyFile: z.string().min(1).max(4096).optional(),
+    }).strict();
+    api.post("/backup/s3/run", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = UnlockBody.parse(req.body ?? {});
+      return runEncryptedBackup(ctx, owner, body.passphrase, body.keyFile);
+    });
+    api.post("/backup/s3/restore", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = UnlockBody.extend({ object: z.string().trim().min(1).max(1000).optional() }).parse(req.body ?? {});
+      return restoreEncryptedBackup(ctx, owner, body);
+    });
     api.post("/system/update", async (req) => {
       const kind = z.object({ kind: z.enum(["check", "update"]) }).parse(req.body).kind;
       // A server check refreshes BOTH sources together: the GitHub latest

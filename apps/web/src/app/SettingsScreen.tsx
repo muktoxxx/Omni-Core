@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, errorText, refreshAll, type AccountInfo, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { api, ApiError, errorText, refreshAll, type AccountInfo, type BackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
@@ -134,7 +134,7 @@ export function SettingsScreen() {
       ))}
 
       {tab === "account" && <AccountSection />}
-      {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /></>)}
+      {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /><OpenQuranImportSection /></>)}
       {tab === "health" && <HealthSection />}
       {tab === "updates" && <SystemSection />}
       </div>
@@ -648,6 +648,8 @@ function SystemSection() {
           <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the export.") }); } }}>Export everything (.json)</button>
         </div>
       </SectionCard>
+
+      <EncryptedBackupSection />
 
       {confirmUpdate && (
         <Confirm
@@ -1248,5 +1250,182 @@ function HealthSection() {
         </div>
       </Card>
     </section>
+  );
+}
+
+/** OpenQuran reading import: same JSON the app posts to /api/integrations/openquran/events. */
+function OpenQuranImportSection() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true); setMsg(null); setError(null);
+    try {
+      const data: unknown = JSON.parse(await file.text());
+      const r = await api.importOpenQuran(data);
+      await refreshAll();
+      const text = `Imported ${r.imported} reading session${r.imported === 1 ? "" : "s"} (${r.unit})` +
+        (r.duplicates ? `, ${r.duplicates} already imported and skipped` : "") +
+        (r.skipped.length ? `, ${r.skipped.length} skipped (${r.skipped[0]!.reason})` : "") + ".";
+      setMsg(text);
+      toast.show({ text });
+    } catch (e) {
+      setError(e instanceof SyntaxError ? "That file is not valid JSON. Export the OpenQuran queue as .json and try again."
+        : errorText(e, "Couldn't import that OpenQuran file. Check it has events with id, date and minutes/ayahs/pages."));
+    } finally { setBusy(false); }
+  };
+  return (
+    <section aria-label="OpenQuran import" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>OpenQuran</h2>
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <span className="text-[15.5px] font-semibold">Import reading (.json)</span>
+          <span className="text-[13.5px] leading-snug" style={hint}>
+            OpenQuran can post reading sessions straight to this server, or export them as a JSON
+            file to import here. Sessions log to your Quran habit in its unit (pages, ayahs or
+            minutes); importing the same file again never double-counts.
+          </span>
+          <label htmlFor="openquran-file" className="text-[14px] font-semibold">Choose OpenQuran export</label>
+          <input id="openquran-file" type="file" accept=".json,application/json" disabled={busy}
+            onChange={(e) => void pick(e.target.files?.[0])} className="min-h-11 w-full text-[14px]" style={{ color: "var(--tg-fg)" }} />
+          {busy && <span role="status" className="text-[13.5px]" style={hint}>Importing…</span>}
+          {msg && <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>{msg}</span>}
+          {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+/**
+ * Encrypted backup to an S3-compatible endpoint (e.g. your own Sia s3d
+ * gateway). Per user: your own target, your own private key — no shared
+ * key. The sia.storage app alone has no public S3 API, so this needs an
+ * s3d (or other S3) endpoint you run.
+ */
+function EncryptedBackupSection() {
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["backup-s3"], queryFn: api.backupS3Status, retry: false });
+  const [form, setForm] = useState({ endpoint: "", bucket: "", region: "us-east-1", prefix: "", accessKey: "", secretKey: "" });
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [keyFile, setKeyFile] = useState<string | null>(null);
+  const [confirmRegen, setConfirmRegen] = useState(false);
+  const st: BackupStatus | undefined = q.data;
+  useEffect(() => {
+    if (st) setForm((f) => ({ ...f, endpoint: st.endpoint, bucket: st.bucket, region: st.region, prefix: st.prefix, accessKey: st.accessKey }));
+  }, [st?.endpoint, st?.bucket, st?.region, st?.prefix, st?.accessKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (label: string, fn: () => Promise<string>) => {
+    setBusy(label); setMsg(null); setError(null);
+    try { const text = await fn(); setMsg(text); toast.show({ text }); await q.refetch(); }
+    catch (e) { setError(errorText(e, "That backup step failed. Check the endpoint and keys, then try again.")); }
+    finally { setBusy(""); }
+  };
+  const saveKeyFile = () => {
+    if (!keyFile) return;
+    const url = URL.createObjectURL(new Blob([keyFile], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = "omnicore-backup-key.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  const fieldRow = (label: string, key: keyof typeof form, opts: { type?: string; placeholder?: string; autoComplete?: string } = {}) => (
+    <label className="flex flex-col gap-1 text-[13px] font-medium">{label}
+      <input type={opts.type ?? "text"} value={form[key]} placeholder={opts.placeholder} autoComplete={opts.autoComplete ?? "off"}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className={field} style={fieldStyle} /></label>
+  );
+  return (
+    <SectionCard title="Encrypted backup (S3 / Sia)">
+      <span className="text-[13.5px] leading-snug" style={hint}>
+        Backs up your vault + database, encrypted on this server with <b>your own private key</b>
+        {st ? <> (signed in as {st.owner})</> : null} before upload — the storage only sees ciphertext.
+        Each user has their own key; there is no shared key. For Sia: the sia.storage app alone
+        has no public S3 API, so run your own <b>s3d</b> gateway against your Sia account and
+        point this at it (usually a LAN address — that is expected, and warned about, not blocked).
+        Any other S3-compatible endpoint works too.
+      </span>
+      {q.isError && <span role="alert" className="text-[13.5px]" style={{ color: "var(--tg-danger)" }}>{errorText(q.error, "Couldn't load backup settings.")}</span>}
+      {st?.pendingRestore && (
+        <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
+          A restored backup is staged and will apply on the next server restart. Your current
+          database is kept as a pre-restore snapshot.
+        </span>
+      )}
+      <div className="flex flex-col gap-2">
+        {fieldRow("S3 endpoint", "endpoint", { placeholder: "http://192.168.1.10:8080 (your s3d)" })}
+        <div className="flex gap-2">
+          <div className="flex-1">{fieldRow("Bucket", "bucket", { placeholder: "omnicore" })}</div>
+          <div className="flex-1">{fieldRow("Region", "region")}</div>
+        </div>
+        {fieldRow("Prefix (optional)", "prefix", { placeholder: "backups" })}
+        {fieldRow("Access key", "accessKey", { autoComplete: "username" })}
+        {fieldRow(st?.hasSecret ? "Secret key (saved — leave blank to keep)" : "Secret key", "secretKey", { type: "password", autoComplete: "new-password" })}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!!busy} onClick={() => void run("save", async () => {
+          const r = await api.saveBackupS3({ ...form, secretKey: form.secretKey || undefined });
+          setForm((f) => ({ ...f, secretKey: "" }));
+          return r.privateLan ? "Saved. Note: this endpoint is on your private network — fine for s3d, just make sure only you can reach it." : "Backup target saved.";
+        })}>{busy === "save" ? "Saving…" : "Save target"}</Button>
+        <Button disabled={!!busy || !st?.configured} onClick={() => void run("test", async () => {
+          const r = await api.testBackupS3();
+          return r.privateLan ? "Connection works (private-network endpoint, as expected for s3d)." : "Connection works.";
+        })}>{busy === "test" ? "Testing…" : "Test connection"}</Button>
+      </div>
+      <label className="flex flex-col gap-1 text-[13px] font-medium">Your backup passphrase
+        <input type="password" value={passphrase} autoComplete="new-password" placeholder="At least 10 characters; unlocks your private key"
+          onChange={(e) => setPassphrase(e.target.value)} className={field} style={fieldStyle} /></label>
+      <span className="text-[13px] leading-snug" style={hint}>
+        {st?.hasKey ? <>Your private key is set (id {st.keyId}). It is stored only wrapped under your passphrase; the raw key was shown once at generation.</>
+          : "No private key yet. Generate one, then save the key file somewhere private and offline — without it (or your passphrase) backups cannot be decrypted."}
+      </span>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!!busy || passphrase.length < 10} onClick={() => {
+          if (st?.hasKey) setConfirmRegen(true);
+          else void run("key", async () => { const r = await api.generateBackupKey(passphrase); setKeyFile(r.keyFile); return `Your private key was generated (id ${r.keyId}). Save the key file now — it is shown once.`; });
+        }}>{st?.hasKey ? "Replace my key" : "Generate my key"}</Button>
+        <label className="flex min-h-11 cursor-pointer items-center text-[14px] font-semibold" style={{ color: "var(--tg-link)" }}>
+          Import key file
+          <input type="file" accept=".json,application/json" className="hidden" disabled={!!busy || passphrase.length < 10}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void run("import", async () => {
+              const r = await api.importBackupKey(await f.text(), passphrase);
+              return `Key imported (id ${r.keyId}) and wrapped under your passphrase.`;
+            }); }} />
+        </label>
+      </div>
+      {keyFile && (
+        <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+          <span className="text-[13.5px] leading-snug"><b>Save this key file now — it will not be shown again.</b> Anyone with it can decrypt your backups.</span>
+          <div className="flex flex-wrap gap-2">
+            <Button tone="accent" onClick={saveKeyFile}>Download key file</Button>
+            <Button onClick={() => { void navigator.clipboard?.writeText(keyFile); toast.show({ text: "Key file copied. Store it somewhere private." }); }}>Copy</Button>
+            <Button onClick={() => setKeyFile(null)}>I saved it</Button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button tone="accent" disabled={!!busy || !st?.configured || !st?.hasKey || passphrase.length < 1}
+          onClick={() => void run("run", async () => {
+            const r = await api.runBackupS3(passphrase);
+            return `Encrypted backup uploaded (${Math.round(r.bytes / 1024)} KB, ${r.files} files) to ${r.object}.`;
+          })}>{busy === "run" ? "Backing up…" : "Back up now (encrypted)"}</Button>
+        <Button disabled={!!busy || !st?.configured || passphrase.length < 1}
+          onClick={() => void run("restore", async () => {
+            const r = await api.restoreBackupS3({ passphrase });
+            return `Backup downloaded and decrypted (${r.files} files) and staged. Restart the server to apply it; your current database is kept as a pre-restore snapshot.`;
+          })}>{busy === "restore" ? "Restoring…" : "Restore latest"}</Button>
+      </div>
+      {st?.lastBackupAt && <span className="text-[13px]" style={hint}>Last backup: {new Date(st.lastBackupAt).toLocaleString()} · {st.lastBackupObject}</span>}
+      {msg && <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>{msg}</span>}
+      {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
+      {confirmRegen && (
+        <Confirm title="Replace your private key?" tone="accent" confirm="Replace key"
+          text="A new key is generated and shown once. Older backups stay encrypted under the old key — they can only be restored with the old key file. Continue only if you saved it or no longer need those backups."
+          onConfirm={() => { setConfirmRegen(false); void run("key", async () => { const r = await api.generateBackupKey(passphrase); setKeyFile(r.keyFile); return `New private key generated (id ${r.keyId}). Save the key file now — shown once.`; }); }}
+          onClose={() => setConfirmRegen(false)} />
+      )}
+    </SectionCard>
   );
 }

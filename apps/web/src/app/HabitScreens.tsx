@@ -186,7 +186,7 @@ function TemplateSetup({ template, cities, onCreate, onDone }: {
     if (template === "reading") Object.assign(config, { bookName: f.bookName || undefined, totalPages: num("totalPages"), dailyTarget: num("dailyTarget") ?? 10 });
     if (template === "exercise") Object.assign(config, { exerciseType: f.exerciseType || undefined, unit: f.unit || "minutes", dailyTarget: num("dailyTarget") ?? 30 });
     if (template === "language") Object.assign(config, { language: f.language || undefined, dailyTarget: num("dailyTarget") ?? 15 });
-    if (template === "quran") Object.assign(config, { quranUnit: (f.quranUnit as "pages" | "ayahs") || "pages", dailyTarget: num("dailyTarget") ?? 2 });
+    if (template === "quran") Object.assign(config, { quranUnit: (f.quranUnit as "pages" | "ayahs" | "minutes") || "pages", dailyTarget: num("dailyTarget") ?? 2 });
     if (template === "water") Object.assign(config, { dailyTarget: num("dailyTarget") ?? 8 });
     if (template === "sleep") Object.assign(config, { dailyTarget: num("dailyTarget") ?? 8, bedtime: f.bedtime || "23:00" });
     if (template === "coding") Object.assign(config, { dailyTarget: num("dailyTarget") ?? 60 });
@@ -232,7 +232,7 @@ function TemplateSetup({ template, cities, onCreate, onDone }: {
       {template === "quran" && (<div className="flex gap-2">
         <label className="flex flex-1 flex-col gap-1 text-[13px] font-medium">Count in
           <Select ariaLabel="Quran unit" value={f.quranUnit || "pages"} onChange={(v) => setF((s) => ({ ...s, quranUnit: v }))}
-            options={[{ value: "pages", label: "Pages" }, { value: "ayahs", label: "Ayahs" }]} /></label>
+            options={[{ value: "pages", label: "Pages" }, { value: "ayahs", label: "Ayahs" }, { value: "minutes", label: "Minutes" }]} /></label>
         {targetField("Daily target", "2")}
       </div>)}
       {template === "water" && targetField("Glasses a day", "8")}

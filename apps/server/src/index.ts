@@ -17,10 +17,13 @@ import { dueCheckins, dueStartPrompts, markCheckinPrompted, markPrompted } from 
 import { watchQuickTunnel } from "./quicktunnel.js";
 import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, sendWebPush } from "./notify.js";
 import { duePrayerReminders } from "./habits.js";
+import { applyPendingRestore } from "./s3-backup.js";
 
 async function main() {
   // Settings changed in the app are stored in the database and override .env.
   const config = loadConfig(await withStoredSettings(process.env));
+  // A staged encrypted-backup restore applies before the DB opens.
+  const restored = applyPendingRestore(config);
   const generated = ensureApiToken(config);
   const vapid = ensureVapidKeys(config);
   const ctx = createContext(config);
@@ -33,6 +36,7 @@ async function main() {
     app.log.warn(`HOST=${config.HOST} exposes the API on the network without API_TOKEN — set API_TOKEN or put Cloudflare Access in front.`);
   }
 
+  if (restored) app.log.info(restored);
   const scan = await ctx.indexer.fullScan();
   app.log.info(`vault ${ctx.vault.root}: indexed ${scan.indexed}, removed ${scan.removed}`);
   await runStartupCatchUp(ctx);

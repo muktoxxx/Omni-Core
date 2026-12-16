@@ -57,8 +57,60 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | POST | `/api/habits/:id/prayer`, `/api/habits/:id/qada/clear` | mark a prayer prayed; clear one qada |
 | GET | `/api/plan/format`, `/api/plan/example.json`, `/api/plan/schema.json` | plan format generated from the schema (example + JSON Schema + AI prompt) |
 | GET | `/api/export.json` · `/api/calendar.ics` | one-tap export · calendar file |
+| POST | `/api/integrations/openquran/reading-events` | OpenQuran reading queue -> Quran habit (see below) |
+| GET/PUT | `/api/backup/s3` | your encrypted-backup target (per user; secret never returned) |
+| POST | `/api/backup/s3/test` · `/key` · `/key/import` · `/run` · `/restore` | probe target · generate your private key (shown once) · import key file · encrypted backup · staged restore (applies on restart) |
 | GET/POST | `/api/version` · `/api/version/check` | current vs latest GitHub release (incl. APK asset) · check now |
 
 Project ideas: `GET/POST /api/projects/:slug/ideas` (`?q=` search), `PATCH/DELETE /api/projects/:slug/ideas/:id`, `POST /api/projects/:slug/ideas/:id/convert` (idea → task). Stored under `## Ideas` in the project note.
 
 Project visit reports: `GET/POST /api/projects/:slug/visits` (`?site=` filter; response includes `summary` with total/open follow-ups/last visit/sites), `PATCH/DELETE /api/projects/:slug/visits/:id`, `POST /api/projects/:slug/visits/:id/attachments` (`{filename, contentBase64}`, photos/PDF/Office/text/CSV, ≤10 MB, stored in `vault/assets/visits/`), `GET /api/projects/:slug/visits/:id/attachment?path=` (only files attached to that visit), `GET /api/projects/:slug/visits/export?format=xlsx|pdf&audience=boss|internal&site=` (Excel sheet or PDF; internal adds follow-up status + attachment paths). Stored under `## Visit reports` in the project note; a follow-up creates a project task with the due date.
+
+## OpenQuran import
+
+`POST /api/integrations/openquran/reading-events` (alias `.../events`)
+with `Authorization: Bearer <token>` and `x-omnicore: 1` accepts a single event,
+`{ "events": [...] }`, or a bare array (max 1000). Auth: session, main
+token, or a scoped **full** token (give OpenQuran its own; read-only is
+refused). The same JSON can be imported as a file in Settings → Notes &
+sync → OpenQuran.
+
+```json
+{ "events": [
+  { "id": "day-2026-12-16", "date": "2026-12-16", "minutes": 20, "seconds": 30, "ayahs": 40, "page_count": 2, "surah_range": "2:1-2:25" }
+] }
+```
+
+`id` is required and is the idempotency key: re-sending a queue (offline
+retry, file re-import) reports `duplicates` and never double-logs.
+`date` is the reading day (`YYYY-MM-DD`, not future; OpenQuran sends one
+event per day). `seconds` adds to `minutes`; `page_count` is `pages`;
+`surah_range` is accepted and ignored for the habit log. Extra fields are
+ignored. The amount logged follows the Quran habit's unit — `pages`,
+`ayahs` or `minutes` (habit created as pages/target 2 when absent); an
+event missing that unit is returned in `skipped` with a reason, never
+converted from another unit. Response:
+`{ accepted_ids, acked_ids, habitId, unit, imported, duplicates, skipped: [{id, reason}], habits }`
+— `accepted_ids`/`acked_ids` are the ids OpenQuran may clear from its
+queue (imported plus already-seen duplicates; skipped ids stay queued).
+
+## Encrypted S3 / Sia backup
+
+Per user, no shared key: each user saves their own S3-compatible target
+(endpoint/access/secret/bucket/region/prefix; secret stored encrypted at
+rest, never returned) and generates their own random 256-bit private key.
+The raw key is returned **once** by `POST /api/backup/s3/key` as a key
+file to save offline; at rest it exists only wrapped under a key derived
+from that user's backup passphrase (scrypt + AES-256-GCM).
+`POST /api/backup/s3/run { passphrase }` archives vault + a consistent
+`data/app.db` snapshot (tar.gz), encrypts with AES-256-GCM before upload,
+and stores it under `omnicore/user-<hash>/` in the bucket.
+`POST /api/backup/s3/restore { passphrase | keyFile, object? }` downloads
++ decrypts into staging (object must be inside your own prefix); the
+restore applies on the next server restart, keeping the previous DB as a
+pre-restore snapshot. Scoped tokens cannot manage backups.
+
+Sia note: the hosted sia.storage app exposes no public S3 endpoint.
+Run the self-hosted **s3d** S3 gateway against your Sia account and use
+its endpoint (usually LAN — allowed with a warning; cloud-metadata
+addresses are always blocked, redirects refused).

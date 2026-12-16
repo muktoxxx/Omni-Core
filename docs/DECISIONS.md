@@ -147,3 +147,16 @@ rather than pretending rotation stuck. Scoped tokens — even full ones —
 cannot do account admin or mint sessions.
 **Why:** a token fine to hand to an agent is not a login for a person, and a
 read-only grant should be revocable without rotating the owner's own access.
+
+## D27 — Per-user private backup keys; S3 via user-run s3d (0.8.32)
+Encrypted backup keys are per user, never shared: each user generates a
+random 256-bit key, exports it once as a key file, and the server stores
+it only wrapped under that user's backup passphrase (scrypt+AES-256-GCM).
+A database copy alone therefore decrypts nobody's backups, and adding
+users later needs no re-keying. S3 secrets are encrypted at rest under a
+server master (`BACKUP_SECRETS_KEY` else API_TOKEN/session secret).
+Sia's hosted app exposes no public S3 API, so the honest route is a
+user-run `s3d` gateway (usually LAN): private endpoints are allowed with
+a UI warning, cloud-metadata addresses are always blocked, redirects
+refused. Restore stages + applies on restart rather than swapping the
+live DB under a running server.

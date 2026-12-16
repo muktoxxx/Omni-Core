@@ -37,7 +37,7 @@ export const HabitConfigSchema = z.object({
   // language
   language: z.string().trim().max(60).optional(),
   // quran
-  quranUnit: z.enum(["pages", "ayahs"]).optional(),
+  quranUnit: z.enum(["pages", "ayahs", "minutes"]).optional(),
   // sleep
   bedtime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "bedtime must be HH:mm").optional(),
   // prayer

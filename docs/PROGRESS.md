@@ -2,6 +2,19 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.8.32 OpenQuran import + encrypted S3/Sia backup (2026-12-16)
+OpenQuran queue events (`POST /api/integrations/openquran/reading-events`, scoped-full
+token ok, idempotent by event id, migration 0010 `integration_events`) log to
+the Quran habit in its unit (pages/ayahs/minutes); same JSON imports in
+Settings → Notes & sync. Encrypted backup (`apps/server/src/s3-backup.ts`,
+`backup_profiles`): per-user S3 target + own private 256-bit key (shown once
+as key file, stored passphrase-wrapped only, no shared key), SigV4 path-style
+client for s3d/MinIO/any S3, AES-256-GCM vault+DB archive, test probe,
+staged restore applied at startup with pre-restore snapshot, metadata-IP
+SSRF block + LAN warn. Tests: server integrations-backup (7) + e2e check.
+NOT verified: real s3d/Sia account, screenshots/device, >256MB vaults
+(in-memory cap), scheduled backups (manual only).
+
 ## 0.8.31 visit reports (2026-12-16)
 Project Visit reports section (date/site/who/purpose/comments + voice typing,
 photo/file attachments in `vault/assets/visits/`, follow-up → project task

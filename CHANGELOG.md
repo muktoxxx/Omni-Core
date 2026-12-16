@@ -3,6 +3,27 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.32] — 2026-12-16 · OpenQuran import + per-user encrypted S3/Sia backup
+- OpenQuran → OmniCore: `POST /api/integrations/openquran/reading-events` (session,
+  main token, or scoped full token) accepts queued reading events
+  `{id, date, minutes, ayahs, pages}` as a single event, `{events:[…]}` or
+  a bare array; idempotent by event id, logs to the Quran habit in its
+  unit (pages/ayahs/minutes — minutes is a new Quran unit). Same JSON
+  imports as a file in Settings → Notes & sync → OpenQuran. Format in
+  docs/API.md.
+- Encrypted backup to any S3-compatible endpoint, including a self-hosted
+  Sia `s3d` gateway (the sia.storage app alone has no public S3 API — the
+  Settings card says so plainly). Per user: own target credentials (secret
+  encrypted at rest, never shown again) and own random 256-bit private
+  key, shown once as a downloadable key file and stored only wrapped
+  under that user's backup passphrase — no shared/global key, ready for
+  more users later. Vault + database snapshot is AES-256-GCM encrypted
+  before upload; test-connection probe; restore downloads + decrypts
+  (passphrase or imported key file) into staging and applies on restart,
+  keeping a pre-restore snapshot. LAN endpoints allowed with a warning
+  (s3d normally lives there); cloud-metadata addresses blocked,
+  redirects refused, restore confined to your own object prefix.
+
 ## [0.8.31] — 2026-12-16 · Project visit reports + Excel/PDF export
 - Projects get a Visit reports section: date, site, who visited, purpose,
   comments (with voice typing), photos/files attached, and a follow-up that

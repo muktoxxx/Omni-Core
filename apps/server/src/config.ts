@@ -195,6 +195,22 @@ const Env = z.object({
   /** Test hook / GitHub Enterprise. */
   GITHUB_API_ROOT: z.string().url().default("https://api.github.com"),
 
+  // --- Encrypted S3 / Sia (s3d) backup defaults (per-user Settings win) ---
+  /** Default S3-compatible endpoint, e.g. a self-hosted Sia s3d gateway http://192.168.1.10:8080. The sia.storage app alone has no public S3 API. */
+  BACKUP_S3_ENDPOINT: optional,
+  /** Default backup bucket on that endpoint. */
+  BACKUP_S3_BUCKET: optional,
+  /** Default S3 region (s3d/MinIO usually accept us-east-1). */
+  BACKUP_S3_REGION: z.string().default("us-east-1"),
+  /** Default key prefix inside the bucket (per-user namespace is appended). */
+  BACKUP_S3_PREFIX: z.string().default(""),
+  /** Default S3 access key. Per-user keys set in Settings override these. */
+  BACKUP_S3_ACCESS_KEY: optional,
+  /** Default S3 secret key. Never logged or shown. */
+  BACKUP_S3_SECRET_KEY: optional,
+  /** Master secret encrypting stored S3 secrets at rest. Empty = derive from API_TOKEN / session secret. Set this if you rotate API_TOKEN. */
+  BACKUP_SECRETS_KEY: optional,
+
   /** Evening retro time; empty disables. The morning digest becomes an AI standup when AI is on. */
   RETRO_TIME: z
     .string()

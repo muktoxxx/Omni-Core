@@ -163,7 +163,7 @@ export type PrayerKey = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
 export interface HabitConfig {
   unit?: string; dailyTarget?: number;
   bookName?: string; totalPages?: number; exerciseType?: string; language?: string;
-  quranUnit?: "pages" | "ayahs"; bedtime?: string;
+  quranUnit?: "pages" | "ayahs" | "minutes"; bedtime?: string;
   lat?: number; lng?: number; locationLabel?: string;
   method?: string; asrSchool?: "shafii" | "hanafi";
   reminders?: Partial<Record<PrayerKey, boolean>>; silent?: Partial<Record<PrayerKey, boolean>>;

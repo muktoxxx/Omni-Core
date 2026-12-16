@@ -91,6 +91,18 @@ Invalid values stop the server at startup with a message naming the setting.
 | `UPDATE_CHECK_REPO` | — | "owner/repo" on GitHub: check for new releases (and the Android APK) and show "Update available". Defaults to upstream; empty = off. |
 | `UPDATE_CHECK_HOURS` | `12` | How often to ask GitHub for a new release. |
 | `GITHUB_API_ROOT` | `https://api.github.com` | Test hook / GitHub Enterprise. |
+
+## Encrypted S3 / Sia  backup defaults (per-user Settings win)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `BACKUP_S3_ENDPOINT` | — | Default S3-compatible endpoint, e.g. a self-hosted Sia s3d gateway http://192.168.1.10:8080. The sia.storage app alone has no public S3 API. |
+| `BACKUP_S3_BUCKET` | — | Default backup bucket on that endpoint. |
+| `BACKUP_S3_REGION` | `us-east-1` | Default S3 region (s3d/MinIO usually accept us-east-1). |
+| `BACKUP_S3_PREFIX` | — | Default key prefix inside the bucket (per-user namespace is appended). |
+| `BACKUP_S3_ACCESS_KEY` | — | Default S3 access key. Per-user keys set in Settings override these. |
+| `BACKUP_S3_SECRET_KEY` | — | Default S3 secret key. Never logged or shown. |
+| `BACKUP_SECRETS_KEY` | — | Master secret encrypting stored S3 secrets at rest. Empty = derive from API_TOKEN / session secret. Set this if you rotate API_TOKEN. |
 | `RETRO_TIME` | `21:00` | Evening retro time; empty disables. The morning digest becomes an AI standup when AI is on. |
 | `DIGEST_TIME` | `08:00` | Morning /today digest time; empty disables. |
 

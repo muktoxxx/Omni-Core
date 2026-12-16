@@ -262,3 +262,22 @@ mirrored to native storage so they survive WebView storage loss, and can be
 backed up to / restored from `Downloads/omnicore-connection.json` (contains
 your password — keep it private) for the uninstall case. Downloaded APKs are
 deleted on next launch.
+
+## Encrypted S3 / Sia backup
+
+Settings → Updates & system → **Encrypted backup (S3 / Sia)** backs up the
+vault + database encrypted (AES-256-GCM) to any S3-compatible endpoint.
+Each user has their own target and their own private key (generated in
+Settings, shown once as a key file to save offline, stored only wrapped
+under that user's backup passphrase — there is no shared key).
+
+For Sia Storage: the sia.storage app (hosted indexer, free tier) does not
+expose a public S3 API. Run the self-hosted **s3d** gateway against your
+Sia account on a machine the OmniCore server can reach, create a bucket
+there, and enter its endpoint (typically `http://<lan-ip>:<port>`), bucket
+and keys in Settings. LAN endpoints are allowed with a warning;
+cloud-metadata addresses are blocked. Restore downloads + decrypts with
+your passphrase or imported key file and applies on the next restart
+(previous database kept under `data/backups/app-pre-restore-*.db`).
+Limits: archive is built in memory (256 MB compressed cap, single-part
+upload); schedule it yourself for now (no built-in timer yet).
