@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, ExternalLink, FileText, PenLine, Pin, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import { clock, dayLabel, rel } from "../lib/format";
@@ -12,7 +12,7 @@ import { useBack, usePlatform, usePrimary, useTo } from "./platform";
 import { Button, Card, Confirm, Explain, hint, TaskCheck, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
 import { LaterSheet, PlanCard } from "./AntiPro";
-import { InkEditor } from "../web/InkEditor";
+const InkEditor = lazy(() => import("../web/InkEditor").then((m) => ({ default: m.InkEditor })));
 
 /** One task: everything about it, and every action, in plain words. Same screen on web and in Telegram. */
 export function TaskScreen() {
@@ -212,7 +212,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
           </div>
         </Card>
         {drawing && (
-          <InkEditor taskId={t.id} onClose={() => setDrawing(false)} onSaved={async () => { setDrawing(false); await refreshAll(); toast.show({ text: "Ink saved under this task" }); }} />
+          <Suspense fallback={null}><InkEditor taskId={t.id} onClose={() => setDrawing(false)} onSaved={async () => { setDrawing(false); await refreshAll(); toast.show({ text: "Ink saved under this task" }); }} /></Suspense>
         )}
       </section>
 

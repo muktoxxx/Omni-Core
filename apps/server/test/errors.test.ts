@@ -98,4 +98,23 @@ describe("server error bodies carry an actionable message", () => {
     expect(un.json().message).toBeTruthy();
     await app.close();
   });
+
+  it("DELETE/POST with an empty JSON body is {} not a 400; bad JSON still 400s", async () => {
+    const app = await setup();
+    const created = await app.inject({ method: "POST", url: "/api/tasks", headers: auth, payload: { text: "Delete me empty-body" } });
+    expect(created.statusCode).toBeLessThan(300);
+    const id = created.json().id ?? created.json().task?.id;
+    const del = await app.inject({ method: "DELETE", url: `/api/tasks/${id}`, headers: { ...auth, "content-type": "application/json" }, payload: "" });
+    expect(del.statusCode).toBeLessThan(300);
+    const bad = await app.inject({ method: "POST", url: "/api/tasks", headers: { ...auth, "content-type": "application/json" }, payload: "{nope" });
+    expect(bad.statusCode).toBe(400);
+    await app.close();
+  });
+  it("large JSON replies are gzip-compressed when the client accepts it", async () => {
+    const app = await setup();
+    const r = await app.inject({ method: "GET", url: "/api/settings", headers: { ...auth, "accept-encoding": "gzip" } });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-encoding"]).toBe("gzip");
+    await app.close();
+  });
 });

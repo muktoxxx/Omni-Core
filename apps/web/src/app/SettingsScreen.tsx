@@ -30,9 +30,11 @@ export function SettingsScreen() {
   const to = useTo();
   const qc = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: ["settings"], queryFn: api.settings });
-  const sys = useQuery({ queryKey: ["system"], queryFn: api.system });
-  const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs });
+  // Settings (incl. the static timezone list) change only via save, which
+  // updates this cache directly — no polling needed.
+  const q = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 5 * 60_000, refetchInterval: false });
+  const sys = useQuery({ queryKey: ["system"], queryFn: api.system, staleTime: 30_000 });
+  const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs, staleTime: 60_000 });
   const [restarting, setRestarting] = useState(false);
   const [tab, setTab] = useState("profile");
   useBack(() => navigate(to("/more")));

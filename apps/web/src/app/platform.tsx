@@ -131,7 +131,7 @@ export function usePrefsTheme(tg: TgWebApp | null, enabled: boolean) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = dark ? "dark" : "light";
-    root.dataset.accent = prefs.data?.accent ?? root.dataset.accent ?? "blue";
+    root.dataset.accent = prefs.data?.accent ?? root.dataset.accent ?? "violet";
     try {
       localStorage.setItem("oc-theme", theme);
     } catch {

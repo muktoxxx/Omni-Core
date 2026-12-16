@@ -89,6 +89,9 @@ export function embedHealth() {
 
 export async function runEmbedSync(ctx: AppContext, opts: { force?: boolean } = {}): Promise<void> {
   if (!ctx.semantic || (!opts.force && Date.now() < embedState.skipUntil)) return;
+  // Embedding and chat share one local model server/CPU: never let a
+  // background index batch queue ahead of (or slow) an interactive call.
+  if (!opts.force && ctx.ai.busy) return;
   try {
     const r = await ctx.semantic.sync();
     if (embedState.failures) console.info("[ai] embedding model is reachable again");

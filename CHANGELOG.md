@@ -3,6 +3,25 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.25] — 2026-12-16 · Faster everywhere, crisper icon
+- Capture preview no longer waits out the full 90 s AI timeout on a slow
+  local model: after `CAPTURE_AI_TIMEOUT_SECONDS` (25) the instant rule
+  parser answers. Background embedding also yields while a chat call runs.
+- First load is much lighter: Settings, Notes, Board, Map, Capture, the
+  command palette and the ink editor load on first visit, vendor code is
+  split into stable cached chunks, and the server now sends gzip/br.
+- Polling eased (60 s, 30 s stale) so idle tabs stop hammering the server;
+  Settings no longer polls at all.
+- API clients sending DELETE/POST with an empty JSON body no longer get a
+  400 — empty means `{}`.
+- Android launcher uses the vector foreground (crisp at every size, plus a
+  monochrome themed icon); web icons gained 16/48 favicons, a 180 px Apple
+  touch icon and a monochrome notification badge, all cache-busted, and
+  the service worker cache rolls to this version.
+- Tablet: the sidebar becomes an icon rail below desktop width, and
+  Board/Map/Notes get the full width. Default accent is now navy & brass
+  (Blue is still in Settings).
+
 ## [0.8.24] — 2026-12-16 · Login layout on phone and tablet
 - Sign-in card is centered and readable at phone, tablet, and desktop
   widths, scrolls above the on-screen keyboard, and follows the system

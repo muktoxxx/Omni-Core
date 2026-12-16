@@ -78,6 +78,7 @@ Invalid values stop the server at startup with a message naming the setting.
 | `VAPID_PRIVATE_KEY` | — | Web Push VAPID private key. Optional with the public key; never logged or shown. |
 | `VAPID_SUBJECT` | `mailto:admin@example.com` | Web Push contact sent to push services: a mailto: or https: URL. |
 | `AI_TIMEOUT_SECONDS` | `90` | Give up on a model call after this long. |
+| `CAPTURE_AI_TIMEOUT_SECONDS` | `25` | Voice/quick-add preview: if the model takes longer, the instant rule parser answers instead. |
 | `AI_CONCURRENCY` | `1` | Model calls at once; extra requests queue (max 6) and then get 429. |
 | `AI_EMBED_INTERVAL_SECONDS` | `120` | How often to re-embed changed notes and tasks. 0 disables the semantic index. |
 | `AI_VECTOR_ENGINE` | `auto` | "auto" uses sqlite-vec when it loads; "js" forces the built-in brute-force search. One of: auto · js. |

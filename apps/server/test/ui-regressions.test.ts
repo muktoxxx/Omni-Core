@@ -32,7 +32,8 @@ describe("mock AI relative dates", () => {
 describe("notification icon is PNG", () => {
   it("service worker passes a PNG icon+badge, never SVG (Edge toast fallback)", () => {
     const sw = read("../../web/public/sw.js");
-    expect(sw).toContain('icon: ICON, badge: ICON');
+    expect(sw).toContain('icon: ICON, badge: BADGE');
+    expect(sw).toMatch(/const BADGE = "\/badge-96\.png\?v=/);
     expect(sw).toMatch(/const ICON = "\/icon-192\.png\?v=/);
     expect(sw).not.toMatch(/icon:.*\.svg/);
   });

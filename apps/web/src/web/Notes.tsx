@@ -2,12 +2,12 @@ import { useAppNavigate as useNavigate, AppLink as Link, useBack, usePlatform } 
 import { Confirm, useToast } from "../app/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, FilePlus, FileText, PenLine, Pencil, Save, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { api, ApiError, errorText, refreshAll } from "../lib/api";
 import { inkIdsInNote, type InkDoc } from "../lib/ink";
 import { Markdown } from "../lib/markdown";
-import { InkEditor } from "./InkEditor";
+const InkEditor = lazy(() => import("./InkEditor").then((m) => ({ default: m.InkEditor })));
 import type { NoteDetail, NoteListItem } from "../lib/types";
 import { toggleDone, useOpenTask } from "./TaskRow";
 import { Empty } from "./ui";
@@ -126,7 +126,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
 
   return (
     <div className="flex flex-col xl:flex-row">
-      <article className="mx-auto w-full max-w-3xl px-6 py-7 sm:px-10">
+      <article className="mx-auto w-full max-w-3xl px-6 py-7 sm:px-10 xl:max-w-4xl">
         <div className="mb-3 flex items-center gap-3">
           <span className="font-mono text-xs text-faint">{n.path}</span>
           <span className="flex-1" />
@@ -198,7 +198,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
           </section>
         )}
         {inkEditor && (
-          <InkEditor
+          <Suspense fallback={null}><InkEditor
             noteId={n.id}
             inkId={inkEditor.inkId}
             initialDoc={inkEditor.doc}
@@ -209,7 +209,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
               await refreshAll();
               toast.show({ text: "Ink saved to this note" });
             }}
-          />
+          /></Suspense>
         )}
       </article>
       <aside aria-label="Links" className="flex flex-col gap-4 border-line px-6 py-7 text-[13px] xl:w-64 xl:flex-none xl:border-l">

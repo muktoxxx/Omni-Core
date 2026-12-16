@@ -83,7 +83,33 @@ mkdirSync(out, { recursive: true });
 for (const [name, size, maskable] of [
   ["icon-192.png", 192, false], ["icon-512.png", 512, false],
   ["icon-maskable-512.png", 512, true], ["favicon-32.png", 32, false],
+  ["favicon-16.png", 16, false], ["favicon-48.png", 48, false],
+  ["icon-180.png", 180, false],
 ]) {
   writeFileSync(join(out, name), render(size, maskable));
   console.log("generated", name);
 }
+// Notification badge: monochrome white mark on transparent (Android/Windows
+// tint it themselves; a full-colour tile renders as a blob at badge size).
+function renderBadge(size) {
+  const SS = 4, rgba = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let a = 0;
+    for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) {
+      const px = ((x + (i + 0.5) / SS) / size) * 512, py = ((y + (j + 0.5) / SS) / size) * 512;
+      const seg = (ax, ay, bx, by) => {
+        const vx = bx - ax, vy = by - ay;
+        const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
+        return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+      };
+      if (Math.min(seg(197.1, 266.2, 243.2, 314.9), seg(243.2, 314.9, 337.9, 202.2)) <= 24.6 ||
+          Math.abs(Math.hypot(px - 256, py - 256) - 143.4) <= 25.6) a++;
+    }
+    const o = (y * size + x) * 4;
+    rgba[o] = rgba[o + 1] = rgba[o + 2] = 255;
+    rgba[o + 3] = (a / (SS * SS)) * 255;
+  }
+  return encodePng(size, rgba);
+}
+writeFileSync(join(out, "badge-96.png"), renderBadge(96));
+console.log("generated", "badge-96.png");

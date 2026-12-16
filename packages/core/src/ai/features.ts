@@ -270,6 +270,7 @@ export async function extractTasks(deps: AiDeps, transcript: string): Promise<{ 
 export async function extractActions(
   deps: AiDeps,
   transcript: string,
+  opts: { timeoutMs?: number } = {},
 ): Promise<{ summary: string; actions: CaptureAction[]; provider: string; model: string }> {
   const tz = deps.nag.timeZone;
   const today = todayInTz(tz);
@@ -293,7 +294,7 @@ export async function extractActions(
       },
       { role: "user", content: `<transcript>${clip(transcript, 6000)}</transcript>` },
     ],
-    { purpose: "extract", json: true, maxTokens: 900 },
+    { purpose: "extract", json: true, maxTokens: 700, timeoutMs: opts.timeoutMs },
   );
   const j = parseJsonReply<{ summary?: unknown; actions?: unknown }>(r.text);
   const slugs = new Set(known.map((p) => p.slug));

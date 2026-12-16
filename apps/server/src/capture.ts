@@ -129,7 +129,10 @@ export async function understand(ctx: AppContext, input: UnderstandInput) {
   let understoodBy = "rules";
   if (ctx.ai.enabled) {
     try {
-      const r = await extractActions({ db: ctx.db, ai: ctx.ai, semantic: ctx.semantic, nag: ctx.nag }, transcript);
+      // Capture is interactive: a slow local model must not hold the preview
+      // hostage for the full AI timeout (90 s seen live). Past the budget the
+      // deterministic parser below answers instantly instead.
+      const r = await extractActions({ db: ctx.db, ai: ctx.ai, semantic: ctx.semantic, nag: ctx.nag }, transcript, { timeoutMs: ctx.config.CAPTURE_AI_TIMEOUT_SECONDS * 1000 });
       if (r.actions.length) {
         actions = r.actions;
         summary = r.summary;

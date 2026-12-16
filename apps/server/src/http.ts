@@ -1,3 +1,4 @@
+import compress from "@fastify/compress";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -23,7 +24,19 @@ export async function buildHttp(
     bodyLimit: 1024 * 1024,
     trustProxy: config.TRUST_PROXY,
   });
+  // Clients (and curl) send DELETE/POST with "content-type: application/json"
+  // and no body; Fastify's default parser 400s on that. Treat empty as {}.
+  app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
+    const text = (body as string).trim();
+    if (!text) return done(null, {});
+    try { done(null, JSON.parse(text)); } catch {
+      const e = new Error("That request body isn't valid JSON.") as Error & { statusCode?: number; code?: string };
+      e.statusCode = 400; e.code = "bad_json"; done(e, undefined);
+    }
+  });
   registerSecurityHeaders(app);
+  // gzip/br for the JS bundle and API JSON (threshold keeps tiny replies raw).
+  await app.register(compress, { global: true, threshold: 1024, encodings: ["br", "gzip", "deflate"] });
   const corsOrigins = [...new Set([...config.CORS_ORIGINS, "https://localhost", "capacitor://localhost"])];
   // methods must be explicit: @fastify/cors defaults to GET,HEAD,POST, so the
   // Android app's PUT /api/settings (and vault-sync upload) preflight failed and

@@ -184,6 +184,9 @@ export class AnthropicChat implements ChatBackend {
 /** Small FIFO semaphore with a bounded queue. */
 class Gate {
   private active = 0;
+  get activeCount(): number {
+    return this.active + this.waiting.length;
+  }
   private waiting: (() => void)[] = [];
   constructor(
     private max: number,
@@ -240,6 +243,11 @@ export class AiClient {
         this.cloud = new OpenAICompatibleChat(c.provider, base, model, c.apiKey, true, s.timeoutMs);
       }
     }
+  }
+
+  /** True while a chat generation is running/queued (embedding should yield). */
+  get busy(): boolean {
+    return this.gate.activeCount > 0;
   }
 
   get enabled(): boolean {

@@ -1,24 +1,36 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../lib/api";
-import { Board } from "../web/Board";
-import { CommandPalette } from "../web/CommandPalette";
 import { DailyNote } from "../web/DailyNote";
-import { Graph } from "../web/Graph";
-import { Notes } from "../web/Notes";
 import { AddSheet } from "./AddSheet";
-import { CaptureScreen } from "./CaptureScreen";
 import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
 import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets } from "./native";
 import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
 import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
-import { SettingsScreen } from "./SettingsScreen";
 import { TaskScreen } from "./TaskScreen";
 import { hint, Logo, ToastHost } from "./ui";
+
+// Heavy routes load on first visit, not in the first paint bundle.
+const Board = lazy(() => import("../web/Board").then((m) => ({ default: m.Board })));
+const CommandPalette = lazy(() => import("../web/CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const Graph = lazy(() => import("../web/Graph").then((m) => ({ default: m.Graph })));
+const Notes = lazy(() => import("../web/Notes").then((m) => ({ default: m.Notes })));
+const CaptureScreen = lazy(() => import("./CaptureScreen").then((m) => ({ default: m.CaptureScreen })));
+const SettingsScreen = lazy(() => import("./SettingsScreen").then((m) => ({ default: m.SettingsScreen })));
+
+function ScreenFallback() {
+  return (
+    <div className="flex flex-col gap-3 px-6 py-8" role="status" aria-label="Loading">
+      <div className="h-8 w-44 animate-pulse rounded-lg" style={{ background: "var(--tg-chip)" }} />
+      <div className="h-24 animate-pulse rounded-2xl" style={{ background: "var(--tg-chip)" }} />
+      <div className="h-24 animate-pulse rounded-2xl" style={{ background: "var(--tg-chip)" }} />
+    </div>
+  );
+}
 
 /**
  * The one app: same screens and words on the web and in Telegram.
@@ -99,6 +111,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
   }, [p.tg]);
 
   const content = (
+    <Suspense fallback={<ScreenFallback />}>
     <Routes>
       <Route index element={<TodayScreen />} />
       <Route path="today" element={<Navigate to={to("/")} replace />} />
@@ -126,6 +139,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       <Route path="inbox" element={<Navigate to={to("/upcoming")} replace />} />
       <Route path="*" element={<Navigate to={to("/")} replace />} />
     </Routes>
+    </Suspense>
   );
 
   return (
@@ -135,7 +149,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
           <div className="flex h-dvh w-full overflow-hidden">
             <Sidebar onSearch={() => setPalette(true)} onAdd={() => setAdding(true)} onSignOut={onSignOut} />
             <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-              <div className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-2 pt-7 lg:px-6">
+              <div className={`mx-auto flex w-full flex-1 flex-col px-2 pt-7 lg:px-6 ${/\/(board|map|notes)(\/|$)/.test(loc.pathname) ? "max-w-[1440px]" : "max-w-[920px]"}`}>
                 <BackBar />
                 {content}
               </div>
@@ -164,7 +178,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
           </div>
         )}
         <Welcome />
-        {!p.tg && <CommandPalette open={palette} onClose={() => setPalette(false)} />}
+        {!p.tg && palette && (<Suspense fallback={null}><CommandPalette open={palette} onClose={() => setPalette(false)} /></Suspense>)}
         {adding && <AddSheet onClose={() => setAdding(false)} />}
       </div>
     </ToastHost>
@@ -222,23 +236,23 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: 10 * 60_000 });
   const n = today.data ? today.data.attention.length + today.data.later.length : 0;
   const item = (to: string, label: string, Icon: typeof Sun, count?: number) => (
-    <NavLink to={to} end={to === "/"} className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)]" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600 } : { color: "var(--tg-fg-2)" })}>
+    <NavLink to={to} end={to === "/"} title={label} aria-label={label} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600 } : { color: "var(--tg-fg-2)" })}>
       <Icon size={17} aria-hidden style={{ color: "var(--tg-accent)" }} />
-      <span className="flex-1 truncate">{label}</span>
-      {count ? <span className="rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold leading-none" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>{count}</span> : null}
+      <span className="hidden flex-1 truncate lg:inline">{label}</span>
+      {count ? <span className="hidden rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold leading-none lg:inline" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>{count}</span> : null}
     </NavLink>
   );
   return (
-    <aside className="flex h-full w-60 flex-none flex-col border-r px-3 pb-3 pt-5 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
-      <div className="flex items-center gap-2.5 px-2 pb-5">
+    <aside className="flex h-full w-[68px] flex-none flex-col border-r px-2 pb-3 pt-5 lg:w-60 lg:px-3 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
+      <div className="flex items-center justify-center gap-2.5 px-2 pb-5 lg:justify-start">
         <Logo size={32} />
-        <span className="font-display text-[18px] font-extrabold tracking-tight">OmniCore</span>
+        <span className="hidden font-display text-[18px] font-extrabold tracking-tight lg:inline">OmniCore</span>
       </div>
       <button type="button" onClick={onAdd} className="mb-2 flex h-10 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
-        <Plus size={17} aria-hidden />New task
+        <Plus size={17} aria-hidden /><span className="hidden lg:inline">New task</span>
       </button>
-      <button type="button" onClick={onSearch} className="mb-4 flex min-h-11 items-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
-        <Search size={16} aria-hidden /><span className="flex-1 text-left">Search or ask</span><kbd className="text-[12px]">Ctrl K</kbd>
+      <button type="button" onClick={onSearch} className="mb-4 flex min-h-11 items-center justify-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
+        <Search size={16} aria-hidden /><span className="hidden flex-1 text-left lg:inline">Search or ask</span><kbd className="hidden text-[12px] lg:inline">Ctrl K</kbd>
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
         {([
@@ -247,7 +261,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
           ["Workspace", [["/notes", "Notes", NotebookPen], ["/board", "Board", LayoutGrid], ["/map", "Map", Network]]],
         ] as [string, [string, string, typeof Sun, number?][]][]).map(([group, items]) => (
           <div key={group} className="flex flex-col gap-0.5">
-            <h2 className="m-0 px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>{group}</h2>
+            <h2 className="m-0 hidden px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em] lg:block" style={{ color: "var(--tg-hint)" }}>{group}</h2>
             {items.map(([to, label, Icon, count]) => <span key={to} className="contents">{item(to, label, Icon, count)}</span>)}
           </div>
         ))}
@@ -256,13 +270,13 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         {item("/settings", "Settings", SettingsIcon)}
         {item("/help", "Help & guide", HelpCircle)}
         {onSignOut && (
-          <button type="button" onClick={onSignOut} className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)]" style={hint}>
-            <LogOut size={17} aria-hidden />Sign out
+          <button type="button" onClick={onSignOut} title="Sign out" aria-label="Sign out" className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={hint}>
+            <LogOut size={17} aria-hidden /><span className="hidden lg:inline">Sign out</span>
           </button>
         )}
       </nav>
       {version.data?.updateAvailable && (
-        <NavLink to="/settings" className="mt-2 rounded-[12px] px-3 py-2 text-[13px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
+        <NavLink to="/settings" className="mt-2 hidden rounded-[12px] px-3 py-2 text-[13px] lg:block" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
           Version {version.data.latest?.version} is available. How to update ›
         </NavLink>
       )}
@@ -308,7 +322,7 @@ function SearchScreen() {
   const navigate = useNavigate();
   const to = useTo();
   useBack(() => navigate(to("/more")));
-  return <CommandPalette open inline onClose={() => navigate(to("/more"))} />;
+  return (<Suspense fallback={<ScreenFallback />}><CommandPalette open inline onClose={() => navigate(to("/more"))} /></Suspense>);
 }
 
 /** Web sign-in, then the app. */

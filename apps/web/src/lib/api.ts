@@ -322,7 +322,7 @@ export function aiErrorText(e: unknown): string {
 export const queryClient = new QueryClient({
   defaultOptions: {
     // The nag engine and the vault watcher change data server-side; keep views fresh.
-    queries: { refetchInterval: 30_000, refetchOnWindowFocus: true, staleTime: 5_000, retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 2 },
+    queries: { refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 30_000, retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 2 },
   },
 });
 

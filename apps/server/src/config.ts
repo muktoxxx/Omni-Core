@@ -174,6 +174,7 @@ const Env = z.object({
   VAPID_SUBJECT: z.string().default("mailto:admin@example.com"),
   /** Give up on a model call after this long. */
   AI_TIMEOUT_SECONDS: z.coerce.number().int().min(5).default(90),
+  CAPTURE_AI_TIMEOUT_SECONDS: z.coerce.number().int().min(3).max(120).default(25),
   /** Model calls at once; extra requests queue (max 6) and then get 429. */
   AI_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   /** How often to re-embed changed notes and tasks. 0 disables the semantic index. */
