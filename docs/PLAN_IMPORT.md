@@ -3,7 +3,10 @@
 Import a whole plan — a project, dated tasks with booked start times, a habit,
 a weekly goal and notes — from one JSON file, instead of typing tasks one by one.
 
-**In the app:** Settings → *Import a plan* → choose the `.json` file. You get a
+**In the app:** Settings → Notes & sync → *Import / Export* → choose the `.json` file.
+That section also downloads a generated **example plan** and **JSON Schema**, and copies an
+**AI prompt** you can paste into any AI chat to generate a plan file — all three are generated
+from the plan schema in code, so they always match what import accepts. You get a
 preview (what is new, what already exists) and nothing is written until you tap
 **Add … tasks**.
 
@@ -58,6 +61,7 @@ Field rules:
 | `project.name` | Created as `projects/<slug>.md` if missing; tasks land in that note. A task may set its own `project` name to go elsewhere. |
 | `weeklyGoal` | Stored per project (`planWeeklyGoal:<slug>` in the settings table). There is no weekly-goal screen yet — put the target in a weekly-review task/note too if you want to see it. |
 | `habit.name` | Created if no habit with that name exists. |
+| `habit.template` / `habit.config` | Optional template (`prayer`, `reading`, `exercise`, `language`, `quran`, `water`, `sleep`, `coding`) and its settings (e.g. `dailyTarget`, `bookName`/`totalPages`, prayer `lat`/`lng`/`method`/`asrSchool`). The downloaded example shows a prayer habit; the schema lists every config field. |
 | `tasks[].title` | Plain text. No `#tags`, `!p1`, `📅` etc. inside the title — use the fields (titles become Markdown task lines, where those tokens mean metadata). Duplicate title+project inside one file is rejected. |
 | `tasks[].dueDate` / `dueTime` | `YYYY-MM-DD` / `HH:mm`, real calendar values. |
 | `tasks[].priority` | 1 (highest) – 4. |

@@ -10,7 +10,8 @@ import { isRealDate, isRealTime, listTasks, slugify, ValidationError, zonedToIns
 import { z } from "zod";
 import { setPlan, SESSION_LENGTHS } from "./antipro.js";
 import type { AppContext } from "./context.js";
-import { createHabit, listHabits } from "./daily.js";
+import { createHabit, HabitConfigSchema, HABIT_TEMPLATES, listHabits } from "./habits.js";
+import { PRAYER_METHODS } from "./prayer.js";
 
 const DateStr = z.string().refine(isRealDate, "not a real calendar date (YYYY-MM-DD)");
 const TimeStr = z.string().refine(isRealTime, "not a real time (HH:mm)");
@@ -58,7 +59,13 @@ export const PlanFileSchema = z.object({
     target: z.number().positive().max(100000),
     unit: z.string().trim().max(40).optional(),
   }).strict().optional(),
-  habit: z.object({ name: z.string().trim().min(1).max(80) }).strict().optional(),
+  habit: z.object({
+    name: z.string().trim().min(1).max(80),
+    /** Habit template to create (prayer, reading, …); omit for a plain tick habit. */
+    template: z.enum(HABIT_TEMPLATES).optional(),
+    /** Template settings (daily target, book, prayer location/method, …). */
+    config: HabitConfigSchema.optional(),
+  }).strict().optional(),
   tasks: z.array(PlanTaskSchema).min(1).max(500),
   notes: z.array(z.object({
     title: z.string().trim().min(1).max(200),
@@ -119,7 +126,7 @@ export interface PlanPreview {
   projectExists: boolean;
   timezone: string;
   tasks: { total: number; new: number; duplicates: number; duplicateTitles: string[]; firstDate: string | null; lastDate: string | null; bookedStarts: number };
-  habit: { name: string; exists: boolean } | null;
+  habit: { name: string; template: string | null; exists: boolean } | null;
   weeklyGoal: { label: string; target: number; unit?: string } | null;
   notes: { title: string; exists: boolean }[];
 }
@@ -145,7 +152,7 @@ export function previewPlan(ctx: AppContext, plan: PlanFile): PlanPreview {
       bookedStarts: plan.tasks.filter((t) => t.bookedStart).length,
     },
     habit: plan.habit
-      ? { name: plan.habit.name, exists: listHabits(ctx).some((h) => norm(h.name) === norm(plan.habit!.name)) }
+      ? { name: plan.habit.name, template: plan.habit.template ?? null, exists: listHabits(ctx).some((h) => norm(h.name) === norm(plan.habit!.name)) }
       : null,
     weeklyGoal: plan.weeklyGoal ?? null,
     notes: (plan.notes ?? []).map((n) => ({ title: n.title, exists: noteExists(ctx, n.title) })),
@@ -211,7 +218,7 @@ export async function importPlan(ctx: AppContext, plan: PlanFile): Promise<PlanI
 
   let habitCreated = false;
   if (plan.habit && !listHabits(ctx).some((h) => norm(h.name) === norm(plan.habit!.name))) {
-    createHabit(ctx, plan.habit.name);
+    createHabit(ctx, { name: plan.habit.name, template: plan.habit.template, config: plan.habit.config });
     habitCreated = true;
   }
 
@@ -242,4 +249,86 @@ export async function importPlan(ctx: AppContext, plan: PlanFile): Promise<PlanI
     notesCreated,
     notesSkippedExisting: notesSkipped,
   };
+}
+
+// ------------------------------------------------- generated format docs
+// The example, JSON Schema and AI prompt below are GENERATED from
+// PlanFileSchema (and the habit-template / prayer-method registries), so a
+// new field or template shows up in Settings -> Import/Export automatically.
+// Never hand-write a second copy of the format anywhere (see AGENTS.md).
+
+/** JSON Schema for the plan file, generated from the zod schema. */
+export function planFormatSchema(): Record<string, unknown> {
+  return z.toJSONSchema(PlanFileSchema) as Record<string, unknown>;
+}
+
+/** A complete example plan exercising every top-level field. Validated by tests. */
+export function planFormatExample(): PlanFile {
+  const example = {
+    kind: "omnicore-plan",
+    version: 1,
+    name: "Example plan — delete the parts you don't need",
+    description: "Generated from the plan schema in the app; every field shown is optional except kind, version, name, project and tasks.",
+    timezone: "Asia/Riyadh",
+    project: { name: "Example Project" },
+    weeklyGoal: { label: "Lessons finished", target: 12, unit: "lessons/week" },
+    habit: {
+      name: "Prayer",
+      template: "prayer",
+      config: {
+        dailyTarget: 5, lat: 21.4225, lng: 39.8262, locationLabel: "Makkah",
+        method: "umm-al-qura", asrSchool: "shafii", adhanTone: true,
+        reminders: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+        silent: { fajr: false },
+      },
+    },
+    tasks: [
+      {
+        title: "Day 1: first lesson + lab",
+        project: "Example Project",
+        dueDate: "2027-01-04",
+        dueTime: "21:30",
+        priority: 2,
+        tags: ["lesson"],
+        bookedStart: {
+          date: "2027-01-04", time: "19:00", timezone: "Asia/Riyadh",
+          sessionMinutes: 50, trigger: "After dinner", firstStep: "Open the Day 1 video",
+        },
+        note: "Learned: / Got stuck on: / Lab:",
+      },
+    ],
+    notes: [{ title: "Example plan — how this works", content: "# How this works\nTwo lessons a day, Fridays off." }],
+  };
+  return parsePlanFile(example);
+}
+
+/**
+ * Copy-paste prompt for any AI chat to generate a plan file. Built from the
+ * schema's field lists + the generated JSON Schema, so it cannot go stale
+ * when the format grows.
+ */
+export function planAiPrompt(): string {
+  const top = Object.keys(PlanFileSchema.shape);
+  const task = Object.keys(PlanTaskSchema.shape);
+  const habit = Object.keys((PlanFileSchema.shape.habit as z.ZodOptional<z.ZodObject>).unwrap().shape);
+  const config = Object.keys(HabitConfigSchema.shape);
+  return [
+    "Write an OmniCore plan file: a single JSON object I can import into the OmniCore app (Settings -> Import a plan). Output ONLY the JSON, no explanation.",
+    "",
+    `Top-level fields: ${top.join(", ")}.`,
+    `kind must be "omnicore-plan" and version must be 1. name and project.name are required; tasks must contain at least one task. Unknown fields are rejected, so use only the fields listed here.`,
+    `Each task may use: ${task.join(", ")}.`,
+    "Task rules: title is plain text with NO #tags, !p1-!p4, emoji date tokens or trailing ^anchor inside it (use the tags/priority/dueDate fields). dueDate is YYYY-MM-DD and must be a real calendar date; dueTime and bookedStart.time are HH:mm (24h). priority is 1 (highest) to 4. tags use letters, numbers, _ / - only. bookedStart.sessionMinutes must be one of 5, 10, 25, 50. bookedStart.timezone and the top-level timezone are IANA names like Asia/Riyadh. No two tasks may share the same title in the same project. Limits: at most 500 tasks and 50 notes.",
+    `The optional habit may use: ${habit.join(", ")}. template is one of: ${HABIT_TEMPLATES.join(", ")} (omit template for a plain tick habit). habit.config may use: ${config.join(", ")}.`,
+    `For a prayer habit, config.method is one of: ${Object.keys(PRAYER_METHODS).join(", ")}; config.asrSchool is "shafii" or "hanafi"; config.lat/lng are the prayer location coordinates. For reading, set config.bookName, config.totalPages and config.dailyTarget (pages per day). dailyTarget is the amount that counts as done for a day, in config.unit (pages, minutes, glasses, hours...).`,
+    "notes[] items have title and content (Markdown). weeklyGoal has label, target and optional unit.",
+    "",
+    "Example of a valid file:",
+    JSON.stringify(planFormatExample(), null, 2),
+    "",
+    "JSON Schema for the format:",
+    JSON.stringify(planFormatSchema()),
+    "",
+    "My plan: [describe your goal, dates, days off, daily start time and timezone here]",
+  ].join("\n");
 }

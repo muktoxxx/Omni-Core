@@ -52,7 +52,10 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | GET/POST | `/api/notifications/vapid` · `/subscribe` · `/unsubscribe` · `/test` | Web Push setup + test |
 | GET | `/api/agenda?days=` · `/api/focus` · `/api/triage` · `/api/review` | daily-use views |
 | POST | `/api/focus/session` | `{ title, minutes, completed, taskId? }` |
-| GET/POST/DELETE | `/api/habits`, `/api/habits/:id/tick` | habit streaks |
+| GET/POST/DELETE | `/api/habits`, `/api/habits/:id/tick` | habits (templates + custom), streaks |
+| POST/PUT | `/api/habits/:id/log`, `/api/habits/:id` | log an amount today; update name/config |
+| POST | `/api/habits/:id/prayer`, `/api/habits/:id/qada/clear` | mark a prayer prayed; clear one qada |
+| GET | `/api/plan/format`, `/api/plan/example.json`, `/api/plan/schema.json` | plan format generated from the schema (example + JSON Schema + AI prompt) |
 | GET | `/api/export.json` · `/api/calendar.ics` | one-tap export · calendar file |
 | GET/POST | `/api/version` · `/api/version/check` | current vs latest GitHub release (incl. APK asset) · check now |
 

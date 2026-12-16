@@ -107,6 +107,13 @@ editing core before `npm test -w @omnicore/server`.
 8. **Time zones.** "Today" is always `todayInTz(config.TIMEZONE)`. Never use `new Date().toISOString().slice(0,10)` for a local date. There's a test for the midnight–03:00 bug.
 9. **Settings** are added only in `apps/server/src/config.ts`, with a `/** doc comment */`. Then add them to `.env.example` and regenerate `docs/CONFIGURATION.md`.
 10. **Migrations** are new numbered files in `packages/core/migrations/`. Never edit an applied one. `scripts/update.sh` notices migrations and restores the pre-update DB on rollback.
+12. **Plan format is generated, never hand-copied.** The plan example, JSON Schema and
+    copy-paste AI prompt (Settings → Import / Export, `GET /api/plan/format`) are generated
+    from `PlanFileSchema` in `apps/server/src/plan-import.ts` (plus the habit-template and
+    prayer-method registries). When you add a plan/habit field or template, extend the zod
+    schema and the generated example in that one file — do not write a second copy of the
+    format in docs, UI text or prompts. Tests assert the example validates and the prompt
+    names every top-level field; keep them passing.
 11. **`.gitignore`**: anchor top-level folders (`/vault/`, `/data/`). An unanchored `vault/` once hid `packages/core/src/vault/` from git.
 
 ## Definition of done

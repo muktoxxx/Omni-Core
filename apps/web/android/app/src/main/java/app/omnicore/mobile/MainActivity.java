@@ -40,7 +40,19 @@ public class MainActivity extends BridgeActivity {
         // Pin text zoom: a system font-size scale leaking into the WebView
         // also scales its text-selection handles/magnifier (giant blobs).
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().getSettings().setTextZoom(100);
+            android.webkit.WebView webView = getBridge().getWebView();
+            webView.getSettings().setTextZoom(100);
+            // Password managers (Samsung Pass, Proton Pass, Norton, Google, …)
+            // only offer save/autofill when the WebView opts into the Android
+            // autofill framework; the login form carries the standard
+            // autocomplete=username/current-password hints they read.
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+            }
+            // Deprecated since API 26 but still honoured by some managers'
+            // WebView heuristics; harmless where ignored.
+            //noinspection deprecation
+            webView.getSettings().setSaveFormData(true);
         }
         SharedPreferences prefs = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE);
         applySystemBars(prefs.getBoolean("dark", false));

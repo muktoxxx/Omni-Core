@@ -109,6 +109,40 @@ public class OmniNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Password-manager save prompt via Android Credential Manager (14+).
+     * The system picker shows the user's own manager (Samsung Pass, Proton
+     * Pass, Norton, Google, …). Older Android / no manager: resolves
+     * saved=false and WebView autofill hints are the fallback.
+     */
+    @PluginMethod
+    public void savePasswordCredential(PluginCall call) {
+        String username = call.getString("username", "");
+        String password = call.getString("password", "");
+        if (Build.VERSION.SDK_INT < 34 || username == null || username.isEmpty()
+                || password == null || password.isEmpty()) {
+            JSObject ret = new JSObject(); ret.put("saved", false); call.resolve(ret); return;
+        }
+        getActivity().runOnUiThread(() ->
+            CredentialBridge.save(getActivity(), username, password, saved ->
+                getActivity().runOnUiThread(() -> {
+                    JSObject ret = new JSObject(); ret.put("saved", saved); call.resolve(ret);
+                })));
+    }
+
+    /** Saved-password picker via Credential Manager; resolves {} if none. */
+    @PluginMethod
+    public void getPasswordCredential(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 34) { call.resolve(new JSObject()); return; }
+        getActivity().runOnUiThread(() ->
+            CredentialBridge.get(getActivity(), cred ->
+                getActivity().runOnUiThread(() -> {
+                    JSObject ret = new JSObject();
+                    if (cred != null) { ret.put("username", cred[0]); ret.put("password", cred[1]); }
+                    call.resolve(ret);
+                })));
+    }
+
     @PluginMethod
     public void consumeLaunch(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(LAUNCH_PREFS, Context.MODE_PRIVATE);

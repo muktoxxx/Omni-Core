@@ -488,6 +488,33 @@ await c.run("reminders_log records chat + message ids; tapping a reminder acknow
   assert(row.ack_at, "not acknowledged");
 });
 
+// ---------------------------------------------------------------- G
+c.group("G. Habit templates, prayer, generated plan format");
+await c.run("prayer template: times calculated, marking counts, schedule carries reminders", async () => {
+  const created = await api.post("/api/habits", { template: "prayer", config: { lat: 21.4225, lng: 39.8262, locationLabel: "Makkah" } });
+  eq(created.status, 201);
+  const h = created.json.habits.find((x) => x.template === "prayer");
+  assert(h.prayer.times.length === 5 && /^\d{2}:\d{2}$/.test(h.prayer.times[0].time), "five calculated times");
+  const marked = await api.post(`/api/habits/${h.id}/prayer`, { prayer: "fajr", prayed: true });
+  eq(marked.json.habits.find((x) => x.id === h.id).todayValue, 1);
+  const schedule = (await api.get("/api/notifications/schedule")).json.schedule;
+  assert(schedule.some((x) => x.url === "/habits"), "prayer reminders in phone schedule");
+});
+await c.run("reading template logs pages toward book progress", async () => {
+  const created = await api.post("/api/habits", { template: "reading", config: { bookName: "E2E Book", totalPages: 100, dailyTarget: 10 } });
+  const h = created.json.habits.find((x) => x.template === "reading");
+  const logged = await api.post(`/api/habits/${h.id}/log`, { amount: 25 });
+  const after = logged.json.habits.find((x) => x.id === h.id);
+  eq([after.todayValue, after.doneToday, after.progressPct], [25, true, 25]);
+});
+await c.run("plan format example/schema/prompt are generated and consistent", async () => {
+  const fmt = (await api.get("/api/plan/format")).json;
+  eq(fmt.example.kind, "omnicore-plan");
+  assert(fmt.prompt.includes("habit") && fmt.prompt.includes("prayer"), "prompt covers fields + templates");
+  const preview = await api.post("/api/plan/preview", fmt.example);
+  eq(preview.status, 200);
+});
+
 // ---------------------------------------------------------------- F
 c.group("F. Restart, persistence, morning digest");
 const countBefore = (await all()).length;

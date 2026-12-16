@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, refreshAll, savedServer } from "../lib/api";
 import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
 import { Logo } from "../app/ui";
-import { importNativeConnection, isNative, nativeConnectionBackup, pickNativeConnection, saveNativeConnection } from "../app/native";
+import { importNativeConnection, isNative, nativeConnectionBackup, offerSaveCredential, pickNativeConnection, saveNativeConnection, savedPasswordCredential } from "../app/native";
 
 type Mode = "password" | "token" | "setup";
 const input = "min-h-12 w-full rounded-[12px] border border-line bg-raised px-4 py-3 text-[16px] text-fg outline-none focus:border-accent";
@@ -78,6 +78,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         await signInToken(base, token);
       } else if (mode === "password") {
         const r = await api.loginPassword(username.trim(), password, base);
+        await offerSaveCredential(username.trim(), password);
         await finish(base, r.sessionToken);
       } else {
         if (password !== confirm) {
@@ -85,6 +86,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           return;
         }
         const r = await api.setupUser(username.trim(), password, token.trim(), base);
+        await offerSaveCredential(username.trim(), password);
         await finish(base, r.sessionToken);
       }
     } catch (err) {
@@ -168,7 +170,7 @@ export function Login({ onDone }: { onDone: () => void }) {
 
   return (
     <main ref={shellRef} className="login-shell tg">
-      <form onSubmit={submit} className="login-card flex w-full flex-col gap-3 rounded-[22px] bg-panel p-5 sm:p-7" style={{ boxShadow: "var(--tg-ring)" }}>
+      <form method="post" action="#" onSubmit={submit} className="login-card flex w-full flex-col gap-3 rounded-[22px] bg-panel p-5 sm:p-7" style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5">
           <Logo size={36} />
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
@@ -176,24 +178,24 @@ export function Login({ onDone }: { onDone: () => void }) {
         <label htmlFor="server" className={label}>
           Server address <span className="font-normal text-muted">(Android app only — leave empty in a browser)</span>
         </label>
-        <input id="server" type="text" inputMode="url" autoComplete="url" placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} onFocus={keepVisible} />
+        <input id="server" name="server" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} onFocus={keepVisible} />
 
         {mode !== "token" && (
           <>
             <label htmlFor="username" className={label}>{mode === "setup" ? "Choose a username" : "Username"}</label>
-            <input id="username" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="username" name="username" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} className={input} onFocus={keepVisible} />
             <label htmlFor="password" className={label}>{mode === "setup" ? "Choose a password (10+ characters)" : "Password"}</label>
-            <input id="password" type="password" autoComplete={mode === "setup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="password" name="password" type="password" autoComplete={mode === "setup" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className={input} onFocus={keepVisible} />
           </>
         )}
         {mode === "setup" && (
           <>
             <label htmlFor="confirm" className={label}>Repeat password</label>
-            <input id="confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="confirm" name="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} onFocus={keepVisible} />
             <label htmlFor="token" className={label}>
               Current API token <span className="font-normal text-muted">(proves this server is yours)</span>
             </label>
-            <input id="token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="token" name="api-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
             <p className="m-0 text-[13.5px] leading-snug text-muted">
               Find it on your server: <code className="font-mono">cat data/api-token</code> (or <code className="font-mono">API_TOKEN</code> in <code className="font-mono">.env</code>). After this, you sign in with your username and password; the token stays for scripts and giving someone read-only access.
             </p>
@@ -202,13 +204,23 @@ export function Login({ onDone }: { onDone: () => void }) {
         {mode === "token" && (
           <>
             <label htmlFor="token" className={label}>API token</label>
-            <input id="token" type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
+            <input id="token" name="password" type="password" autoComplete="current-password" value={token} onChange={(e) => setToken(e.target.value)} className={input} onFocus={keepVisible} />
             <p className="m-0 text-[13.5px] leading-snug text-muted">
               Find it on your server: <code className="font-mono">cat data/api-token</code> (or <code className="font-mono">API_TOKEN</code> in <code className="font-mono">.env</code> if you set one).
             </p>
           </>
         )}
         {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}
+        {isNative() && mode === "password" && (
+          <button type="button" className="h-11 rounded-[14px] text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}
+            onClick={async () => {
+              const cred = await savedPasswordCredential();
+              if (cred) { setUsername(cred.username); setPassword(cred.password); setError(""); }
+              else setError("No saved password found for OmniCore in your password manager yet — sign in once and you'll be asked to save it.");
+            }}>
+            Use saved password
+          </button>
+        )}
         <button type="submit" disabled={!canSubmit} className="h-12 rounded-[14px] bg-accent text-[16px] font-semibold text-[var(--tg-accent-fg)] disabled:opacity-50">
           {mode === "setup" ? "Create account" : "Sign in"}
         </button>

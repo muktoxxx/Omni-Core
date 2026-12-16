@@ -11,6 +11,7 @@ import * as webpush from "web-push";
 import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import type { DuePrompt } from "./antipro.js";
+import { prayerScheduleEntries } from "./habits.js";
 
 /**
  * VAPID keys: .env wins when both are set; otherwise a pair is generated once
@@ -142,7 +143,19 @@ export function notificationSchedule(ctx: AppContext) {
       out.push({ id: idFor(t.id, 1), taskId: t.id, title: `Due now: ${t.title}`, body: "Tap to open, snooze, or mark done.", at: due.toISOString(), url: `/task/${t.id}` });
     }
   }
-  return { prefs, schedule: out.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 200) };
+  // Prayer reminders (per-prayer toggles honoured in habits.ts) ride the same
+  // schedule; silent ones are flagged so the phone can post them quietly.
+  for (const e of prayerScheduleEntries(ctx)) {
+    out.push({
+      id: idFor(`${e.habitId}:${e.prayer}:${e.at.slice(0, 10)}`, e.kind === "unmarked" ? 3 : 2),
+      taskId: e.habitId,
+      title: e.kind === "unmarked" ? "Any unmarked prayers today?" : `${e.label} time`,
+      body: e.kind === "unmarked" ? "Tap to mark today's prayers — missed ones become qada." : `It's time for ${e.label}. Tap to mark it prayed.`,
+      at: e.at, url: "/habits",
+      ...(e.silent ? { silent: true } : {}),
+    } as (typeof out)[number]);
+  }
+  return { prefs, schedule: out.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 300) };
 }
 
 function log(ctx: AppContext, channel: string, title: string, body: string, ok: boolean, taskId?: string) {
@@ -176,7 +189,7 @@ export function webPushOptions(taskId?: string): { TTL: number; urgency: "high";
 }
 
 /** Send a Web Push to every subscribed browser. Returns how many accepted it. */
-export async function sendWebPush(ctx: AppContext, title: string, body: string, url = "/", taskId?: string): Promise<{ sent: number; configured: boolean }> {
+export async function sendWebPush(ctx: AppContext, title: string, body: string, url = "/", taskId?: string, opts: { silent?: boolean } = {}): Promise<{ sent: number; configured: boolean }> {
   ensureVapidKeys(ctx.config);
   const { VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: priv, VAPID_SUBJECT: subject } = ctx.config;
   if (!pub || !priv) return { sent: 0, configured: false };
@@ -187,7 +200,7 @@ export async function sendWebPush(ctx: AppContext, title: string, body: string, 
     try {
       await webpush.sendNotification(
         { endpoint: row.endpoint, keys: JSON.parse(row.keys) as { p256dh: string; auth: string } },
-        JSON.stringify({ title, body, url, tag: taskId ? `omnicore-${taskId}` : "omnicore" }),
+        JSON.stringify({ title, body, url, tag: taskId ? `omnicore-${taskId}` : "omnicore", ...(opts.silent ? { silent: true } : {}) }),
         webPushOptions(taskId),
       );
       sent++;

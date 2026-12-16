@@ -151,7 +151,32 @@ export interface NotificationCenter {
   history: { id: string; channel: string; title: string; body: string | null; sentAt: string; ok: number }[];
   telegramHistory: { id: string; channel: string; title: string; sentAt: string }[];
 }
-export interface Habit { id: string; name: string; doneToday: boolean; streak: number; totalDays: number; last7: { date: string; done: boolean }[] }
+export type HabitTemplate = "prayer" | "reading" | "exercise" | "language" | "quran" | "water" | "sleep" | "coding";
+export type PrayerKey = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
+export interface HabitConfig {
+  unit?: string; dailyTarget?: number;
+  bookName?: string; totalPages?: number; exerciseType?: string; language?: string;
+  quranUnit?: "pages" | "ayahs"; bedtime?: string;
+  lat?: number; lng?: number; locationLabel?: string;
+  method?: string; asrSchool?: "shafii" | "hanafi";
+  reminders?: Partial<Record<PrayerKey, boolean>>; silent?: Partial<Record<PrayerKey, boolean>>;
+  adhanTone?: boolean;
+}
+export interface PrayerState {
+  needsLocation: boolean; date: string; isFriday: boolean; locationLabel: string | null;
+  method: string; asrSchool: string; sunrise: string | null;
+  times: { key: PrayerKey; label: string; time: string | null; at: string | null; prayed: boolean; reminder: boolean; silent: boolean }[];
+  nextPrayer: { key: PrayerKey; label: string; time: string } | null;
+  unmarkedAfterIsha: boolean; unmarked: PrayerKey[];
+  qada: { key: PrayerKey; label: string; count: number }[]; qadaTotal: number;
+}
+export interface Habit {
+  id: string; name: string; doneToday: boolean; streak: number; totalDays: number;
+  last7: { date: string; done: boolean; value?: number }[];
+  template?: HabitTemplate | null; config?: HabitConfig; unit?: string | null;
+  dailyTarget?: number; todayValue?: number; totalValue?: number; progressPct?: number | null;
+  prayer?: PrayerState | null;
+}
 
 export interface TaskPlan {
   taskId: string; startAt: string | null; sessionMinutes: number;

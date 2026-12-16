@@ -1,6 +1,6 @@
 /* OmniCore service worker: offline app shell, Web Push display, update prompt.
    API calls are never cached — your data always comes from your server. */
-const CACHE = "omnicore-shell-v0.8.25";
+const CACHE = "omnicore-shell-v0.8.28";
 const ICON = "/icon-192.png?v=0.8.25";
 const BADGE = "/badge-96.png?v=0.8.25";
 
@@ -51,6 +51,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(data.title, {
     body: data.body, icon: ICON, badge: BADGE, tag: data.tag || "omnicore", renotify: true,
     requireInteraction: true, timestamp: Date.now(), data: { url: data.url },
+    // Silent prayers notify without sound/vibration; renotify must be off then.
+    ...(data.silent ? { silent: true, renotify: false } : {}),
   }));
 });
 

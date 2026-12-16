@@ -5,6 +5,9 @@
  */
 import { addDays, listTasks, todayInTz } from "@omnicore/core";
 import type { AppContext } from "./context.js";
+import { listHabits } from "./habits.js";
+
+export { createHabit, deleteHabit, listHabits, tickHabit } from "./habits.js";
 
 function open(ctx: AppContext) {
   return listTasks(ctx.db, { limit: 2000 }).filter((t) => t.status !== "done" && t.status !== "cancelled" && !t.parentTaskId);
@@ -106,43 +109,6 @@ export function dailyReview(ctx: AppContext) {
       ? `You finished ${doneToday.length} thing${doneToday.length > 1 ? "s" : ""} today. Anything to log before tomorrow?`
       : "Nothing marked done today — log what actually happened, it still counts.",
   };
-}
-
-// ---------------------------------------------------------------- habits
-export function listHabits(ctx: AppContext) {
-  const today = todayInTz(ctx.config.TIMEZONE);
-  const habits = ctx.db.$client.prepare("SELECT id, name, created_at AS createdAt FROM habits WHERE archived = 0 ORDER BY created_at").all() as
-    { id: string; name: string; createdAt: string }[];
-  return habits.map((h) => {
-    const days = (ctx.db.$client.prepare("SELECT day FROM habit_days WHERE habit_id = ? ORDER BY day DESC").all(h.id) as { day: string }[]).map((r) => r.day);
-    const set = new Set(days);
-    let streak = 0;
-    let cursor = set.has(today) ? today : addDays(today, -1);
-    while (set.has(cursor)) { streak++; cursor = addDays(cursor, -1); }
-    return {
-      ...h,
-      doneToday: set.has(today),
-      streak,
-      totalDays: days.length,
-      last7: Array.from({ length: 7 }, (_, i) => { const d = addDays(today, i - 6); return { date: d, done: set.has(d) }; }),
-    };
-  });
-}
-export function createHabit(ctx: AppContext, name: string) {
-  const id = `hab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  ctx.db.$client.prepare("INSERT INTO habits(id, name, created_at) VALUES (?, ?, ?)").run(id, name.slice(0, 80), new Date().toISOString());
-  return listHabits(ctx);
-}
-export function tickHabit(ctx: AppContext, id: string, day?: string) {
-  const date = day ?? todayInTz(ctx.config.TIMEZONE);
-  const existing = ctx.db.$client.prepare("SELECT day FROM habit_days WHERE habit_id = ? AND day = ?").get(id, date);
-  if (existing) ctx.db.$client.prepare("DELETE FROM habit_days WHERE habit_id = ? AND day = ?").run(id, date);
-  else ctx.db.$client.prepare("INSERT OR IGNORE INTO habit_days(habit_id, day) VALUES (?, ?)").run(id, date);
-  return listHabits(ctx);
-}
-export function deleteHabit(ctx: AppContext, id: string) {
-  ctx.db.$client.prepare("UPDATE habits SET archived = 1 WHERE id = ?").run(id);
-  return listHabits(ctx);
 }
 
 /** One-tap export: everything as JSON (the vault itself is already plain Markdown files). */

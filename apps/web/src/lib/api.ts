@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
-import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -72,7 +72,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 export interface PlanPreview {
   name: string; project: string; projectExists: boolean; timezone: string;
   tasks: { total: number; new: number; duplicates: number; duplicateTitles: string[]; firstDate: string | null; lastDate: string | null; bookedStarts: number };
-  habit: { name: string; exists: boolean } | null;
+  habit: { name: string; template: string | null; exists: boolean } | null;
   weeklyGoal: { label: string; target: number; unit?: string } | null;
   notes: { title: string; exists: boolean }[];
 }
@@ -285,10 +285,20 @@ export const api = {
   shieldStatus: () => req<ShieldStatus>("GET", "/shield/status"),
   syncShieldAttempts: (attempts: { packageName: string; label?: string; action: string; taskTitle?: string; earnedSpent?: number; at?: string }[]) =>
     req<ShieldStatus>("POST", "/shield/attempts", { attempts }),
-  habits: () => req<{ habits: Habit[] }>("GET", "/habits"),
-  createHabit: (name: string) => req<{ habits: Habit[] }>("POST", "/habits", { name }),
+  habits: () => req<{ habits: Habit[]; templates: HabitTemplate[]; cities: { name: string; lat: number; lng: number }[] }>("GET", "/habits"),
+  createHabit: (input: string | { name?: string; template?: HabitTemplate; config?: HabitConfig }) =>
+    req<{ habits: Habit[] }>("POST", "/habits", typeof input === "string" ? { name: input } : input),
   tickHabit: (id: string) => req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/tick`),
+  logHabit: (id: string, amount: number, mode: "add" | "set" = "add") =>
+    req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/log`, { amount, mode }),
+  updateHabit: (id: string, patch: { name?: string; config?: HabitConfig }) =>
+    req<{ habits: Habit[] }>("PUT", `/habits/${encodeURIComponent(id)}`, patch),
+  markPrayer: (id: string, prayer: PrayerKey, prayed: boolean) =>
+    req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/prayer`, { prayer, prayed }),
+  clearQada: (id: string, prayer: PrayerKey) =>
+    req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/qada/clear`, { prayer }),
   deleteHabit: (id: string) => req<{ habits: Habit[] }>("DELETE", `/habits/${encodeURIComponent(id)}`),
+  planFormat: () => req<{ example: unknown; schema: unknown; prompt: string }>("GET", "/plan/format"),
   previewPlan: (plan: unknown) => req<{ preview: PlanPreview }>("POST", "/plan/preview", plan),
   importPlan: (plan: unknown) => req<{ result: PlanImportResult }>("POST", "/plan/import", plan),
   // Vault sync (device Obsidian folder <-> server vault; engine in lib/vaultSync.ts)
@@ -298,6 +308,14 @@ export const api = {
   vaultSyncUpload: (path: string, contentBase64: string, baseHash: string | null) =>
     req<VaultSyncMeta & { unchanged: boolean }>("PUT", "/vault-sync/file", { path, contentBase64, baseHash }),
   checkVersion: () => req<VersionInfo>("POST", "/version/check"),
+  downloadFile: async (path: string, filename: string) => {
+    const token = store.get("oc-token");
+    const res = await fetch(`${serverUrl()}/api${path}`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
+    if (!res.ok) throw new ApiError(res.status, null);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
   downloadExport: async () => {
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });

@@ -10,6 +10,8 @@ interface OmniNativePlugin {
   syncWidget(opts: { json: string }): Promise<void>;
   consumeLaunch(): Promise<{ action?: string; text?: string }>;
   startSpeech(opts: { language?: string }): Promise<{ transcript: string }>;
+  savePasswordCredential(opts: { username: string; password: string }): Promise<{ saved: boolean }>;
+  getPasswordCredential(): Promise<{ username?: string; password?: string }>;
 }
 const OmniNative = registerPlugin<OmniNativePlugin>("OmniNative");
 
@@ -23,6 +25,36 @@ export const isNative = () => Capacitor.isNativePlatform();
 export function setNativeSystemBars(dark: boolean) {
   if (!isNative()) return;
   void OmniNative.setSystemBars({ dark }).catch(() => undefined);
+}
+
+/**
+ * Offer the login to the user's password manager — whichever one that is
+ * (Samsung Pass, Proton Pass, Norton, Google Password Manager, …).
+ * Android app: system Credential Manager (14+). Browser: Credential
+ * Management API. Both are manager-agnostic; the form's standard
+ * autocomplete hints are the fallback everywhere else. Never blocks login.
+ */
+export async function offerSaveCredential(username: string, password: string): Promise<void> {
+  if (!username || !password) return;
+  try {
+    if (isNative()) {
+      await OmniNative.savePasswordCredential({ username, password });
+      return;
+    }
+    const PC = (window as unknown as { PasswordCredential?: new (init: { id: string; password: string; name: string }) => Credential }).PasswordCredential;
+    if (PC && navigator.credentials?.store) {
+      await navigator.credentials.store(new PC({ id: username, password, name: username }));
+    }
+  } catch { /* user dismissed, or no manager — login proceeds regardless */ }
+}
+
+/** Saved login from the system picker (Android app), or null. */
+export async function savedPasswordCredential(): Promise<{ username: string; password: string } | null> {
+  if (!isNative()) return null;
+  try {
+    const r = await OmniNative.getPasswordCredential();
+    return r.username && r.password ? { username: r.username, password: r.password } : null;
+  } catch { return null; }
 }
 
 /** Schedule phone notifications from the server's plan; replaces the previous set. */

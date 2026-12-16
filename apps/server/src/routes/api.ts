@@ -47,7 +47,9 @@ import {
 import type { AppContext } from "../context.js";
 import { SettingError } from "../settings.js";
 import { backupNow, listBackups } from "../snapshot.js";
-import { importPlan, parsePlanFile, previewPlan } from "../plan-import.js";
+import { importPlan, parsePlanFile, planAiPrompt, planFormatExample, planFormatSchema, previewPlan } from "../plan-import.js";
+import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, updateHabit } from "../habits.js";
+import { PRESET_CITIES } from "../prayer.js";
 import { getMiniAppUrl } from "../telegram/format.js";
 import { AuthGate, isLoopback, tokenMatches } from "../security.js";
 import {
@@ -74,7 +76,7 @@ import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
 import { checkForUpdate, updateCheckStale, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
 import { ensureVapidKeys, notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
-import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
+import { agenda, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
 import { checkIn, getPlan, later, packOverview, recordShieldAttempts, setPlan, shieldStatus, snoozeHistory, spendScroll, startNow, startSession, tomorrowPreview } from "../antipro.js";
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
 import { InkError, loadInkDoc, loadInkPng, saveInk, SaveInkBody } from "../ink.js";
@@ -804,15 +806,41 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.post("/shield/spend", async (req) => spendScroll(ctx, z.object({ minutes: z.number().int().min(0).max(600) }).parse(req.body).minutes));
 
     api.get("/review", async () => dailyReview(ctx));
-    api.get("/habits", async () => ({ habits: listHabits(ctx) }));
-    api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabit(ctx, z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body).name) }));
+    api.get("/habits", async () => ({ habits: listHabits(ctx), templates: HABIT_TEMPLATES, cities: PRESET_CITIES }));
+    api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabitFull(ctx, z.object({
+      name: z.string().trim().min(1).max(80).optional(),
+      template: z.enum(HABIT_TEMPLATES).optional(),
+      config: HabitConfigSchema.optional(),
+    }).strict().parse(req.body ?? {})) }));
     api.post<{ Params: { id: string } }>("/habits/:id/tick", async (req) => ({ habits: tickHabit(ctx, req.params.id) }));
+    api.post<{ Params: { id: string } }>("/habits/:id/log", async (req) => {
+      const body = z.object({ amount: z.number().min(-100_000).max(100_000), mode: z.enum(["add", "set"]).default("add") }).strict().parse(req.body);
+      return { habits: logHabit(ctx, req.params.id, body.amount, body.mode) };
+    });
+    api.put<{ Params: { id: string } }>("/habits/:id", async (req) => {
+      const body = z.object({ name: z.string().trim().min(1).max(80).optional(), config: HabitConfigSchema.optional() }).strict().parse(req.body ?? {});
+      return { habits: updateHabit(ctx, req.params.id, body) };
+    });
+    api.post<{ Params: { id: string } }>("/habits/:id/prayer", async (req) => {
+      const body = z.object({ prayer: z.enum(["fajr", "dhuhr", "asr", "maghrib", "isha"]), prayed: z.boolean() }).strict().parse(req.body);
+      return { habits: markPrayer(ctx, req.params.id, body.prayer, body.prayed) };
+    });
+    api.post<{ Params: { id: string } }>("/habits/:id/qada/clear", async (req) => {
+      const body = z.object({ prayer: z.enum(["fajr", "dhuhr", "asr", "maghrib", "isha"]) }).strict().parse(req.body);
+      return { habits: clearQada(ctx, req.params.id, body.prayer) };
+    });
     api.delete<{ Params: { id: string } }>("/habits/:id", async (req) => ({ habits: deleteHabit(ctx, req.params.id) }));
     // --- plan import: preview first, then apply (docs/PLAN_IMPORT.md)
     api.post("/plan/preview", { bodyLimit: 2 * 1024 * 1024 }, async (req) =>
       ({ preview: previewPlan(ctx, parsePlanFile(req.body)) }));
     api.post("/plan/import", { bodyLimit: 2 * 1024 * 1024 }, async (req) =>
       ({ result: await importPlan(ctx, parsePlanFile(req.body)) }));
+    // Plan format, generated from the schema (single source; see plan-import.ts).
+    api.get("/plan/format", async () => ({ example: planFormatExample(), schema: planFormatSchema(), prompt: planAiPrompt() }));
+    api.get("/plan/example.json", async (_req, reply) =>
+      reply.type("application/json").header("content-disposition", 'attachment; filename="omnicore-plan-example.json"').send(JSON.stringify(planFormatExample(), null, 2)));
+    api.get("/plan/schema.json", async (_req, reply) =>
+      reply.type("application/json").header("content-disposition", 'attachment; filename="omnicore-plan-schema.json"').send(JSON.stringify(planFormatSchema(), null, 2)));
     api.get("/export.json", async (_req, reply) =>
       reply.type("application/json").header("content-disposition", 'attachment; filename="omnicore-export.json"').send(JSON.stringify(exportAll(ctx), null, 2)));
     api.post("/version/check", async () => {

@@ -118,6 +118,23 @@ The quick-add box understands `!p1`, `@tomorrow 10:00`, `#tag` and `#project/slu
 
 Editing a note checks the file's checksum first. If Obsidian changed the file in the meantime, the save is refused rather than overwriting it.
 
+**Habits** (More → Habits): add from a template — Prayer, Reading, Exercise, Language,
+Quran, Water, Sleep, Coding/study — or make a custom tick habit below them. Templated
+habits log an amount a day (pages, minutes, glasses, hours) against a target with +1/−1
+or a typed amount; Reading also tracks the book and your progress through it. The
+**Prayer** habit calculates the five prayer times on your server from a location you set
+(GPS, a preset city, or coordinates; Umm al-Qura by default, MWL/ISNA/Egypt/Karachi,
+Shafi'i/Hanafi Asr; Jumuah replaces Dhuhr on Fridays). Tap each prayer when prayed.
+After Isha + 1 hour, unmarked prayers prompt you; anything still unmarked the next day
+becomes **qada**, listed per prayer until you tap *Made up*. Each prayer has its own
+reminder and silent toggle. The adhan sound is a generated tone (not a recording) that
+plays while the app is open; browser/phone notifications fire at prayer time regardless.
+
+**Plan files** (Settings → Notes & sync → Import / Export): import a JSON plan (project,
+dated tasks, booked starts, a habit — templates included — and notes), download a
+generated example plan or JSON Schema, or copy an AI prompt that makes any AI chat write
+a valid plan file for you. See [PLAN_IMPORT.md](PLAN_IMPORT.md).
+
 **Telegram Mini App** (`/tg`):
 - It signs in automatically with Telegram's signed `initData`. Only user ids in `TELEGRAM_ALLOWED_USER_IDS` are accepted.
 - Telegram's header and buttons are painted to match the app's theme.
@@ -143,6 +160,15 @@ Sessions and sign-in:
   token once to prove the server is yours (`cat data/api-token`, or `API_TOKEN` in `.env`).
   Or sign in with the token and create the account in **Settings → Account**. A stranger
   cannot claim the account first on a server that has a token.
+- **Password managers**: after a username/password sign-in (or account creation) the app
+  offers to save the login to whichever password manager you use — Samsung Pass, Proton
+  Pass, Norton, Google Password Manager, etc. — through Android Credential Manager
+  (Android 14+) or the browser's Credential Management API, with standard autofill hints
+  as the fallback. The Android login screen also has *Use saved password*. Note the saved
+  entry belongs to the app (package `app.omnicore.mobile`) / the web origin you signed in
+  from; sharing one entry between the app and your server's domain additionally needs a
+  Digital Asset Links file (`/.well-known/assetlinks.json` on your domain naming the app
+  package and your signing-certificate SHA-256) — without it, save once in each place.
 - **API token** sign-in stays under *Use API token instead* (migration, Android restore).
   In the Android app, username/password login stores a signed session token on the phone,
   never your password; it lasts 30 days and dies when you change your password.

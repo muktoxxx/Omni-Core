@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, Check, Flame, ListChecks, MoonStar, Play, Square, Target } from "lucide-react";
+import { Bell, CalendarDays, Check, ListChecks, MoonStar, Play, Square, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
@@ -268,52 +268,7 @@ export function ReviewScreen() {
   );
 }
 
-// ---------------------------------------------------------------- habits
-export function HabitsScreen() {
-  useScreenBack();
-  const q = useQuery({ queryKey: ["habits"], queryFn: api.habits });
-  const [name, setName] = useState("");
-  const toast = useToast();
-  return (
-    <div className="flex flex-col gap-4 pb-10 pt-2">
-      <PageTitle icon={<Flame size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Habits" sub="Tap today when it's done. Streaks count consecutive days." />
-      <Group title="Your habits">
-        <Card>
-          {q.data?.habits.map((h) => (
-            <div key={h.id} className="flex items-center gap-3 px-4 py-3.5">
-              <button type="button" aria-pressed={h.doneToday} aria-label={`${h.name} today`}
-                onClick={async () => { try { await api.tickHabit(h.id); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't update that habit. Try again.") }); } }}
-                className="flex h-9 w-9 flex-none items-center justify-center rounded-full"
-                style={h.doneToday ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { border: "2px solid var(--tg-check)", color: "transparent" }}>
-                <Check size={17} aria-hidden />
-              </button>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[15.5px] font-semibold">{h.name}</span>
-                <span className="flex items-center gap-1 text-[13px]" style={hint}>
-                  <Flame size={13} aria-hidden />{h.streak} day streak · {h.totalDays} days total
-                </span>
-                <span className="mt-1 flex gap-1" aria-hidden>
-                  {h.last7.map((d) => <span key={d.date} className="h-2 w-2 rounded-full" style={{ background: d.done ? "var(--tg-accent)" : "var(--tg-chip)" }} />)}
-                </span>
-              </div>
-              <button type="button" onClick={async () => { try { await api.deleteHabit(h.id); await refreshAll(); toast.show({ text: `Removed ${h.name}` }); } catch (e) { toast.show({ text: errorText(e, "Couldn't remove that habit. Try again.") }); } }}
-                className="text-[13px] font-medium" style={hint}>Remove</button>
-            </div>
-          ))}
-          {q.data && !q.data.habits.length && <Empty text="No habits yet — add your first below." />}
-        </Card>
-      </Group>
-      <Group title="New habit">
-        <Card><div className="flex gap-2 px-4 py-3.5">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Read Quran, Gym, No sugar"
-            className="min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} aria-label="Habit name" />
-          <button type="button" disabled={!name.trim()} onClick={async () => { try { await api.createHabit(name.trim()); setName(""); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't add that habit. Try again.") }); } }}
-            className="flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
-        </div></Card>
-      </Group>
-    </div>
-  );
-}
+export { HabitsScreen } from "./HabitScreens";
 
 // ---------------------------------------------------------------- notifications
 export function NotificationsScreen() {

@@ -3,6 +3,32 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.28] — 2026-12-16 · Habit templates, prayer, plan format, password managers
+- Habits: "Add a habit" now starts with templates — Prayer, Reading, Exercise,
+  Language, Quran, Water, Sleep, Coding/study — with custom habits below.
+  Each logs an amount per day against a target (pages, minutes, glasses,
+  hours…) with +1/−1 and amount entry, today-vs-target bar and streaks.
+  Reading tracks book name, total pages and progress %.
+- Prayer habit: five daily prayers with times calculated on the server from
+  your location (GPS, preset city, or manual coordinates; Umm al-Qura default,
+  MWL/ISNA/Egypt/Karachi, Shafi'i/Hanafi Asr; Jumuah replaces Dhuhr on
+  Fridays). Tap to mark each prayed; after Isha + 60 min unmarked prayers
+  prompt in the app and by notification, then become qada — owed counts stay
+  visible per prayer until you tap "Made up". Per-prayer reminder and silent
+  toggles; the adhan sound is a generated tone (no recorded adhan) played in
+  the open app, and the server sends browser/phone notifications at prayer
+  time.
+- Settings → Notes & sync → Import / Export: download the plan-format example
+  and JSON Schema, or copy an AI prompt that generates a valid plan file.
+  All three are generated from the plan schema in code, so new fields appear
+  automatically. Plan files can now create templated habits
+  (`habit.template` + `habit.config`).
+- Password managers: sign-in now offers to save your username/password to
+  whichever manager you use (Samsung Pass, Proton Pass, Norton, Google, …)
+  via Android Credential Manager / the browser Credential Management API,
+  with standard autofill hints and WebView autofill enabled as the fallback,
+  plus a "Use saved password" button in the Android app.
+
 ## [0.8.27] — 2026-12-16 · Prototype-pollution guard
 - JSON request bodies containing `__proto__`, `constructor` or `prototype`
   keys anywhere (nested included) are now rejected with 400 on every route,

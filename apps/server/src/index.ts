@@ -15,7 +15,8 @@ import { ensureApiToken } from "./token.js";
 import { withStoredSettings } from "./settings.js";
 import { dueCheckins, dueStartPrompts, markCheckinPrompted, markPrompted } from "./antipro.js";
 import { watchQuickTunnel } from "./quicktunnel.js";
-import { CompositeNotifier, ensureVapidKeys } from "./notify.js";
+import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, sendWebPush } from "./notify.js";
+import { duePrayerReminders } from "./habits.js";
 
 async function main() {
   // Settings changed in the app are stored in the database and override .env.
@@ -110,6 +111,16 @@ async function main() {
     void (async () => {
       for (const p of dueStartPrompts(ctx)) { if (await notifier.sendStartPrompt(p)) markPrompted(ctx, p.promptId); }
       for (const c of dueCheckins(ctx)) { if (await notifier.sendCheckin(c)) markCheckinPrompted(ctx, c.id); }
+      // Prayer reminders: web push at prayer time (+ Isha+60 unmarked prompt).
+      // Silent prayers still notify, flagged silent for the service worker.
+      if (browserAlertsEnabled(ctx)) {
+        for (const r of duePrayerReminders(ctx)) {
+          await sendWebPush(ctx,
+            r.kind === "unmarked" ? "Any unmarked prayers today?" : `${r.label} time`,
+            r.kind === "unmarked" ? "Tap to mark today's prayers — missed ones become qada." : `It's time for ${r.label} (${r.time}). Tap to mark it prayed.`,
+            "/habits", `prayer-${r.habitId}-${r.prayer}`, { silent: r.silent }).catch(() => undefined);
+        }
+      }
     })().catch((e) => app.log.warn(`anti-procrastination prompts failed: ${e}`))
       .finally(() => { antiProRunning = false; });
   }, 60_000);
