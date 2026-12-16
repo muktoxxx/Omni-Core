@@ -63,3 +63,25 @@ describe("login viewport anchoring", () => {
     expect(main).not.toContain("Math.max(bars.bottom, ime.bottom));\n            return");
   });
 });
+
+describe("native dialog theme", () => {
+  it("splash theme swaps to the real theme; pickers get a clean dialog theme", () => {
+    const styles = read("../../web/android/app/src/main/res/values/styles.xml");
+    const night = read("../../web/android/app/src/main/res/values-night/styles.xml");
+    const main = read("../../web/android/app/src/main/java/app/omnicore/mobile/MainActivity.java");
+    // Launch theme must hand over to the real theme, or every native
+    // dialog inherits the splash logo as its window background.
+    expect(styles).toContain("postSplashScreenTheme");
+    expect(main).toContain("SplashScreen.installSplashScreen(this)");
+    for (const s of [styles, night]) {
+      expect(s).toContain('style name="AppTheme.PickerDialog"');
+      expect(s).toContain("android:datePickerDialogTheme");
+      expect(s).toContain("android:timePickerDialogTheme");
+      expect(s).toContain("android:alertDialogTheme");
+      expect(s).toContain("@drawable/dialog_bg");
+    }
+    // The splash drawable is referenced only by the launch theme.
+    expect(styles.match(/@drawable\/splash/g)).toHaveLength(1);
+    expect(night).not.toContain("@drawable/splash");
+  });
+});

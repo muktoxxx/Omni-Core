@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solid dialog surface. Explicit so no dialog (date/time picker, JS
+     alert/confirm, file chooser) can ever inherit the splash logo as its
+     window background. Colour resolves per values/values-night. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="16dp" />
+    <solid android:color="@color/appBackground" />
+</shape>

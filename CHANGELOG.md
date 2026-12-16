@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.38] — 2026-12-16 · Native dialog appearance
+- Fixed the date and time pickers showing a stretched app logo behind
+  the dialog. Pickers and other system dialogs now use a clean dialog
+  surface in both light and dark mode.
+
 ## [0.8.37] — 2026-12-16 · Sign-in keyboard layout
 - Fixed the sign-in card jumping to the top of the screen with a large
   empty area above the keyboard. The card now stays anchored in the

@@ -36,11 +36,25 @@
         <item name="android:textSelectHandleLeft">@drawable/text_select_handle_left</item>
         <item name="android:textSelectHandleRight">@drawable/text_select_handle_right</item>
         <item name="android:textSelectHandle">@drawable/text_select_handle_middle</item>
+        <!-- Every native dialog the WebView can raise (date/time/datetime
+             pickers, JS alert/confirm, file chooser) gets a clean dialog
+             theme with a solid surface, never the splash/logo background. -->
+        <item name="android:alertDialogTheme">@style/AppTheme.PickerDialog</item>
+        <item name="alertDialogTheme">@style/AppTheme.PickerDialog</item>
+        <item name="android:datePickerDialogTheme">@style/AppTheme.PickerDialog</item>
+        <item name="android:timePickerDialogTheme">@style/AppTheme.PickerDialog</item>
     </style>
 
 
+    <!-- Launch/splash only. postSplashScreenTheme swaps the activity to the
+         real theme at first frame (MainActivity installs the splash screen);
+         without the swap the activity kept this theme forever and every
+         native dialog inherited the splash logo stretched as its window
+         background (giant O4 behind the date/time pickers). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/appBackground</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 
     <!-- Focus Shield pause screen: translucent so the shielded app is dimmed
@@ -49,5 +63,15 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.6</item>
+    </style>
+
+    <!-- Date/time picker + alert dialogs: standard AppCompat dialog,
+         app accent, solid rounded surface. No logo, no splash. -->
+    <style name="AppTheme.PickerDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="colorControlActivated">@color/colorAccent</item>
+        <item name="android:colorControlActivated">@color/colorAccent</item>
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
     </style>
 </resources>

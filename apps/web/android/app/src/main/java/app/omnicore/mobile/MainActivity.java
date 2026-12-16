@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import androidx.activity.EdgeToEdge;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -26,6 +27,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Swap launch theme -> AppTheme.NoActionBar at first frame
+        // (postSplashScreenTheme). Without this the splash theme stayed on
+        // the activity and native date/time pickers rendered the splash
+        // logo stretched behind the dialog.
+        SplashScreen.installSplashScreen(this);
         registerPlugin(OmniNativePlugin.class);
         registerPlugin(ShieldPlugin.class);
         registerPlugin(VaultSyncPlugin.class);
