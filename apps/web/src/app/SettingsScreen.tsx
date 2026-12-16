@@ -520,13 +520,13 @@ function SystemSection() {
   const restarting = up.busy && up.kind === "update" && sys.isError;
   const serverBtn = serverUpdateButton({
     busy: up.busy, kind: up.kind, state: up.state, restarting,
-    updateAvailable: v.updateAvailable, latestVersion: v.latest?.version ?? null,
+    updateAvailable: v.updateAvailable, latestVersion: v.latest?.version ?? null, runningVersion: v.version,
   });
   const lastResult: [string, string] | null = up.busy
     ? [restarting ? "Restarting. This page reconnects by itself." : up.kind === "update" ? "Backing up, downloading and rebuilding. A few minutes; the server restarts by itself." : "Checking GitHub for a newer release.", "var(--tg-link)"]
     : up.state === "failed" ? [`${up.kind === "update" ? "The last update didn't work. The server was put back as it was, and your data is untouched." : "Couldn't check for updates."}${up.error ? ` (${up.error})` : ""}`, "var(--tg-danger)"]
     : up.state === "updated" ? [`Updated ${when(up.finishedAt) ?? ""}.`.trim(), "var(--tg-ok)"]
-    : up.state === "available" ? ["A newer version is ready to install.", "var(--tg-warn)"]
+    : up.state === "available" ? [v.updateAvailable && v.latest ? `Version ${v.latest.version} is ready to install.` : "An update is ready to install.", "var(--tg-warn)"]
     : null;
   const dot = (ok: boolean) => <span className="inline-block h-2 w-2 rounded-full" style={{ background: ok ? "var(--tg-ok)" : "var(--tg-check)" }} aria-hidden />;
   return (

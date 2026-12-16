@@ -71,7 +71,7 @@ import {
 } from "../accounts.js";
 import { rotateMainToken } from "../token.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
-import { checkForUpdate, updateInfo } from "../version.js";
+import { checkForUpdate, updateCheckStale, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
 import { ensureVapidKeys, notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
 import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
@@ -617,7 +617,16 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       ctx.settings.pause(minutes ? new Date(Date.now() + minutes * 60_000) : null);
       return { pausedUntil: ctx.settings.pausedUntil() };
     });
-    api.get("/system", async () => ({
+    api.get("/system", async () => {
+      // The updater helper (git/image) and the GitHub release cache are two
+      // sources; if they disagree (helper says "available" but the cached
+      // latest is not newer than running) or the cache is old, refresh the
+      // GitHub side so "Latest version" never shows a stale release next to
+      // an "update ready" button for that same version.
+      const updater = updaterStatus(updateDir(config.DATABASE_PATH));
+      if (config.UPDATE_CHECK_REPO && (updateCheckStale(10 * 60_000) || (updater.state === "available" && !updateInfo().updateAvailable)))
+        await checkForUpdate(config.UPDATE_CHECK_REPO, config.GITHUB_API_ROOT);
+      return {
       version: updateInfo(),
       updateCommand: "scripts/update.sh",
       telegram: { status: opts.telegramStatus?.() ?? "disabled", miniApp: !!getMiniAppUrl() },
@@ -630,10 +639,17 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       },
       backups: listBackups(config.DATABASE_PATH).slice(0, 5),
       docker: process.env.OMNICORE_DOCKER === "1",
-      updater: updaterStatus(updateDir(config.DATABASE_PATH)),
-    }));
+      updater,
+      };
+    });
     api.post("/backup", async () => backupNow(config.DATABASE_PATH));
-    api.post("/system/update", async (req) => requestUpdate(updateDir(config.DATABASE_PATH), z.object({ kind: z.enum(["check", "update"]) }).parse(req.body).kind));
+    api.post("/system/update", async (req) => {
+      const kind = z.object({ kind: z.enum(["check", "update"]) }).parse(req.body).kind;
+      // A server check refreshes BOTH sources together: the GitHub latest
+      // release shown in Settings and the helper's git/image check.
+      if (kind === "check" && config.UPDATE_CHECK_REPO) await checkForUpdate(config.UPDATE_CHECK_REPO, config.GITHUB_API_ROOT);
+      return requestUpdate(updateDir(config.DATABASE_PATH), kind);
+    });
 
     // --- AI
     const deps = () => ({ db, ai: ctx.ai, semantic: ctx.semantic, nag: ctx.nag });

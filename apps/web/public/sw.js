@@ -1,10 +1,10 @@
 /* OmniCore service worker: offline app shell, Web Push display, update prompt.
    API calls are never cached — your data always comes from your server. */
 const CACHE = "omnicore-shell-v2";
-const ICON = "/icon-192.png?v=0.8.21";
+const ICON = "/icon-192.png?v=0.8.22";
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg", ICON, "/favicon-32.png?v=0.8.21"])).catch(() => undefined));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg", ICON, "/favicon-32.png?v=0.8.22"])).catch(() => undefined));
 });
 
 self.addEventListener("activate", (event) => {

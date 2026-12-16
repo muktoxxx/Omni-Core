@@ -25,7 +25,7 @@ installSelectionGuard();
 
 // PWA: offline shell + push + "new version" prompt (web only; Capacitor serves its own files).
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("/sw.js?v=0.8.21").then((reg) => {
+  navigator.serviceWorker.register("/sw.js?v=0.8.22").then((reg) => {
     reg.addEventListener("updatefound", () => {
       const worker = reg.installing;
       worker?.addEventListener("statechange", () => {

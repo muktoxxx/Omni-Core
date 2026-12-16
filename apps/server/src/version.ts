@@ -76,8 +76,21 @@ export function updateInfo() {
   };
 }
 
-/** Ask GitHub for the newest release (falls back to the newest tag). Never throws. */
-export async function checkForUpdate(repo: string, apiRoot = "https://api.github.com"): Promise<LatestRelease | null> {
+let inFlight: Promise<LatestRelease | null> | null = null;
+
+/** True when the cached GitHub answer is missing or older than maxAgeMs. */
+export function updateCheckStale(maxAgeMs: number, now = Date.now()): boolean {
+  const at = state.checkedAt ? Date.parse(state.checkedAt) : NaN;
+  return !Number.isFinite(at) || now - at > maxAgeMs;
+}
+
+/** Ask GitHub for the newest release (falls back to the newest tag). Never throws. Concurrent calls share one request. */
+export function checkForUpdate(repo: string, apiRoot = "https://api.github.com"): Promise<LatestRelease | null> {
+  inFlight ??= checkForUpdateOnce(repo, apiRoot).finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+async function checkForUpdateOnce(repo: string, apiRoot: string): Promise<LatestRelease | null> {
   const headers = { accept: "application/vnd.github+json", "user-agent": `omnicore/${VERSION.version}` };
   try {
     const base = `${apiRoot.replace(/\/+$/, "")}/repos/${repo}`;

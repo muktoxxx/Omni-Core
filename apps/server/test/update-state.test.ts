@@ -21,7 +21,7 @@ describe("app update button", () => {
 });
 
 const server = (over: Record<string, unknown> = {}) =>
-  serverUpdateButton({ busy: false, kind: null, state: "idle", restarting: false, updateAvailable: false, latestVersion: "0.8.5", ...over });
+  serverUpdateButton({ busy: false, kind: null, state: "idle", restarting: false, updateAvailable: false, latestVersion: "0.8.5", runningVersion: "0.8.4", ...over });
 
 describe("server update button", () => {
   it("walks check → update → updating → restarting → up to date", () => {
@@ -30,6 +30,17 @@ describe("server update button", () => {
     expect(server({ busy: true, kind: "update" })).toMatchObject({ label: "Updating server…", disabled: true });
     expect(server({ busy: true, kind: "update", restarting: true }).label).toBe("Restarting server…");
     expect(server({ state: "uptodate" })).toMatchObject({ label: "Server up to date", disabled: true });
+  });
+  it("never labels an update with the running version (stale latest)", () => {
+    // Screenshot bug: running 0.8.20, cached latest 0.8.20, helper available.
+    expect(server({ state: "available", latestVersion: "0.8.20", runningVersion: "0.8.20" }))
+      .toMatchObject({ label: "Update server", action: "update" });
+    expect(server({ updateAvailable: true, latestVersion: "0.8.20", runningVersion: "0.8.20" }).label)
+      .not.toContain("0.8.20");
+    expect(server({ state: "available", latestVersion: "0.8.21", runningVersion: "0.8.20" }).label)
+      .toBe("Update server to 0.8.21");
+    expect(server({ state: "uptodate", latestVersion: "0.8.20", runningVersion: "0.8.20" }))
+      .toMatchObject({ label: "Server up to date", disabled: true });
   });
   it("failure offers retry, not a dead end", () => {
     expect(server({ state: "failed", kind: "update" })).toMatchObject({ label: "Retry server update", action: "update" });

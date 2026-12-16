@@ -63,6 +63,7 @@ export function serverUpdateButton(input: {
   restarting: boolean;
   updateAvailable: boolean;
   latestVersion: string | null;
+  runningVersion?: string | null;
 }): ServerButton {
   if (input.busy) {
     if (input.kind === "update")
@@ -74,9 +75,14 @@ export function serverUpdateButton(input: {
   }
   if (input.state === "failed")
     return { label: input.kind === "update" ? "Retry server update" : "Check again", action: input.kind === "update" ? "update" : "check", disabled: false, busy: false };
-  if (input.updateAvailable || input.state === "available")
+  // Only name a target version that is actually newer than running. The
+  // helper can report "available" (newer commit/rebuild) while the cached
+  // GitHub latest still equals running; labelling that "Update server to
+  // <running>" is the stale-latest bug. Generic label until latest refreshes.
+  const latestIsNewer = !!(input.latestVersion && (!input.runningVersion || compareVersions(input.latestVersion, input.runningVersion) > 0));
+  if ((input.updateAvailable && latestIsNewer) || input.state === "available")
     return {
-      label: input.latestVersion ? `Update server to ${input.latestVersion}` : "Update server",
+      label: latestIsNewer ? `Update server to ${input.latestVersion}` : "Update server",
       action: "update", disabled: false, busy: false,
     };
   if (input.state === "uptodate" || input.state === "updated")

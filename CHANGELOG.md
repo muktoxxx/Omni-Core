@@ -3,6 +3,18 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.22] — 2026-12-16 · Update card shows the real latest version
+- Settings → Server could say "a newer version is ready" and offer
+  "Update server to <the version already running>": the updater helper
+  (git/image check) saw the new release while the cached GitHub "latest"
+  was still the running version, and the button labelled itself from the
+  stale cache.
+- A server check now refreshes the GitHub latest release together with
+  the helper check, and /api/system refreshes a stale or disagreeing
+  GitHub cache before answering, so Latest version is the real latest.
+- The update button only names a target version that is actually newer
+  than the running one.
+
 ## [0.8.21] — 2026-12-16 · Notification toast shows the new logo
 - Browser notification toasts now carry a PNG O4 Check O icon/badge.
   Edge/Windows rejects SVG toast icons and fell back to the cached site
