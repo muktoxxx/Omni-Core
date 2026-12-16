@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.18] — 2026-12-16 · New OmniCore mark
+- New logo (O4 Check O): an ivory O ring with a brass task tick on navy,
+  replacing the purple letter tile. Applied to the web/PWA icon, favicon, manifest theme,
+  Android adaptive launcher icon, splash/bootstrap artwork and home-screen
+  widgets. Flat original geometry, no gradients.
+
 ## [0.8.17] — 2026-12-16 · Notifications page knows this device
 - The Notifications page now detects this browser's real state (permission +
   live subscription) instead of always showing "Enable browser

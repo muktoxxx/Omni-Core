@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate placeholder Android launcher/splash PNGs when they are missing.
+"""Generate Android launcher/splash PNGs with the OmniCore mark when they are missing.
 
 The real binary assets live in the source zip/patch, but some upload routes
 cannot carry binary files. CI runs this before the Gradle build so the APK
@@ -8,6 +8,7 @@ so committing real icons later makes this script a no-op.
 
 Dependency-free: writes PNGs with zlib/struct only (no PIL needed).
 """
+import math
 import os
 import struct
 import sys
@@ -45,8 +46,9 @@ ASSETS = [
     ("mipmap-xxxhdpi/ic_launcher_round.png", 192, 192),
 ]
 
-BG = (13, 59, 64)       # deep teal
-FG = (94, 234, 212)     # mint accent circle
+BG = (22, 35, 63)       # navy
+FG = (242, 237, 227)    # ivory O ring
+CORE = (198, 161, 91)   # brass task tick
 TRANSPARENT = (0, 0, 0, 0)
 
 
@@ -60,16 +62,28 @@ def chunk(tag, data):
 
 
 def write_png(path, width, height, foreground_only=False):
-    """RGBA PNG: teal background (or transparent) with a centred mint disc."""
+    """RGBA PNG: navy background (or transparent) with the Check O mark."""
     cx, cy = width / 2.0, height / 2.0
-    radius = min(width, height) * 0.30
+    unit = min(width, height) / 1000.0  # design units (see logo O4)
+    # foreground PNGs are the adaptive-icon layer: shrink into the safe zone
+    k = 0.62 if foreground_only else 1.0
+    def pt(px, py):
+        return (cx + (px - 500) * unit * k, cy + (py - 500) * unit * k)
+    ring_r, ring_half = 280 * unit * k, 50 * unit * k
+    tick = [pt(385, 520), pt(475, 615), pt(660, 395)]
+    tick_half = 48 * unit * k
+    def seg_dist(px, py, a, b):
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        t = max(0.0, min(1.0, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy)))
+        return math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy))
     raw = bytearray()
     for y in range(height):
         raw.append(0)  # filter: none
-        dy = y + 0.5 - cy
         for x in range(width):
-            dx = x + 0.5 - cx
-            if dx * dx + dy * dy <= radius * radius:
+            px, py = x + 0.5, y + 0.5
+            if min(seg_dist(px, py, tick[0], tick[1]), seg_dist(px, py, tick[1], tick[2])) <= tick_half:
+                raw += bytes(CORE + (255,))
+            elif abs(math.hypot(px - cx, py - cy) - ring_r) <= ring_half:
                 raw += bytes(FG + (255,))
             elif foreground_only:
                 raw += bytes(TRANSPARENT)
