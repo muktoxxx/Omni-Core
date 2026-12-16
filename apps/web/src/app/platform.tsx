@@ -145,9 +145,9 @@ export function usePrefsTheme(tg: TgWebApp | null, enabled: boolean) {
 function cachedTheme(): "light" | "dark" | "auto" {
   try {
     const v = localStorage.getItem("oc-theme");
-    return v === "dark" || v === "auto" ? v : "light";
+    return v === "dark" || v === "light" ? v : "auto";
   } catch {
-    return "light";
+    return "auto";
   }
 }
 

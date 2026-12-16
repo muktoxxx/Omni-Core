@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.24] — 2026-12-16 · Login layout on phone and tablet
+- Sign-in card is centered and readable at phone, tablet, and desktop
+  widths, scrolls above the on-screen keyboard, and follows the system
+  dark/light theme before sign-in instead of defaulting to light.
+
 ## [0.8.23] — 2026-12-16 · Project ideas
 - Projects get an Ideas section: capture ideas about the project or its
   topics (optional topic label), search them, pin the important ones,

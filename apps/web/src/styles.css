@@ -137,3 +137,15 @@ textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 0.8;
 @keyframes in-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .anim-in { animation: in-up .18s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .anim-in { animation: none; } }
+
+/* Login: centered card at every width, scrollable when the on-screen
+   keyboard shrinks the viewport (phone + tablet). dvh tracks the
+   keyboard resize; margin auto centers without clipping the top. */
+.login-shell {
+  min-height: 100dvh;
+  display: flex;
+  overflow-y: auto;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+}
+.login-card { margin: auto; max-width: 440px; }
+@media (min-width: 768px) { .login-card { max-width: 480px; } }
