@@ -55,3 +55,14 @@ self.addEventListener("notificationclick", (event) => {
     return self.clients.openWindow(url);
   }));
 });
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  // Browser rotated/expired the subscription: re-subscribe with the same key
+  // and tell open pages to re-save it server-side (they hold the auth).
+  const options = event.oldSubscription?.options;
+  event.waitUntil((async () => {
+    try { if (options) await self.registration.pushManager.subscribe(options); } catch { /* page sync retries */ }
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    clients.forEach((c) => c.postMessage("omnicore-push-changed"));
+  })());
+});

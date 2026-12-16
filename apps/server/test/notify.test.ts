@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
-import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys } from "../src/notify.js";
+import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, notifyPrefs } from "../src/notify.js";
 
 function setup(extra: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnicore-notify-"));
@@ -81,5 +81,12 @@ describe("browser notifications (v0.8.14)", () => {
     expect(await none.sendStartPrompt({ promptId: "p", taskId: "t", title: "X", scheduledFor: "", promptCount: 0, triggerText: null, firstStep: "go", sessionMinutes: 25 })).toBe(false);
     const one = new CompositeNotifier(ctx, undefined, (async () => ({ sent: 2, configured: true })) as never);
     expect(await one.sendCheckin({ id: "s", title: "X", minutes: 25 })).toBe(true);
+  });
+  it("prefs expose channel setting so UI can warn when browsers are excluded (v0.8.17)", () => {
+    const { ctx } = setup();
+    expect(notifyPrefs(ctx).notifyChannels).toBe("all");
+    ctx.settings.set({ notifyChannels: "phone" });
+    expect(notifyPrefs(ctx).notifyChannels).toBe("phone");
+    expect(notifyPrefs(ctx).subscriptions).toBe(0);
   });
 });

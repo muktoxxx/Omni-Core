@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import type { MiniTask } from "../lib/types";
-import { disableWebPush, enableWebPush, isNative, syncNativeNotifications } from "./native";
+import { disableWebPush, enableWebPush, isNative, syncNativeNotifications, syncWebPushSubscription, type WebPushState } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
 import { Card, Group, hint, PageTitle, useToast } from "./ui";
 import { ShieldCard } from "./AntiPro";
@@ -321,7 +321,25 @@ export function NotificationsScreen() {
   const q = useQuery({ queryKey: ["notifications"], queryFn: api.notifications });
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [push, setPush] = useState<WebPushState | null>(null);
   const d = q.data;
+  // Detect THIS device's real state (permission + live subscription), heal
+  // server drift, and re-check when returning to the tab (permission may
+  // have been changed in browser settings, subscription may have rotated).
+  useEffect(() => {
+    if (isNative()) return;
+    let live = true;
+    const check = () => { void syncWebPushSubscription().then((st) => { if (live) setPush(st); }); };
+    check();
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    const onSw = (e: MessageEvent) => { if (e.data === "omnicore-push-changed") check(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", check);
+    navigator.serviceWorker?.addEventListener("message", onSw);
+    return () => { live = false; document.removeEventListener("visibilitychange", onVis); window.removeEventListener("focus", check); navigator.serviceWorker?.removeEventListener("message", onSw); };
+  }, []);
+  const pushOn = !!push?.supported && push.permission === "granted" && push.subscribed;
+  const channelBlocks = !!d?.prefs.notifyChannels && d.prefs.notifyChannels !== "all" && d.prefs.notifyChannels !== "browser";
   return (
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle icon={<Bell size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Notifications"
@@ -335,14 +353,34 @@ export function NotificationsScreen() {
             </button>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await enableWebPush() }); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't enable browser notifications.") }); } finally { setBusy(false); } }}
-                className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
-                Enable browser notifications
-              </button>
-              <button type="button" onClick={async () => { try { toast.show({ text: await disableWebPush() }); } catch (e) { toast.show({ text: errorText(e, "Couldn't turn browser notifications off.") }); } }}
-                className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
+              {push === null ? (
+                <button type="button" disabled className="h-11 rounded-[12px] text-[15px] font-semibold opacity-50" style={{ background: "var(--tg-chip)" }}>
+                  Checking this device…
+                </button>
+              ) : !push.supported ? (
+                <span className="text-[13.5px] leading-snug" style={hint}>This browser doesn't support push notifications. Telegram and the Android app still alert you.</span>
+              ) : pushOn ? (
+                <>
+                  <button type="button" disabled aria-pressed="true" className="flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+                    <Check size={17} aria-hidden /> Browser notifications on
+                  </button>
+                  <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await disableWebPush() }); setPush(await syncWebPushSubscription()); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't turn browser notifications off.") }); } finally { setBusy(false); } }}
+                    className="h-10 rounded-[12px] text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
+                </>
+              ) : (
+                <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await enableWebPush() }); setPush(await syncWebPushSubscription()); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't enable browser notifications.") }); } finally { setBusy(false); } }}
+                  className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+                  Enable browser notifications
+                </button>
+              )}
               <span className="text-[13px] leading-snug" style={hint}>
-                {d?.prefs.webPushConfigured ? `${d.prefs.subscriptions} browser(s) subscribed.` : "No browser subscribed yet. Tap Enable above and allow permission; nags, booked starts and check-ins then arrive here too."}
+                {push?.permission === "denied"
+                  ? "Notifications are blocked for this site in the browser. Allow them in site settings, then come back — this page re-checks automatically."
+                  : pushOn
+                    ? `This device is subscribed${d ? ` (${d.prefs.subscriptions} browser(s) total)` : ""}. Nags, booked starts and check-ins arrive here${channelBlocks ? " — but the channel setting currently excludes browsers, change it in Settings → Reminders" : ""}${d?.prefs.pausedUntil ? "; reminders are paused right now" : ""}${d?.quietNow ? "; quiet hours are active right now" : ""}.`
+                    : d?.prefs.subscriptions
+                      ? `${d.prefs.subscriptions} other browser(s) subscribed; this device is not. Tap Enable and allow permission to get nags here too.`
+                      : "No browser subscribed yet. Tap Enable above and allow permission; nags, booked starts and check-ins then arrive here too."}
               </span>
             </>
           )}

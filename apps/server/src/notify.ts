@@ -58,6 +58,7 @@ export interface NotifyPrefs {
   pausedUntil: string | null;
   webPushConfigured: boolean;
   subscriptions: number;
+  notifyChannels: string;
 }
 
 export function notifyPrefs(ctx: AppContext): NotifyPrefs {
@@ -69,6 +70,7 @@ export function notifyPrefs(ctx: AppContext): NotifyPrefs {
     pausedUntil: ctx.settings.pausedUntil(),
     webPushConfigured: !!(ctx.config.VAPID_PUBLIC_KEY && ctx.config.VAPID_PRIVATE_KEY),
     subscriptions: subs.n,
+    notifyChannels: ctx.settings.get("notifyChannels"),
   };
 }
 
@@ -180,7 +182,7 @@ export async function sendWebPush(ctx: AppContext, title: string, body: string, 
       ctx.db.$client.prepare("UPDATE push_subscriptions SET last_ok_at = ? WHERE endpoint = ?").run(new Date().toISOString(), row.endpoint);
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode;
-      if (status === 404 || status === 410) removeSubscription(ctx, row.endpoint); // browser unsubscribed
+      if (status === 404 || status === 410 || status === 401 || status === 403) removeSubscription(ctx, row.endpoint); // unsubscribed, or made under an old VAPID key
     }
   }
   log(ctx, "web-push", title, body, sent > 0, taskId);

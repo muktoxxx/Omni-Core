@@ -145,7 +145,7 @@ export interface CaptureResult {
 }
 export interface MiniTask { id: string; title: string; dueDate: string | null; dueTime: string | null; priority: number; tags: string[]; rolloverCount?: number; status?: string; pinned?: boolean }
 export interface NotificationCenter {
-  prefs: { leadMinutes: number; quietHours: string; pausedUntil: string | null; webPushConfigured: boolean; subscriptions: number };
+  prefs: { leadMinutes: number; quietHours: string; pausedUntil: string | null; webPushConfigured: boolean; subscriptions: number; notifyChannels?: string };
   quietNow: boolean; overdue: MiniTask[]; dueToday: MiniTask[]; upcoming: MiniTask[];
   history: { id: string; channel: string; title: string; body: string | null; sentAt: string; ok: number }[];
   telegramHistory: { id: string; channel: string; title: string; sentAt: string }[];

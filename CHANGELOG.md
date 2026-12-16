@@ -3,6 +3,19 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.17] — 2026-12-16 · Notifications page knows this device
+- The Notifications page now detects this browser's real state (permission +
+  live subscription) instead of always showing "Enable browser
+  notifications" as the main button. When on, it shows "Browser
+  notifications on" with Turn off; when blocked in browser settings it says
+  so and re-checks automatically when you return to the tab.
+- Opening the page re-saves this browser's subscription server-side, healing
+  rotated endpoints and stale rows; the service worker re-subscribes on
+  `pushsubscriptionchange`. Subscriptions made under an old VAPID key are
+  replaced on Enable and pruned server-side on 401/403.
+- The page warns when subscribed but the channel setting, pause, or quiet
+  hours currently keep browser alerts silent.
+
 ## [0.8.16] — 2026-12-16 · Release image builds again
 - Docker build no longer runs Node under QEMU arm64 emulation (which died
   with SIGILL, exit 132, in `npm ci`): the build stage runs natively on the

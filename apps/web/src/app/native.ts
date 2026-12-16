@@ -131,14 +131,67 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
+export interface WebPushState {
+  supported: boolean;
+  permission: NotificationPermission | "unsupported";
+  subscribed: boolean;
+}
+
+/** This device's real state — permission + live subscription, not server count. */
+export async function webPushState(): Promise<WebPushState> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return { supported: false, permission: "unsupported", subscribed: false };
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    return { supported: true, permission: Notification.permission, subscribed: !!sub };
+  } catch {
+    return { supported: true, permission: Notification.permission, subscribed: false };
+  }
+}
+
+/**
+ * Heal drift: if this browser holds a subscription, re-save it server-side.
+ * Covers rotated endpoints (pushsubscriptionchange), a restored database,
+ * and subscriptions the server pruned as stale. No-op when not subscribed.
+ */
+export async function syncWebPushSubscription(): Promise<WebPushState> {
+  const state = await webPushState();
+  if (!state.supported || !state.subscribed || state.permission !== "granted") return state;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await api.pushSubscribe(sub.toJSON(), navigator.userAgent.slice(0, 60));
+  } catch { /* best-effort; Enable re-creates it */ }
+  return state;
+}
+
 export async function enableWebPush(): Promise<string> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "This browser doesn't support push notifications.";
   const { publicKey, configured } = await api.vapid();
   if (!configured || !publicKey) return "Browser notifications are not ready on the server yet. Update the server, then try again.";
   const permission = await Notification.requestPermission();
-  if (permission !== "granted") return "Notification permission was not granted.";
+  if (permission !== "granted") {
+    return permission === "denied"
+      ? "Notifications are blocked for this site. Allow them in the browser's site settings, then tap Enable again."
+      : "Notification permission was not granted.";
+  }
   const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.subscribe({
+  let sub = await reg.pushManager.getSubscription();
+  // A subscription made under an old VAPID key cannot be reused or re-keyed:
+  // subscribe() throws InvalidStateError. Drop it and subscribe fresh.
+  const existingKey = sub?.options.applicationServerKey;
+  if (sub && existingKey) {
+    const wanted = urlBase64ToUint8Array(publicKey);
+    const have = new Uint8Array(existingKey as ArrayBuffer);
+    if (have.length !== wanted.length || have.some((b, i) => b !== wanted[i])) {
+      await api.pushUnsubscribe(sub.endpoint).catch(() => undefined);
+      await sub.unsubscribe().catch(() => false);
+      sub = null;
+    }
+  }
+  sub ??= await reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
   });
@@ -150,7 +203,9 @@ export async function disableWebPush(): Promise<string> {
   if (!("serviceWorker" in navigator)) return "Nothing to turn off here.";
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
-  if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => undefined); await sub.unsubscribe(); }
+  if (!sub) return "Browser notifications are already off for this device.";
+  await api.pushUnsubscribe(sub.endpoint).catch(() => undefined);
+  await sub.unsubscribe();
   return "Browser notifications are off for this device.";
 }
 
