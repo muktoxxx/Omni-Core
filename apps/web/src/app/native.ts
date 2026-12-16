@@ -15,6 +15,7 @@ interface OmniNativePlugin {
   requestHealthPermissions(): Promise<{ available: boolean; granted: boolean }>;
   readHealth(): Promise<{ daysJson: string }>;
   getPasswordCredential(): Promise<{ username?: string; password?: string }>;
+  saveToDownloads(opts: { name: string; mime: string; base64: string }): Promise<{ path: string }>;
 }
 const OmniNative = registerPlugin<OmniNativePlugin>("OmniNative");
 
@@ -78,21 +79,14 @@ async function doSyncNativeNotifications(): Promise<string> {
     if (perm.display !== "granted") return "denied";
     await LocalNotifications.createChannel({
       id: "omnicore-due", name: "Task reminders", description: "Due and upcoming tasks",
-      importance: 4, visibility: 1,
+      importance: 4, visibility: 0,
     }).catch(() => undefined);
-    const { schedule } = await api.notificationSchedule();
-    const pending = await LocalNotifications.getPending();
-    if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
-    if (schedule.length) {
-      await LocalNotifications.schedule({
-        notifications: schedule.map((n) => ({
-          id: n.id, title: n.title, body: n.body, channelId: "omnicore-due",
-          schedule: { at: new Date(n.at), allowWhileIdle: true },
-          extra: { url: n.url, taskId: n.taskId },
-          actionTypeId: "OMNICORE_TASK",
-        })),
-      });
-    }
+    // Quiet channel for silent reminders (e.g. prayers marked silent):
+    // posted without sound/vibration/heads-up.
+    await LocalNotifications.createChannel({
+      id: "omnicore-quiet", name: "Quiet reminders", description: "Reminders you marked silent",
+      importance: 2, visibility: 0,
+    }).catch(() => undefined);
     await LocalNotifications.registerActionTypes({
       types: [{
         id: "OMNICORE_TASK",
@@ -103,6 +97,23 @@ async function doSyncNativeNotifications(): Promise<string> {
         ],
       }],
     }).catch(() => undefined);
+    const { schedule } = await api.notificationSchedule();
+    const pending = await LocalNotifications.getPending();
+    if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    if (schedule.length) {
+      await LocalNotifications.schedule({
+        notifications: schedule.map((n) => ({
+          id: n.id, title: n.title, body: n.body,
+          channelId: n.silent ? "omnicore-quiet" : "omnicore-due",
+          smallIcon: "ic_stat_omnicore", iconColor: "#C6A15B",
+          // Never exact: exact alarms yank the user into system Settings
+          // on Android 14+ when not granted; reminders don't need it.
+          schedule: { at: new Date(n.at), allowWhileIdle: true, isExactNotification: false },
+          extra: { url: n.url, taskId: n.taskId },
+          actionTypeId: "OMNICORE_TASK",
+        })),
+      });
+    }
     return `scheduled:${schedule.length}`;
   } catch {
     return "error";
@@ -346,4 +357,18 @@ export async function syncHealthConnect(): Promise<{ days: number; applied: numb
   if (!days.length) return { days: 0, applied: 0 };
   const r = await api.syncHealth("health-connect", days);
   return { days: r.stored, applied: r.applied.length };
+}
+
+/** Android back: close an open sheet/dialog first, else go back, else minimise. */
+export async function listenNativeBack() {
+  if (!isNative()) return;
+  try {
+    const { App } = await import("@capacitor/app");
+    await App.addListener("backButton", ({ canGoBack }) => {
+      const close = document.querySelector<HTMLButtonElement>("[role='dialog'] button[aria-label='Close']");
+      if (close) { close.click(); return; }
+      if (canGoBack) window.history.back();
+      else void App.minimizeApp();
+    });
+  } catch { /* not native */ }
 }

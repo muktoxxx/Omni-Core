@@ -194,7 +194,7 @@ public class ShieldService extends Service {
         PendingIntent contentIntent = PendingIntent.getActivity(
             this, 0, openApp, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_stat_omnicore)
             .setContentTitle(getString(R.string.shield_notification_title))
             .setContentText(task.isEmpty()
                 ? getString(R.string.shield_notification_text_no_task, ends)
@@ -218,7 +218,7 @@ public class ShieldService extends Service {
             this, packageName.hashCode(), pauseIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_stat_omnicore)
             .setContentTitle(getString(R.string.shield_notification_title))
             .setContentText(getString(
                 R.string.shield_notification_paused, ShieldStore.labelFor(this, packageName)))

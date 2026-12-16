@@ -148,16 +148,18 @@ export function Login({ onDone }: { onDone: () => void }) {
     (mode === "token" ? !!token : mode === "password" ? !!username.trim() && !!password : !!username.trim() && password.length >= 10 && !!confirm);
 
   return (
-    <main className="login-shell tg">
+    <main className="login-shell">
       <form method="post" action="#" onSubmit={submit} className="login-card flex w-full flex-col gap-3 rounded-[22px] bg-panel p-5 sm:p-7" style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5">
           <Logo size={36} />
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
         </div>
-        <label htmlFor="server" className={label}>
-          Server address <span className="font-normal text-muted">(Android app only — leave empty in a browser)</span>
-        </label>
-        <input id="server" name="server" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} />
+        {isNative() && (
+          <>
+            <label htmlFor="server" className={label}>Server address</label>
+            <input id="server" name="server" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://omnicore.example.com" value={server} onChange={(e) => setServer(e.target.value)} className={input} />
+          </>
+        )}
 
         {mode !== "token" && (
           <>
@@ -205,17 +207,17 @@ export function Login({ onDone }: { onDone: () => void }) {
         </button>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {mode !== "password" && (
-            <button type="button" className="text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("password")}>
+            <button type="button" className="inline-flex min-h-11 items-center text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("password")}>
               Use username and password
             </button>
           )}
           {mode !== "token" && (
-            <button type="button" className="text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("token")}>
+            <button type="button" className="inline-flex min-h-11 items-center text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("token")}>
               Use API token instead
             </button>
           )}
           {mode !== "setup" && (
-            <button type="button" className="text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("setup")}>
+            <button type="button" className="inline-flex min-h-11 items-center text-[14px] font-medium" style={{ color: "var(--tg-link)" }} onClick={() => switchMode("setup")}>
               First time? Create your account
             </button>
           )}

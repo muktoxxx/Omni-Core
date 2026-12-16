@@ -6,7 +6,7 @@ import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../li
 import { DailyNote } from "../web/DailyNote";
 import { AddSheet } from "./AddSheet";
 import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
-import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets, healthConnectStatus, syncHealthConnect } from "./native";
+import { clearNativeConnection, consumeLaunch, isNative, listenNativeBack, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets, healthConnectStatus, syncHealthConnect } from "./native";
 import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
@@ -64,6 +64,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       void syncWidgets();
       void healthConnectStatus().then((h) => { if (h?.granted) return syncHealthConnect(); }).catch(() => undefined);
       void listenNativeNotifications((url) => navigate(to(url)));
+      void listenNativeBack();
       const handleLaunch = () => void consumeLaunch().then((launch) => {
         if (launch.action === "capture") navigate(to(launch.text ? `/capture?text=${encodeURIComponent(launch.text)}` : "/capture"));
         else if (launch.action === "today") navigate(to("/"));
@@ -158,7 +159,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
             </main>
           </div>
         ) : (
-          <div className="flex min-h-screen flex-col">
+          <div className="flex min-h-dvh flex-col">
             <Tabs />
             {!p.tg && <BackBar />}
             <div className="flex-1">{content}</div>
@@ -249,10 +250,10 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         <Logo size={32} />
         <span className="hidden font-display text-[18px] font-extrabold tracking-tight lg:inline">OmniCore</span>
       </div>
-      <button type="button" onClick={onAdd} className="mb-2 flex h-10 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+      <button type="button" onClick={onAdd} title="New task" aria-label="New task" className="mb-2 flex min-h-11 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
         <Plus size={17} aria-hidden /><span className="hidden lg:inline">New task</span>
       </button>
-      <button type="button" onClick={onSearch} className="mb-4 flex min-h-11 items-center justify-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
+      <button type="button" onClick={onSearch} title="Search or ask" aria-label="Search or ask" className="mb-4 flex min-h-11 items-center justify-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
         <Search size={16} aria-hidden /><span className="hidden flex-1 text-left lg:inline">Search or ask</span><kbd className="hidden text-[12px] lg:inline">Ctrl K</kbd>
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">

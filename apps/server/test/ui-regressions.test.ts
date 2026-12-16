@@ -17,7 +17,7 @@ describe("note body colour", () => {
   const markdown = read("../../web/src/lib/markdown.tsx");
   it("uses the theme foreground token, not a hard-coded pale colour", () => {
     expect(markdown).not.toContain("#d4d7de");
-    expect(markdown).toContain("selectable text-[15px] leading-relaxed text-fg");
+    expect(markdown).toContain("selectable min-w-0 break-words text-[15px] leading-relaxed text-fg");
   });
 });
 
@@ -83,5 +83,30 @@ describe("native dialog theme", () => {
     // The splash drawable is referenced only by the launch theme.
     expect(styles.match(/@drawable\/splash/g)).toHaveLength(1);
     expect(night).not.toContain("@drawable/splash");
+  });
+});
+
+describe("full-app audit fixes (v0.8.39)", () => {
+  it("notifications: never exact, silent routed quiet, branded small icon", () => {
+    const native = read("../../web/src/app/native.ts");
+    expect(native).toContain("isExactNotification: false");
+    expect(native).toContain("omnicore-quiet");
+    expect(native).toContain('smallIcon: "ic_stat_omnicore"');
+    expect(read("../../web/capacitor.config.ts")).toContain('smallIcon: "ic_stat_omnicore"');
+    expect(read("../../web/android/app/src/main/res/drawable/ic_stat_omnicore.xml")).toContain("<vector");
+  });
+  it("downloads go through the native bridge in the app, never blob anchors", () => {
+    const api = read("../../web/src/lib/api.ts");
+    expect(api).toContain("saveToDownloads");
+    expect(api.match(/saveBlob\(await res\.blob\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+    const settings = read("../../web/src/app/SettingsScreen.tsx");
+    expect(settings).toContain('saveBlob(new Blob([keyFile]');
+    expect(settings).not.toContain("omnicore-backup-key.json\"; a.click()");
+    const plugin = read("../../web/android/app/src/main/java/app/omnicore/mobile/OmniNativePlugin.java");
+    expect(plugin).toContain("public void saveToDownloads(PluginCall call)");
+  });
+  it("location permission declared; login shell has no double safe-area", () => {
+    expect(read("../../web/android/app/src/main/AndroidManifest.xml")).toContain("ACCESS_COARSE_LOCATION");
+    expect(read("../../web/src/web/Login.tsx")).not.toContain('className="login-shell tg"');
   });
 });

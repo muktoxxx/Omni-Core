@@ -34,7 +34,7 @@ export function HelpScreen() {
   useBack(() => navigate(to("/more")));
   const v = (k: string) => settings.data?.groups.flatMap((g) => g.items).find((i) => i.key === k)?.value ?? "";
   return (
-    <div className="flex flex-col gap-6 pb-24 pt-2">
+    <div className="flex flex-col gap-6 pb-6 pt-2">
       <PageTitle icon={<HelpCircle size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Help & guide" sub="How it works, in five steps" />
       <div className="flex flex-col gap-2 px-4">
         <Card>

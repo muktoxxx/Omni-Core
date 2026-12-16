@@ -23,8 +23,9 @@ const ANCHOR_RE = /\s\^(idea-[a-z0-9]+)\s*$/i;
 export function renderIdeaLine(idea: ProjectIdea): string {
   const parts = ["-"];
   if (idea.pinned) parts.push("📌");
-  if (idea.topic) parts.push(`[${idea.topic}]`);
-  parts.push(idea.text);
+  if (idea.topic) parts.push(`[${idea.topic.replace(/[\[\]]/g, "")}]`);
+  // Escape a leading [ so text like "[IGGY] idea" is not read back as a topic.
+  parts.push(idea.text.startsWith("[") ? `\\${idea.text}` : idea.text);
   if (idea.created) parts.push(`➕ ${idea.created}`);
   parts.push(`^${idea.id}`);
   return parts.join(" ");
@@ -53,7 +54,9 @@ export function parseIdeaLine(line: string): ProjectIdea | null {
     rest = rest.slice("📌".length).trim();
   }
   let topic: string | null = null;
-  const topicMatch = rest.match(/^\[([^\]]{1,60})\]\s+(.+)$/);
+  const escaped = rest.startsWith("\\[");
+  if (escaped) rest = rest.slice(1);
+  const topicMatch = escaped ? null : rest.match(/^\[([^\]]{1,60})\]\s+(.+)$/);
   if (topicMatch) {
     topic = topicMatch[1]!.trim();
     rest = topicMatch[2]!.trim();

@@ -553,6 +553,25 @@ public class OmniNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Save a web-generated file (export, calendar, backup key…) to Downloads. */
+    @PluginMethod
+    public void saveToDownloads(PluginCall call) {
+        String name = call.getString("name", "omnicore-download");
+        String mime = call.getString("mime", "application/octet-stream");
+        String base64 = call.getString("base64", "");
+        // Name only, never a path the page can aim elsewhere.
+        name = new File(name).getName();
+        if (name.isEmpty()) { call.reject("No file name."); return; }
+        try {
+            byte[] bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            JSObject ret = new JSObject();
+            ret.put("path", writeToDownloads(name, mime, bytes));
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Couldn't save " + name + " to Downloads: " + e.getMessage());
+        }
+    }
+
     private String writeToDownloads(String name, String mime, byte[] bytes) throws Exception {
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= 29) {

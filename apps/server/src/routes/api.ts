@@ -319,7 +319,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     const user = validateInitData(initData, config.TELEGRAM_BOT_TOKEN);
     if (!user || !config.TELEGRAM_ALLOWED_USER_IDS.includes(user.id)) {
       gate.fail(key);
-      return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That password wasn't accepted. Check it and try again.");
+      return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "Telegram sign-in wasn't accepted for this account.");
     }
     // Valid signed initData cannot be guessed, so it bypasses a global lock
     // like a session does (see AuthGate).
@@ -390,10 +390,10 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
           return;
         }
         gate.fail(key);
-        return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That password wasn't accepted. Check it and try again.");
+        return gate.globalLocked() ? tooMany(reply) : unauthorized(reply, "That API token or session wasn't accepted. Sign in again, or check the token.");
       }
       const s = validSessionValue(readCookie(req));
-      if (!s) return unauthorized(reply, "That password wasn't accepted. Check it and try again.");
+      if (!s) return unauthorized(reply, "You're signed out. Sign in again, then retry.");
       gate.succeed(key);
       // Cookie-authenticated writes must come from our own front-end (CSRF defence on top of SameSite).
       if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-omnicore"] !== "1") {

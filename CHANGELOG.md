@@ -3,6 +3,20 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.39] — 2026-12-16 · Full-app audit fixes
+- Android: reminders no longer open system alarm settings, silent
+  reminders stay quiet, and notifications show the OmniCore mark.
+  Exports, calendar files, visit reports and the backup key file now
+  actually save to Downloads in the app. Prayer "use my location"
+  works, the back button closes dialogs first, and widgets show a
+  proper preview without clipping.
+- Easier tapping everywhere: task checkboxes and dialog close buttons
+  have full-size touch targets, dialogs keep focus and lock background
+  scrolling, searchable dropdowns stay open when the keyboard appears,
+  and long error messages are no longer cut off in toasts.
+- Notes render readably in light mode, long links wrap instead of
+  overflowing, and the sign-in screen is cleaner in a browser.
+
 ## [0.8.38] — 2026-12-16 · Native dialog appearance
 - Fixed the date and time pickers showing a stretched app logo behind
   the dialog. Pickers and other system dialogs now use a clean dialog

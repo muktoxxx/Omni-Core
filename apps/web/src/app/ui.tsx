@@ -103,17 +103,21 @@ export function TaskCheck({ t, size = 24 }: { t: TaskCard; size?: number }) {
       toast.show({ text: errorText(e, "Couldn't update that task. Try again.") });
     }
   };
-  const common = { width: size, height: size, borderRadius: 8, flex: "none" as const };
+  // 44px hit area around the small visual box: a miss must not open the task.
+  const hit = Math.max(44, size);
+  const common = { width: hit, height: hit, margin: -(hit - size) / 2, flex: "none" as const };
   if (done)
     return (
-      <button type="button" aria-label={`Mark “${t.title}” not done`} onClick={toggle} style={{ ...common, background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }} className="flex items-center justify-center">
-        <Check size={Math.round(size * 0.58)} strokeWidth={3.5} />
+      <button type="button" aria-label={`Mark “${t.title}” not done`} onClick={toggle} style={common} className="flex items-center justify-center">
+        <span className="flex items-center justify-center" style={{ width: size, height: size, borderRadius: 8, background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+          <Check size={Math.round(size * 0.58)} strokeWidth={3.5} />
+        </span>
       </button>
     );
   if (t.status === "blocked")
     return (
-      <button type="button" aria-label={`Mark “${t.title}” done (it's waiting on something)`} onClick={toggle} style={{ ...common, border: "2px solid var(--tg-block-line)", background: "var(--tg-block-bg)", color: "var(--tg-danger)" }} className="flex items-center justify-center text-[12px] font-extrabold">
-        !
+      <button type="button" aria-label={`Mark “${t.title}” done (it's waiting on something)`} onClick={toggle} style={common} className="flex items-center justify-center">
+        <span className="flex items-center justify-center text-[12px] font-extrabold" style={{ width: size, height: size, borderRadius: 8, border: "2px solid var(--tg-block-line)", background: "var(--tg-block-bg)", color: "var(--tg-danger)" }}>!</span>
       </button>
     );
   return (
@@ -121,8 +125,11 @@ export function TaskCheck({ t, size = 24 }: { t: TaskCard; size?: number }) {
       type="button"
       aria-label={`Mark “${t.title}” done`}
       onClick={toggle}
-      style={{ ...common, border: `2px solid ${pct ? "var(--tg-accent)" : "var(--tg-check)"}`, background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "transparent" }}
-    />
+      style={common}
+      className="flex items-center justify-center"
+    >
+      <span style={{ width: size, height: size, borderRadius: 8, border: `2px solid ${pct ? "var(--tg-accent)" : "var(--tg-check)"}`, background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "transparent" }} />
+    </button>
   );
 }
 
@@ -190,19 +197,28 @@ export function Empty({ title, text, children }: { title: string; text: string; 
 
 /** Bottom sheet (phones / Telegram) that becomes a centred dialog on wide screens. */
 export function Sheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: ReactNode }) {
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const opener = document.activeElement as HTMLElement | null;
+    boxRef.current?.querySelector<HTMLElement>("input, textarea, select, button:not([aria-label='Close'])")?.focus();
+    return () => {
+      window.removeEventListener("keydown", k);
+      document.body.style.overflow = prevOverflow;
+      opener?.focus?.();
+    };
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end md:items-center md:justify-center" style={{ background: "var(--tg-overlay)" }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
         <div className="mx-auto h-1 w-10 rounded-full md:hidden" style={{ background: "var(--tg-check)" }} aria-hidden />
         <div className="flex items-baseline justify-between gap-3">
-          <h2 className="m-0 font-display text-[19px] font-extrabold tracking-tight">{title}</h2>
+          <h2 className="m-0 min-w-0 flex-1 truncate font-display text-[19px] font-extrabold tracking-tight">{title}</h2>
           {side}
-          <button type="button" onClick={onClose} aria-label="Close" className="hidden rounded-full p-1 md:inline-flex" style={hint}><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-full" style={hint}><X size={18} /></button>
         </div>
         {children}
       </div>
@@ -260,12 +276,12 @@ export function ToastHost({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={{ show }}>
       {children}
       {t && (
-        <div role="status" className="anim-in fixed inset-x-0 z-50 mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(90px + var(--tg-safe-area-inset-bottom, 0px))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
-          <span className="min-w-0 flex-1 truncate">{t.text}</span>
+        <div role="status" className="anim-in fixed inset-x-0 z-50 mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(90px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
+          <span className="line-clamp-3 min-w-0 flex-1">{t.text}</span>
           {t.undo && (
             <button
               type="button"
-              className="font-semibold"
+              className="inline-flex min-h-11 flex-none items-center font-semibold"
               style={{ color: "var(--tg-accent-soft)" }}
               onClick={async () => {
                 const u = t.undo!;
@@ -352,7 +368,14 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
       if (!popRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node)) close(false);
     };
     const onScroll = (e: Event) => { if (!popRef.current?.contains(e.target as Node)) close(false); };
-    const onResize = () => close(false);
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      // Height-only resize = mobile keyboard opening for the search box;
+      // closing then makes searchable selects unusable on phones.
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      close(false);
+    };
     document.addEventListener("pointerdown", onDown);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onResize);
@@ -398,7 +421,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
         aria-label={ariaLabel}
         onClick={() => (open ? close() : openList())}
         onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openList(); } }}
-        className={`flex min-h-10 items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
+        className={`flex min-h-11 items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
         style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
       >
         <span className="min-w-0 truncate">{selected?.label ?? value}</span>
@@ -418,7 +441,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
               onKeyDown={onKey}
               placeholder="Search…"
               aria-label={ariaLabel ? `Search ${ariaLabel}` : "Search options"}
-              className="mb-1.5 min-h-10 w-full rounded-[10px] px-2.5 text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)]"
+              className="mb-1.5 min-h-11 w-full rounded-[10px] px-2.5 text-[16px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)]"
               style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
             />
           )}

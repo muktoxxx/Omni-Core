@@ -69,6 +69,28 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return json as T;
 }
 
+
+/**
+ * Save a file the user asked for. Android WebView silently ignores
+ * <a download> blob clicks, so in the app the bytes go through the native
+ * bridge into Downloads and this only resolves once Android has the file.
+ * Browser: normal blob download.
+ */
+export async function saveBlob(blob: Blob, filename: string): Promise<void> {
+  const { Capacitor, registerPlugin } = await import("@capacitor/core");
+  if (Capacitor.isNativePlatform()) {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const plugin = registerPlugin<{ saveToDownloads(o: { name: string; mime: string; base64: string }): Promise<{ path: string }> }>("OmniNative");
+    await plugin.saveToDownloads({ name: filename, mime: blob.type || "application/octet-stream", base64: btoa(bin) });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export interface PlanPreview {
   name: string; project: string; projectExists: boolean; timezone: string;
   tasks: { total: number; new: number; duplicates: number; duplicateTitles: string[]; firstDate: string | null; lastDate: string | null; bookedStarts: number };
@@ -215,9 +237,7 @@ export const api = {
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/calendar.ics`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement("a"); a.href = url; a.download = "omnicore-tasks.ics"; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await saveBlob(await res.blob(), "omnicore-tasks.ics");
   },
   today: () => req<TodayBoard>("GET", "/today/board"),
   upcoming: (days = 14) => req<{ date: string; tasks: TaskCard[] }[]>("GET", `/upcoming?days=${days}`),
@@ -290,9 +310,7 @@ export const api = {
     if (nav.canShare?.({ files: [file] }) && nav.share) {
       try { await nav.share({ files: [file], title: filename }); return "shared" as const; } catch { /* user cancelled: fall through to download */ }
     }
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await saveBlob(blob, filename);
     return "downloaded" as const;
   },
   suggest: () => req<{ projects: { slug: string; title: string }[]; tags: string[] }>("GET", "/suggest"),
@@ -335,7 +353,7 @@ export const api = {
   captureApply: (captureId: string, actions: CaptureAction[]) =>
     req<{ applied: { kind: string; title: string; ref: string }[]; notePath: string }>("POST", "/capture/apply", { captureId, actions }),
   notifications: () => req<NotificationCenter>("GET", "/notifications"),
-  notificationSchedule: () => req<{ schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string }[] }>("GET", "/notifications/schedule"),
+  notificationSchedule: () => req<{ schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string; silent?: boolean }[] }>("GET", "/notifications/schedule"),
   vapid: () => req<{ publicKey: string | null; configured: boolean }>("GET", "/notifications/vapid"),
   pushSubscribe: (subscription: unknown, label?: string) => req<{ ok: boolean; subscriptions: number }>("POST", "/notifications/subscribe", { subscription, label }),
   pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>("POST", "/notifications/unsubscribe", { endpoint }),
@@ -391,17 +409,13 @@ export const api = {
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api${path}`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await saveBlob(await res.blob(), filename);
   },
   downloadExport: async () => {
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement("a"); a.href = url; a.download = "omnicore-export.json"; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await saveBlob(await res.blob(), "omnicore-export.json");
   },
 };
 

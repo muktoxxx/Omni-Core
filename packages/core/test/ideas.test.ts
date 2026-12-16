@@ -8,6 +8,11 @@ describe("project ideas", () => {
     expect(parseIdeas(raw)).toEqual([{ id: "idea-abc123", text: "Try OSPF lab", topic: "Routing", pinned: true, created: "2026-12-16" }]);
   });
 
+  it("keeps a leading [bracket] in idea text, not as a topic", () => {
+    const raw = `## Ideas\n${renderIdeaLine({ id: "idea-abc124", text: "[IGGY] check this", topic: null, pinned: false, created: "2026-12-16" })}\n`;
+    expect(parseIdeas(raw)[0]).toMatchObject({ text: "[IGGY] check this", topic: null });
+  });
+
   it("reads plain Obsidian bullets, ignores tasks and other sections", () => {
     const raw = "# P\n\n## Tasks\n- [ ] real task\n\n## Ideas\n- plain idea from obsidian\n- [ ] not an idea\n\n## Log\n- not counted\n";
     const ideas = parseIdeas(raw);

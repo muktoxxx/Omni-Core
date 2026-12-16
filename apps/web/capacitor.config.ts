@@ -9,6 +9,14 @@ const config: CapacitorConfig = {
   appId: "app.omnicore.mobile",
   appName: "OmniCore",
   webDir: "dist",
+  plugins: {
+    LocalNotifications: {
+      // White-on-transparent mark; without this Android shows a generic
+      // system info icon in the status bar.
+      smallIcon: "ic_stat_omnicore",
+      iconColor: "#C6A15B",
+    },
+  },
   server: {
     // https://localhost origin; the server allows this origin in CORS (apps/server/src/http.ts).
     androidScheme: "https",

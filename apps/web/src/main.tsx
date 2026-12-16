@@ -23,8 +23,12 @@ function WebApp() {
 // fields, code and note bodies stay selectable. See lib/selection.ts.
 installSelectionGuard();
 
-// PWA: offline shell + push + "new version" prompt (web only; Capacitor serves its own files).
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+// PWA: offline shell + push + "new version" prompt (web only; the Android
+// app serves its own files — a SW there only serves stale shells).
+const inNativeApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+if (inNativeApp && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => void r.unregister())).catch(() => undefined);
+} else if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("/sw.js?v=0.8.25").then((reg) => {
     reg.addEventListener("updatefound", () => {
       const worker = reg.installing;

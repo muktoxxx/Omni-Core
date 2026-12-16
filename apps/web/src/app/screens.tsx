@@ -28,7 +28,7 @@ export function TodayScreen() {
   const hour = new Date().getHours();
   const hello = `${hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${name ? `, ${name}` : ""}`;
   return (
-    <div className="flex flex-col gap-5 pb-28">
+    <div className="flex flex-col gap-5 pb-6">
       <PageTitle icon={<Sun size={28} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Today" sub={`${longDay(d.date)} · ${total ? `${d.counts.done} of ${total} done` : hello}`} />
       {prefs.data?.pausedUntil && (
         <div className="mx-4 rounded-[14px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
@@ -104,7 +104,7 @@ export function UpcomingScreen() {
   usePrimary(adding ? null : { label: "New task", onClick: () => setAdding(true) }, [adding]);
   const undated = inbox.data?.tasks ?? [];
   return (
-    <div className="flex flex-col gap-5 pb-28 pt-2">
+    <div className="flex flex-col gap-5 pb-6 pt-2">
       <PageTitle icon={<CalendarDays size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Upcoming" sub={days === 14 ? "The next two weeks" : "The next two months"} />
       <div className="flex gap-2 px-4">
         {[14, 60].map((d) => (
@@ -135,7 +135,7 @@ export function ProjectsScreen() {
   const [creating, setCreating] = useState(false);
   usePrimary(creating ? null : { label: "New project", onClick: () => setCreating(true) }, [creating]);
   return (
-    <div className="flex flex-col gap-4 pb-28 pt-2">
+    <div className="flex flex-col gap-4 pb-6 pt-2">
       <PageTitle icon={<FolderOpen size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Projects" sub="Group related tasks. Each project is a note in your vault." />
       <div className="flex flex-col gap-3 px-4">
         {q.data && q.data.length > 0 && (
@@ -177,7 +177,7 @@ export function ProjectScreen() {
   if (q.isError) return <Empty title="Couldn't load that project" text={errorText(q.error, "That project doesn't exist any more.")} />;
   if (!p) return <p className="px-6 py-10 text-center" style={hint}>Loading…</p>;
   return (
-    <div className="flex flex-col gap-5 pb-28 pt-4">
+    <div className="flex flex-col gap-5 pb-6 pt-4">
       <div className="flex items-center gap-3.5 px-6">
         <Ring percent={p.percent} size={40} />
         <div className="flex min-w-0 flex-1 flex-col">

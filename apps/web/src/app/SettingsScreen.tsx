@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, errorText, refreshAll, type AccountInfo, type BackupStatus, type DriveBackupFile, type DriveBackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { api, ApiError, errorText, refreshAll, saveBlob, type AccountInfo, type BackupStatus, type DriveBackupFile, type DriveBackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
 import { backupStamp } from "../lib/format";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
@@ -89,7 +89,7 @@ export function SettingsScreen() {
   };
 
   return (
-    <div className="flex flex-col gap-6 pb-24 pt-2">
+    <div className="flex flex-col gap-6 pb-6 pt-2">
       <PageTitle icon={<SettingsIcon size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Settings" sub="Changes save as you make them." />
 
       {pending.length > 0 && (
@@ -1327,11 +1327,14 @@ function EncryptedBackupSection() {
     catch (e) { setError(errorText(e, "That backup step failed. Check the endpoint and keys, then try again.")); }
     finally { setBusy(""); }
   };
-  const saveKeyFile = () => {
+  const saveKeyFile = async () => {
     if (!keyFile) return;
-    const url = URL.createObjectURL(new Blob([keyFile], { type: "application/json" }));
-    const a = document.createElement("a"); a.href = url; a.download = "omnicore-backup-key.json"; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    try {
+      await saveBlob(new Blob([keyFile], { type: "application/json" }), "omnicore-backup-key.json");
+      toast.show({ text: "Key file saved to Downloads. Keep it somewhere safe — it is the only way to decrypt your backups." });
+    } catch (e) {
+      toast.show({ text: errorText(e, "Couldn't save the key file. Copy the key instead and keep it safe.") });
+    }
   };
   const fieldRow = (label: string, key: keyof typeof form, opts: { type?: string; placeholder?: string; autoComplete?: string } = {}) => (
     <label className="flex flex-col gap-1 text-[13px] font-medium">{label}
