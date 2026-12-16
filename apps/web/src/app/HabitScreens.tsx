@@ -8,7 +8,7 @@ import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import type { Habit, HabitConfig, HabitTemplate, PrayerKey } from "../lib/types";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Button, Card, Group, hint, PageTitle, Select, useToast } from "./ui";
+import { Button, Card, Group, hint, PageTitle, Select, TimeField, useToast } from "./ui";
 
 const field = "min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]";
 const fieldStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" };
@@ -239,7 +239,7 @@ function TemplateSetup({ template, cities, onCreate, onDone }: {
       {template === "sleep" && (<div className="flex gap-2">
         {targetField("Target hours", "8")}
         <label className="flex flex-1 flex-col gap-1 text-[13px] font-medium">Bedtime
-          <input type="time" value={f.bedtime || "23:00"} onChange={set("bedtime")} className={field} style={fieldStyle} /></label>
+          <TimeField value={f.bedtime || "23:00"} onChange={(v) => setF((s) => ({ ...s, bedtime: v }))} ariaLabel="Bedtime" clearable={false} /></label>
       </div>)}
       {template === "coding" && targetField("Minutes a day", "60")}
       {template === "prayer" && (<>

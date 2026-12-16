@@ -8,7 +8,7 @@ import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
 import { useBack, usePlatform, usePrimary, useTo } from "./platform";
-import { Button, Card, Confirm, Empty, Group, hint, PageTitle, Ring, Sheet, TaskRow, useToast } from "./ui";
+import { Button, Card, Confirm, DateField, Empty, Group, hint, PageTitle, Ring, Sheet, TaskRow, useToast } from "./ui";
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -480,7 +480,7 @@ function VisitSheet({ slug, visit, onClose }: { slug: string; visit: ProjectVisi
       <div className="flex gap-2">
         <span className="flex flex-col gap-1">
           <label htmlFor="visit-date" className={label} style={hint}>Date</label>
-          <input id="visit-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} style={inputStyle} />
+          <DateField id="visit-date" ariaLabel="Date" value={date} onChange={setDate} clearable={false} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <label htmlFor="visit-site" className={label} style={hint}>Site</label>
@@ -511,7 +511,7 @@ function VisitSheet({ slug, visit, onClose }: { slug: string; visit: ProjectVisi
         </span>
         <span className="flex flex-col gap-1">
           <label htmlFor="visit-followup-due" className={label} style={hint}>Due</label>
-          <input id="visit-followup-due" type="date" value={followUpDue} onChange={(e) => setFollowUpDue(e.target.value)} className={field} style={inputStyle} />
+          <DateField id="visit-followup-due" ariaLabel="Due" value={followUpDue} onChange={setFollowUpDue} />
         </span>
       </div>
       <Button tone="accent" disabled={!site.trim() || !date} onClick={() => void save()}>{visit ? "Save visit" : "Add visit"}</Button>

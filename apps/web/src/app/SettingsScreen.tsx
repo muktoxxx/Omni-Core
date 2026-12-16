@@ -8,7 +8,7 @@ import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
 import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, healthConnectStatus, requestHealthConnect, syncHealthConnect, type DownloadedUpdate } from "./native";
-import { Button, Card, Confirm, Explain, hint, PageTitle, Select, useToast } from "./ui";
+import { Button, Card, Confirm, Explain, hint, PageTitle, Select, TimeField, useToast } from "./ui";
 import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
 import { appUpdateButton, appUpdateStatus, cleanChangelog, serverUpdateButton, type AppPhase } from "./updateState";
@@ -193,14 +193,14 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
       );
       break;
     case "time":
-      control = <input id={id} type="time" value={item.value} onChange={(e) => e.target.value && onSave(item.key, e.target.value)} className={field} style={fieldStyle} />;
+      control = <TimeField id={id} value={item.value} onChange={(v) => v && onSave(item.key, v)} ariaLabel={item.label} clearable={false} />;
       break;
     case "optional-time": {
       const on = item.value !== "";
       control = (
         <div className="flex items-center gap-2">
           <Toggle label={item.label} on={on} onChange={(x) => onSave(item.key, x ? "08:00" : "")} />
-          {on && <input id={id} type="time" value={item.value} onChange={(e) => e.target.value && onSave(item.key, e.target.value)} className={field} style={fieldStyle} aria-label={`${item.label} time`} />}
+          {on && <TimeField id={id} value={item.value} onChange={(v) => v && onSave(item.key, v)} ariaLabel={`${item.label} time`} clearable={false} />}
         </div>
       );
       break;
@@ -233,15 +233,15 @@ function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: strin
     }
     case "quiet-hours": {
       const on = item.value !== "";
-      const [a, b] = on ? item.value.split("-") : ["23:00", "07:00"];
+      const [a = "23:00", b = "07:00"] = on ? item.value.split("-") : ["23:00", "07:00"];
       control = (
         <div className="flex flex-wrap items-center gap-2">
           <Toggle label={item.label} on={on} onChange={(x) => onSave(item.key, x ? "23:00-07:00" : "")} />
           {on && (
             <>
-              <input type="time" aria-label="Quiet from" value={a} onChange={(e) => e.target.value && onSave(item.key, `${e.target.value}-${b}`)} className={field} style={fieldStyle} />
+              <TimeField ariaLabel="Quiet from" value={a} onChange={(v) => v && onSave(item.key, `${v}-${b}`)} clearable={false} />
               <span style={hint}>to</span>
-              <input type="time" aria-label="Quiet until" value={b} onChange={(e) => e.target.value && onSave(item.key, `${a}-${e.target.value}`)} className={field} style={fieldStyle} />
+              <TimeField ariaLabel="Quiet until" value={b} onChange={(v) => v && onSave(item.key, `${a}-${v}`)} clearable={false} />
             </>
           )}
         </div>

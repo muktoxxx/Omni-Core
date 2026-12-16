@@ -2,12 +2,14 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { todayInTz } from "@omnicore/core";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
 import { createHabit, listHabits, logHabit } from "../src/habits.js";
 import { healthSummary, parseHuaweiExport, syncHealth } from "../src/health.js";
 import { buildHttp } from "../src/http.js";
 
+const TODAY = todayInTz("Asia/Riyadh");
 const TOKEN = "test-token-0123456789";
 const H = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 
@@ -29,7 +31,7 @@ describe("health sync", () => {
     createHabit(ctx, { template: "sleep" });
     createHabit(ctx, { template: "water" });
     const r = syncHealth(ctx, "health-connect", [
-      { day: "2026-12-16", steps: 8432, activeKcal: 412, workoutMinutes: 45, sleepHours: 7.5, avgHr: 72, weightKg: 80.2, waterLiters: 1.5, distanceM: 6100 },
+      { day: TODAY, steps: 8432, activeKcal: 412, workoutMinutes: 45, sleepHours: 7.5, avgHr: 72, weightKg: 80.2, waterLiters: 1.5, distanceM: 6100 },
     ]);
     expect(r.stored).toBe(1);
     expect(r.applied).toHaveLength(3);
@@ -39,8 +41,8 @@ describe("health sync", () => {
     expect(habits.find((h) => h.template === "water")!.last7.at(-1)!.value).toBe(6); // 1.5L / 250ml
     // Manual higher value survives a later lower sync; nulls never erase.
     const ex = habits.find((h) => h.template === "exercise")!;
-    logHabit(ctx, ex.id, 90, "set", "2026-12-16");
-    syncHealth(ctx, "health-connect", [{ day: "2026-12-16", steps: 9000 }]);
+    logHabit(ctx, ex.id, 90, "set", TODAY);
+    syncHealth(ctx, "health-connect", [{ day: TODAY, steps: 9000 }]);
     expect(listHabits(ctx).find((h) => h.template === "exercise")!.last7.at(-1)!.value).toBe(90);
     const summary = healthSummary(ctx);
     expect(summary.days[0].steps).toBe(9000);
@@ -52,7 +54,7 @@ describe("health sync", () => {
     const app = await setup();
     const ctx = app.testCtx;
     createHabit(ctx, { template: "exercise", name: "Steps", config: { unit: "steps", dailyTarget: 8000 } });
-    syncHealth(ctx, "health-connect", [{ day: "2026-12-16", steps: 8432, workoutMinutes: 45 }]);
+    syncHealth(ctx, "health-connect", [{ day: TODAY, steps: 8432, workoutMinutes: 45 }]);
     expect(listHabits(ctx)[0].last7.at(-1)!.value).toBe(8432);
     await app.close();
   });
@@ -60,7 +62,7 @@ describe("health sync", () => {
   it("API: sync, summary, huawei import, empty import is a clear 422", async () => {
     const app = await setup();
     const sync = await app.inject({ method: "POST", url: "/api/health/sync", headers: H,
-      payload: { source: "health-connect", days: [{ day: "2026-12-16", steps: 100 }] } });
+      payload: { source: "health-connect", days: [{ day: TODAY, steps: 100 }] } });
     expect(sync.statusCode).toBe(200);
     const get = await app.inject({ method: "GET", url: "/api/health", headers: H });
     expect(get.json().health.days[0].steps).toBe(100);
@@ -85,11 +87,11 @@ describe("Huawei export parser", () => {
 
   it("daily summary shapes: steps, sleep, heart rate, weight; junk ignored", () => {
     const days = parseHuaweiExport({ data: [
-      { date: "2026-12-16", steps: 8432, totalSleepTime: 450, avgHeartRate: 72, weight: 80.2 },
+      { date: TODAY, steps: 8432, totalSleepTime: 450, avgHeartRate: 72, weight: 80.2 },
       { unrelated: [1, 2, 3] },
     ] });
     expect(days).toHaveLength(1);
-    expect(days[0]).toMatchObject({ day: "2026-12-16", steps: 8432, sleepHours: 7.5, avgHr: 72, weightKg: 80.2 });
+    expect(days[0]).toMatchObject({ day: TODAY, steps: 8432, sleepHours: 7.5, avgHr: 72, weightKg: 80.2 });
     expect(parseHuaweiExport(null)).toEqual([]);
     expect(parseHuaweiExport("nope")).toEqual([]);
   });

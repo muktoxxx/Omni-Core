@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, HelpCircle, X } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HelpCircle, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -345,7 +345,9 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
   const openList = () => {
     const r = btnRef.current?.getBoundingClientRect();
     if (r) {
-      const width = Math.min(Math.max(r.width, 220), window.innerWidth - 16);
+      // Cap the popover: on tablet the trigger can be ~800px wide, and a
+      // full-width list stretches rows/checkmarks into giant ovals.
+      const width = Math.min(Math.max(r.width, 220), 420, window.innerWidth - 16);
       const below = window.innerHeight - r.bottom - 12;
       const above = r.top - 12;
       const up = below < 240 && above > below;
@@ -465,19 +467,211 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
                 aria-selected={o.value === value}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(o)}
-                className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-[15px]"
+                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px]"
                 style={{
                   background: i === active ? "var(--tg-chip)" : "transparent",
                   fontWeight: o.value === value ? 600 : 400,
                 }}
               >
-                <span className="min-w-0 truncate">{o.label}</span>
-                {o.value === value && <Check size={16} aria-hidden className="flex-none" style={{ color: "var(--tg-accent)" }} />}
+                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                <span aria-hidden className="flex h-5 w-5 flex-none items-center justify-center">
+                  {o.value === value && <Check size={16} style={{ color: "var(--tg-accent)", width: 16, height: 16, flex: "none" }} />}
+                </span>
               </div>
             ))}
           </div>
         </div>,
         document.body,
+      )}
+    </>
+  );
+}
+
+// ---------- custom date / time pickers (no native dialogs) ----------
+/**
+ * Native <input type="date|time|datetime-local"> dialogs are rendered by
+ * Android WebView with the app theme and break badly on tablet (giant
+ * stretched logo background, distorted header). These fields open an
+ * in-app Sheet instead: a calendar grid for dates, hour/minute columns
+ * for times. Values keep the native string shapes: "YYYY-MM-DD",
+ * "HH:MM" (24h), "YYYY-MM-DDTHH:MM".
+ */
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const isoDate = (y: number, m: number, d: number) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
+function parseDate(v: string): { y: number; m: number; d: number } | null {
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? { y: +m[1]!, m: +m[2]! - 1, d: +m[3]! } : null;
+}
+const todayParts = () => { const t = new Date(); return { y: t.getFullYear(), m: t.getMonth(), d: t.getDate() }; };
+export function fmtDate(v: string): string {
+  const p = parseDate(v);
+  if (!p) return v;
+  return new Date(p.y, p.m, p.d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+function Calendar({ value, min, onPick }: { value: string; min?: string; onPick: (v: string) => void }) {
+  const sel = parseDate(value);
+  const [view, setView] = useState(() => { const p = sel ?? todayParts(); return { y: p.y, m: p.m }; });
+  const first = new Date(view.y, view.m, 1);
+  const lead = (first.getDay() + 6) % 7; // Monday-first
+  const days = new Date(view.y, view.m + 1, 0).getDate();
+  const t = todayParts();
+  const todayIso = isoDate(t.y, t.m, t.d);
+  const move = (n: number) => setView((v) => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const cells: (number | null)[] = [...Array<null>(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  return (
+    <div className="mx-auto w-full max-w-[360px]">
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" aria-label="Previous month" onClick={() => move(-1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}><ChevronLeft size={18} /></button>
+        <span className="font-display text-[16px] font-bold">{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</span>
+        <button type="button" aria-label="Next month" onClick={() => move(1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}><ChevronRight size={18} /></button>
+      </div>
+      <div className="grid grid-cols-7 text-center text-[12px] font-semibold" style={hint} aria-hidden>
+        {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => <span key={d} className="py-1">{d}</span>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1" role="grid" aria-label="Calendar">
+        {cells.map((d, i) => {
+          if (d === null) return <span key={`x${i}`} />;
+          const iso = isoDate(view.y, view.m, d);
+          const isSel = iso === value;
+          const disabled = !!min && iso < min;
+          return (
+            <button key={iso} type="button" disabled={disabled} aria-label={fmtDate(iso)} aria-pressed={isSel} onClick={() => onPick(iso)}
+              className="flex aspect-square min-h-11 items-center justify-center rounded-full text-[15px] disabled:opacity-30"
+              style={isSel
+                ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)", fontWeight: 700 }
+                : { color: "var(--tg-fg)", boxShadow: iso === todayIso ? "inset 0 0 0 1.5px var(--tg-accent)" : undefined, fontWeight: iso === todayIso ? 700 : 400 }}>
+              {d}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function TimeColumns({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [hh, mm] = (value || "09:00").split(":").map(Number);
+  const col = (label: string, count: number, cur: number, pick: (n: number) => void) => (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="text-center text-[12px] font-semibold uppercase tracking-wide" style={hint}>{label}</span>
+      <div className="h-52 overflow-y-auto overscroll-contain rounded-[14px] p-1.5" style={{ background: "var(--tg-secondary)" }} role="listbox" aria-label={label}
+        ref={(el) => { el?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center" }); }}>
+        {Array.from({ length: count }, (_, n) => (
+          <button key={n} type="button" role="option" aria-selected={n === cur} onClick={() => pick(n)}
+            className="flex min-h-11 w-full items-center justify-center rounded-[10px] text-[16px] tabular-nums"
+            style={n === cur ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)", fontWeight: 700 } : { color: "var(--tg-fg)" }}>
+            {pad2(n)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="mx-auto flex w-full max-w-[320px] gap-3">
+      {col("Hour", 24, hh ?? 9, (n) => onChange(`${pad2(n)}:${pad2(mm ?? 0)}`))}
+      {col("Minute", 60, mm ?? 0, (n) => onChange(`${pad2(hh ?? 9)}:${pad2(n)}`))}
+    </div>
+  );
+}
+
+interface FieldProps {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel?: string;
+  className?: string;
+  placeholder?: string;
+  clearable?: boolean;
+}
+
+function PickerField({ id, display, icon, ariaLabel, className = "", onOpen }: { id?: string; display: string; icon: ReactNode; ariaLabel?: string; className?: string; onOpen: () => void }) {
+  return (
+    <button id={id} type="button" aria-label={ariaLabel} aria-haspopup="dialog" onClick={onOpen}
+      className={`flex min-h-11 items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
+      style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>
+      <span aria-hidden className="flex h-5 w-5 flex-none items-center justify-center" style={hint}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate tabular-nums">{display}</span>
+    </button>
+  );
+}
+
+export function DateField({ id, value, onChange, ariaLabel = "Date", className, placeholder = "Pick a date", clearable = true, min }: FieldProps & { min?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <PickerField id={id} ariaLabel={ariaLabel} className={className} icon={<CalendarDays size={16} style={{ width: 16, height: 16, flex: "none" }} />}
+        display={value ? fmtDate(value) : placeholder} onOpen={() => setOpen(true)} />
+      {open && (
+        <Sheet title={ariaLabel} onClose={() => setOpen(false)}>
+          <Calendar value={value} min={min} onPick={(v) => { onChange(v); setOpen(false); }} />
+          <div className="flex gap-2">
+            {clearable && value && <Button className="flex-1" onClick={() => { onChange(""); setOpen(false); }}>Clear</Button>}
+            <Button className="flex-1" onClick={() => { const t = todayParts(); onChange(isoDate(t.y, t.m, t.d)); setOpen(false); }}>Today</Button>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/** Controlled calendar dialog for places with no field of their own (AddSheet "@" suggestion). */
+export function DatePickerDialog({ value = "", min, onPick, onClose }: { value?: string; min?: string; onPick: (v: string) => void; onClose: () => void }) {
+  return (
+    <Sheet title="Pick a date" onClose={onClose}>
+      <Calendar value={value} min={min} onPick={onPick} />
+    </Sheet>
+  );
+}
+
+export function TimeField({ id, value, onChange, ariaLabel = "Time", className, placeholder = "Pick a time", clearable = true }: FieldProps) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value || "09:00");
+  return (
+    <>
+      <PickerField id={id} ariaLabel={ariaLabel} className={className} icon={<Clock size={16} style={{ width: 16, height: 16, flex: "none" }} />}
+        display={value || placeholder} onOpen={() => { setDraft(value || "09:00"); setOpen(true); }} />
+      {open && (
+        <Sheet title={ariaLabel} onClose={() => setOpen(false)}>
+          <div className="text-center font-display text-[28px] font-bold tabular-nums">{draft}</div>
+          <TimeColumns value={draft} onChange={setDraft} />
+          <div className="flex gap-2">
+            {clearable && value && <Button className="flex-1" onClick={() => { onChange(""); setOpen(false); }}>Clear</Button>}
+            <Button tone="accent" className="flex-1" onClick={() => { onChange(draft); setOpen(false); }}>Set time</Button>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+export function DateTimeField({ id, value, onChange, ariaLabel = "Date and time", className, placeholder = "Pick date & time" }: FieldProps) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"date" | "time">("date");
+  const [draft, setDraft] = useState(value);
+  const [dPart, tPart] = draft.split("T");
+  const display = value ? `${fmtDate(value.split("T")[0]!)} · ${value.split("T")[1] ?? ""}` : placeholder;
+  return (
+    <>
+      <PickerField id={id} ariaLabel={ariaLabel} className={className} icon={<CalendarDays size={16} style={{ width: 16, height: 16, flex: "none" }} />}
+        display={display} onOpen={() => { setDraft(value || `${isoDate(todayParts().y, todayParts().m, todayParts().d)}T09:00`); setTab("date"); setOpen(true); }} />
+      {open && (
+        <Sheet title={ariaLabel} onClose={() => setOpen(false)}>
+          <div className="text-center font-display text-[17px] font-bold tabular-nums">{fmtDate(dPart ?? "")} · {tPart ?? ""}</div>
+          <div className="mx-auto flex w-full max-w-[320px] gap-1 rounded-full p-1" style={{ background: "var(--tg-secondary)" }} role="tablist" aria-label="Date or time">
+            {(["date", "time"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                className="min-h-11 flex-1 rounded-full text-[15px] font-semibold capitalize"
+                style={tab === k ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { color: "var(--tg-fg)" }}>
+                {k}
+              </button>
+            ))}
+          </div>
+          {tab === "date"
+            ? <Calendar value={dPart ?? ""} onPick={(v) => { setDraft(`${v}T${tPart || "09:00"}`); setTab("time"); }} />
+            : <TimeColumns value={tPart || "09:00"} onChange={(v) => setDraft(`${dPart}T${v}`)} />}
+          <Button tone="accent" onClick={() => { onChange(draft); setOpen(false); }}>Set</Button>
+        </Sheet>
       )}
     </>
   );

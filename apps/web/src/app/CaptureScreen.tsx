@@ -6,7 +6,7 @@ import { api, errorText, refreshAll } from "../lib/api";
 import type { CaptureAction, CaptureKind, CaptureResult } from "../lib/types";
 import { isNative, nativeSpeech, syncNativeNotifications, syncWidgets } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Card, Group, hint, PageTitle, Select, useToast } from "./ui";
+import { Card, DateField, Group, hint, PageTitle, Select, TimeField, useToast } from "./ui";
 
 const KINDS: CaptureKind[] = ["task", "reminder", "project", "note", "log"];
 const KIND_LABEL: Record<CaptureKind, string> = { task: "Task", reminder: "Reminder", project: "New project", note: "Note", log: "Log" };
@@ -248,8 +248,8 @@ export function CaptureScreen() {
                 <input value={a.title} onChange={(e) => patch(i, { title: e.target.value })} className={input} style={inputStyle} aria-label="Title" />
                 {(a.kind === "task" || a.kind === "reminder") && (
                   <div className="flex flex-wrap gap-2">
-                    <input type="date" value={a.dueDate ?? ""} onChange={(e) => patch(i, { dueDate: e.target.value || undefined })} className="rounded-[10px] px-2 py-2 text-[14px]" style={inputStyle} aria-label="Date" />
-                    <input type="time" value={a.dueTime ?? ""} onChange={(e) => patch(i, { dueTime: e.target.value || undefined })} className="rounded-[10px] px-2 py-2 text-[14px]" style={inputStyle} aria-label="Time" />
+                    <DateField value={a.dueDate ?? ""} onChange={(v) => patch(i, { dueDate: v || undefined })} ariaLabel="Date" className="text-[14px]" />
+                    <TimeField value={a.dueTime ?? ""} onChange={(v) => patch(i, { dueTime: v || undefined })} ariaLabel="Time" className="text-[14px]" />
                     <Select value={String(a.priority ?? 3)} onChange={(v) => patch(i, { priority: Number(v) })} ariaLabel="Priority" className="text-[14px]"
                       options={[{ value: "1", label: "Urgent" }, { value: "2", label: "High" }, { value: "3", label: "Normal" }]} />
                     <input value={a.projectName ?? a.projectSlug ?? ""} placeholder="Project (optional)"

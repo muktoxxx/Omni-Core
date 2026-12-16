@@ -110,3 +110,19 @@ describe("full-app audit fixes (v0.8.39)", () => {
     expect(read("../../web/src/web/Login.tsx")).not.toContain('className="login-shell tg"');
   });
 });
+
+describe("custom pickers (v0.8.41)", () => {
+  it("no native date/time/datetime inputs or showPicker anywhere in the app", () => {
+    for (const f of ["AddSheet", "AntiPro", "CaptureScreen", "HabitScreens", "SettingsScreen", "TaskScreen", "screens"]) {
+      const s = read(`../../web/src/app/${f}.tsx`);
+      expect(s, f).not.toMatch(/type="(date|time|datetime-local)"/);
+      expect(s, f).not.toContain("showPicker");
+    }
+    const ui = read("../../web/src/app/ui.tsx");
+    expect(ui).toContain("export function DateField");
+    expect(ui).toContain("export function TimeField");
+    expect(ui).toContain("export function DateTimeField");
+    // Select popover capped so tablet triggers don't stretch rows into ovals.
+    expect(ui).toContain("Math.min(Math.max(r.width, 220), 420,");
+  });
+});

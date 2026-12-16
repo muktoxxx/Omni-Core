@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, errorText, refreshAll } from "../lib/api";
 import { clock } from "../lib/format";
 import type { TaskPlan } from "../lib/types";
-import { Button, Card, Confirm, Explain, hint, useToast } from "./ui";
+import { Button, Card, Confirm, DateTimeField, Explain, hint, useToast } from "./ui";
 import { clearShieldAttempts, getShieldAttempts, getShieldStatus, getShieldedApps, listLaunchableApps, openShieldPermission, setShieldedApps, startShieldSession } from "./shieldNative";
 
 /**
@@ -68,9 +68,7 @@ export function PlanCard({ taskId }: { taskId: string }) {
           {plan.stopNote && <p className="m-0 text-[14.5px]">📌 Stop note: {plan.stopNote}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="plan-start">Start at</label>
-            <input id="plan-start" type="datetime-local" value={startAt ?? localInputValue(plan.startAt)}
-              onChange={(e) => setStartAt(e.target.value)}
-              className="h-10 rounded-[10px] px-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+            <DateTimeField id="plan-start" ariaLabel="Start at" value={startAt ?? localInputValue(plan.startAt)} onChange={setStartAt} />
             <div role="radiogroup" aria-label="Session length" className="flex gap-1.5">
               {LENGTHS.map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={plan.sessionMinutes === m} disabled={busy}
@@ -171,8 +169,7 @@ export function LaterSheet({ taskId, onClose }: { taskId: string; onClose: () =>
           <Button disabled={busy} onClick={() => void go("reschedule", { newStartAt: tomorrow8() })}>🌅 Start tomorrow 08:00</Button>
           <div className="flex items-center gap-2">
             <label className="sr-only" htmlFor="later-when">Exact start</label>
-            <input id="later-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)}
-              className="h-10 flex-1 rounded-[10px] px-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+            <DateTimeField id="later-when" ariaLabel="Exact start" value={when} onChange={setWhen} className="flex-1" />
             <Button disabled={busy || !when} onClick={() => void go("reschedule", { newStartAt: new Date(when).toISOString() })}>Book it</Button>
           </div>
           <Button disabled={busy} onClick={() => void go("shrink")}>✂️ Shrink it — 2-minute first step, start now</Button>

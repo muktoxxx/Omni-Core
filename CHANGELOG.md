@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.41] — 2026-12-17 · Date, time and dropdown pickers
+- Date and time fields now open a clean in-app calendar and time
+  picker on every device, including tablets — no more distorted
+  system dialogs.
+- Dropdown lists stay a sensible width on large screens, with rows
+  and checkmarks at their proper size.
+
 ## [0.8.40] — 2026-12-17 · Reliability and image publishing
 - Server image publishing is more reliable, so new server versions are
   available for update promptly after each release.

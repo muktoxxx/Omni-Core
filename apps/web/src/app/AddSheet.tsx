@@ -8,7 +8,7 @@ import type { Parsed } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { suggestFor } from "../tg/suggest";
 import { useBack, usePlatform, usePrimary } from "./platform";
-import { Sheet, useToast } from "./ui";
+import { DatePickerDialog, Sheet, useToast } from "./ui";
 
 /**
  * New task sheet. Type freely; the word you're typing gets suggestions:
@@ -34,7 +34,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
   const today = useQuery({ queryKey: ["today"], queryFn: api.today });
   const sug = useQuery({ queryKey: ["suggest"], queryFn: api.suggest, staleTime: 30_000 });
   const ref = useRef<HTMLTextAreaElement>(null);
-  const dateRef = useRef<HTMLInputElement>(null);
+  const [pickDate, setPickDate] = useState(false);
   /** Where the cursor goes after a suggestion or chip edits the text (set before the next paint). */
   const caretAfter = useRef<number | null>(null);
   useEffect(() => { ref.current?.focus(); }, []);
@@ -136,7 +136,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
           onChange={(e) => { setText(e.target.value); setError(""); setCaret(e.target.selectionStart ?? e.target.value.length); }}
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (suggestions[0] && word) { const s = suggestions[0]; if (s.pickDate) dateRef.current?.showPicker?.(); else replaceWord(s.insert); } else void submit(); }
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (suggestions[0] && word) { const s = suggestions[0]; if (s.pickDate) setPickDate(true); else replaceWord(s.insert); } else void submit(); }
           }}
           placeholder="What needs doing?"
           className="resize-none rounded-[14px] px-3.5 py-3 text-[16.5px] leading-snug outline-none"
@@ -154,7 +154,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
                 aria-selected={false}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => (s.pickDate ? dateRef.current?.showPicker?.() ?? dateRef.current?.click() : replaceWord(s.insert))}
+                onClick={() => (s.pickDate ? setPickDate(true) : replaceWord(s.insert))}
                 className="flex flex-none flex-col items-start rounded-[12px] px-3 py-2 text-left"
                 style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}
               >
@@ -173,15 +173,10 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
             ))}
           </div>
         )}
-        <input
-          ref={dateRef}
-          type="date"
-          tabIndex={-1}
-          aria-hidden
-          className="pointer-events-none absolute h-0 w-0 opacity-0"
-          min={today.data?.date}
-          onChange={(e) => e.target.value && replaceWord(`📅 ${e.target.value}`)}
-        />
+        {pickDate && (
+          <DatePickerDialog min={today.data?.date} onClose={() => setPickDate(false)}
+            onPick={(v) => { setPickDate(false); replaceWord(`📅 ${v}`); }} />
+        )}
 
         {many && (
           <div className="flex flex-col gap-1 rounded-[12px] px-3.5 py-2.5" style={{ background: "var(--tg-accent-soft)" }} aria-label="Tasks to add">

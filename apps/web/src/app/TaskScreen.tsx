@@ -9,7 +9,7 @@ import type { TaskAction, TaskDetail } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { TgBreakdown } from "../tg/TgBreakdown";
 import { useBack, usePlatform, usePrimary, useTo } from "./platform";
-import { Button, Card, Confirm, Explain, hint, TaskCheck, useToast } from "./ui";
+import { Button, Card, Confirm, DateField, Explain, hint, TaskCheck, TimeField, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
 import { LaterSheet, PlanCard } from "./AntiPro";
 const InkEditor = lazy(() => import("../web/InkEditor").then((m) => ({ default: m.InkEditor })));
@@ -130,9 +130,9 @@ function TaskBody({ t }: { t: TaskDetail }) {
           <span className="text-[13px] font-semibold" style={hint}>When</span>
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="due-date">Date</label>
-            <input id="due-date" type="date" value={t.dueDate ?? ""} onChange={(e) => void run(() => api.patch(t.id, { dueDate: e.target.value || null }), e.target.value ? "Date changed" : "Date removed")} className="h-10 rounded-[10px] px-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+            <DateField id="due-date" ariaLabel="Date" value={t.dueDate ?? ""} onChange={(v) => void run(() => api.patch(t.id, { dueDate: v || null }), v ? "Date changed" : "Date removed")} />
             <label className="sr-only" htmlFor="due-time">Time</label>
-            <input id="due-time" type="time" value={t.dueTime ?? ""} onChange={(e) => void run(() => api.patch(t.id, { dueTime: e.target.value || null, ...(t.dueDate ? {} : { dueDate: today.data?.date }) }), "Time changed")} className="h-10 rounded-[10px] px-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+            <TimeField id="due-time" ariaLabel="Time" value={t.dueTime ?? ""} onChange={(v) => void run(() => api.patch(t.id, { dueTime: v || null, ...(t.dueDate ? {} : { dueDate: today.data?.date }) }), "Time changed")} />
             {today.data && t.dueDate !== today.data.date && <button type="button" className="h-10 rounded-full px-3 text-[14px] font-medium" style={soft} onClick={() => void run(() => api.patch(t.id, { dueDate: today.data!.date }), "Moved to today")}>Today</button>}
             {t.dueDate && <button type="button" className="h-10 rounded-full px-3 text-[14px]" style={hint} onClick={() => void run(() => api.patch(t.id, { dueDate: null, dueTime: null }), "Date removed")}>Clear</button>}
           </div>
