@@ -101,7 +101,8 @@ export interface DriveBackupStatus {
   hasClientSecret: boolean; redirectUri: string; suggestedRedirectUri: string;
   connected: boolean; connectedAt: string | null; hasKey: boolean; keyId: string | null;
   pendingRestore: boolean; autoEnabled: boolean; autoIntervalHours: number;
-  lastBackupAt: string | null; lastFileName: string | null; lastError: string | null; scope: string;
+  lastBackupAt: string | null; lastRestoreAt: string | null;
+  lastFileName: string | null; lastError: string | null; scope: string;
 }
 export interface DriveBackupFile { id: string; name: string; size: number; createdTime: string | null; keyId: string | null }
 export interface AccountToken {
@@ -256,7 +257,7 @@ export const api = {
   backupDriveFiles: () => req<{ files: DriveBackupFile[] }>("GET", "/backup/drive/files"),
   runBackupDrive: (passphrase: string) => req<{ fileId: string; name: string; bytes: number; files: number }>("POST", "/backup/drive/run", { passphrase }),
   restoreBackupDrive: (body: { passphrase?: string; keyFile?: string; fileId?: string }) =>
-    req<{ fileId: string; name: string; files: number; staged: boolean }>("POST", "/backup/drive/restore", body),
+    req<{ fileId: string; name: string; files: number; staged: boolean; lastRestoreAt: string }>("POST", "/backup/drive/restore", body),
   setBackupDriveAuto: (body: { enabled: boolean; intervalHours?: number; passphrase?: string }) =>
     req<DriveBackupStatus>("PUT", "/backup/drive/auto", body),
   deleteTask: (id: string) => req<{ title: string; removed: number; undo: string | null }>("DELETE", `/tasks/${encodeURIComponent(id)}`),

@@ -439,6 +439,49 @@ export async function runEncryptedBackup(ctx: AppContext, owner: string, passphr
 const pendingDir = (dbPath: string) => join(dirname(resolve(dbPath)), "restore-pending");
 
 /**
+ * Sidecar record of the last applied restore, kept BESIDE the database
+ * (restore-applied.json, keyed by owner) rather than in it: applying a
+ * staged restore replaces the database with the backup's copy, which may
+ * predate the restore itself, so an in-database timestamp alone would be
+ * lost on restart. Written for every restore source; consumers decide
+ * which sources they surface (Drive status only shows `drive:` ones).
+ */
+export interface RestoreAppliedRecord { source: string; restoredAt: string; appliedAt: string }
+const restoreAppliedPath = (dbPath: string) => join(dirname(resolve(dbPath)), "restore-applied.json");
+
+function readRestoreAppliedMap(dbPath: string): Record<string, RestoreAppliedRecord> {
+  try {
+    const parsed = JSON.parse(readFileSync(restoreAppliedPath(dbPath), "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, RestoreAppliedRecord> = {};
+    for (const [owner, rec] of Object.entries(parsed as Record<string, unknown>)) {
+      const r = rec as Partial<RestoreAppliedRecord> | null;
+      if (r && typeof r.source === "string" && typeof r.restoredAt === "string"
+        && Number.isFinite(Date.parse(r.restoredAt)))
+        out[owner] = { source: r.source, restoredAt: r.restoredAt, appliedAt: typeof r.appliedAt === "string" ? r.appliedAt : r.restoredAt };
+    }
+    return out;
+  } catch { return {}; } // missing/corrupt sidecar: no record, never fatal
+}
+
+/** Last applied restore for this owner, or null (see sidecar note above). */
+export function readRestoreApplied(dbPath: string, owner: string): RestoreAppliedRecord | null {
+  return readRestoreAppliedMap(dbPath)[owner] ?? null;
+}
+
+function writeRestoreApplied(dbPath: string, owner: string, source: string, stagedAt: string | null) {
+  const appliedAt = new Date().toISOString();
+  const map = readRestoreAppliedMap(dbPath);
+  // restoredAt is when the user staged the restore (the moment they acted);
+  // appliedAt is the restart that swapped the database in.
+  map[owner] = { source, restoredAt: stagedAt && Number.isFinite(Date.parse(stagedAt)) ? stagedAt : appliedAt, appliedAt };
+  const dest = restoreAppliedPath(dbPath);
+  const tmp = `${dest}.tmp`;
+  writeFileSync(tmp, JSON.stringify(map, null, 2), { mode: 0o600 });
+  renameSync(tmp, dest);
+}
+
+/**
  * Download + decrypt a backup (default: this user's latest) into staging.
  * Nothing live is touched; applyPendingRestore runs at next startup.
  * Object keys are confined to this user's prefix (no traversal into
@@ -475,8 +518,9 @@ export function stageEncryptedRestore(ctx: AppContext, owner: string, rawKey: Bu
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, e.data, { mode: 0o600 });
   }
-  writeFileSync(join(dir, "READY.json"), JSON.stringify({ owner, object: source, stagedAt: new Date().toISOString() }));
-  return { files: entries.length, staged: true, applyOnRestart: true };
+  const stagedAt = new Date().toISOString();
+  writeFileSync(join(dir, "READY.json"), JSON.stringify({ owner, object: source, stagedAt }));
+  return { files: entries.length, staged: true, applyOnRestart: true, stagedAt };
 }
 
 /**
@@ -489,6 +533,8 @@ export function stageEncryptedRestore(ctx: AppContext, owner: string, rawKey: Bu
 export function applyPendingRestore(config: { DATABASE_PATH: string; VAULT_PATH: string }): string | null {
   const dir = pendingDir(config.DATABASE_PATH);
   if (!existsSync(join(dir, "READY.json"))) return null;
+  let ready: { owner?: unknown; object?: unknown; stagedAt?: unknown } = {};
+  try { ready = JSON.parse(readFileSync(join(dir, "READY.json"), "utf8")) as typeof ready; } catch { /* older staging */ }
   const dbPath = resolve(config.DATABASE_PATH);
   const restoredDb = join(dir, "data", "app.db");
   if (!existsSync(restoredDb)) throw new Error(`Staged restore in ${dir} has no data/app.db — remove the folder to start normally.`);
@@ -502,6 +548,16 @@ export function applyPendingRestore(config: { DATABASE_PATH: string; VAULT_PATH:
   renameSync(restoredDb, dbPath);
   const stagedVault = join(dir, "vault");
   if (existsSync(stagedVault)) cpSync(stagedVault, resolve(config.VAULT_PATH), { recursive: true, force: true });
+  // Record the restore beside the (just replaced) database so its time
+  // survives even when the restored copy predates it. Best-effort: the
+  // restore itself has already succeeded and must not be undone by this.
+  if (typeof ready.owner === "string" && ready.owner) {
+    try {
+      writeRestoreApplied(config.DATABASE_PATH, ready.owner,
+        typeof ready.object === "string" ? ready.object : "",
+        typeof ready.stagedAt === "string" ? ready.stagedAt : null);
+    } catch { /* timestamp record only; restore stands */ }
+  }
   rmSync(dir, { recursive: true, force: true });
   return "applied staged encrypted-backup restore (previous database kept in data/backups/app-pre-restore-*.db)";
 }

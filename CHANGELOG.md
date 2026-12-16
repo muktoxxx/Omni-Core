@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.36] — 2026-12-16 · Drive backup and restore times
+- Settings → Encrypted backup (Google Drive) now shows the last backup
+  and last restore times beside Disconnect, in local time as
+  `HH:mm dd-MM-yy` ("never" until the first one). Both are persisted per
+  user: the restore time is recorded when a Drive restore is staged and
+  kept in a small record beside the database when the restore is applied
+  on restart, so it stays correct even though applying a restore
+  replaces the database with the backup's copy. Migration 0012.
+
 ## [0.8.35] — 2026-12-16 · Maintenance
 - Release notes cleanup.
 

@@ -32,3 +32,15 @@ export function clock(iso: string): string {
 }
 
 export const priorityLabel = (p: number) => (p < 4 ? `p${p}` : "");
+
+/**
+ * Compact local timestamp for backup/restore status: "HH:mm dd-MM-yy"
+ * (24-hour, device-local time), or "never" when there is none yet.
+ */
+export function backupStamp(iso: string | null | undefined): string {
+  if (!iso) return "never";
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "never";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}-${p(d.getMonth() + 1)}-${p(d.getFullYear() % 100)}`;
+}

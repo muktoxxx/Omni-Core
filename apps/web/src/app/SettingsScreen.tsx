@@ -3,6 +3,7 @@ import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, errorText, refreshAll, type AccountInfo, type BackupStatus, type DriveBackupFile, type DriveBackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { backupStamp } from "../lib/format";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
@@ -1497,7 +1498,7 @@ function DriveBackupSection() {
       {st?.connected && (
         <span role="status" className="text-[13.5px] leading-snug" style={hint}>
           Connected{st.connectedAt ? ` since ${new Date(st.connectedAt).toLocaleString()}` : ""}.
-          {st.lastBackupAt ? ` Last backup: ${new Date(st.lastBackupAt).toLocaleString()} · ${st.lastFileName}` : " No Drive backup yet."}
+          {st.lastFileName ? ` Latest backup file: ${st.lastFileName}.` : " No Drive backup yet."}
         </span>
       )}
       {st?.lastError && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>Last automatic backup failed: {st.lastError}</span>}
@@ -1519,10 +1520,15 @@ function DriveBackupSection() {
         })}>{busy === "connect" ? "Opening…" : st?.connected ? "Reconnect Google Drive" : "Connect Google Drive"}</Button>
         <Button disabled={!!busy} onClick={() => void q.refetch()}>Refresh status</Button>
         {st?.connected && (
-          <Button disabled={!!busy} onClick={() => void run("disconnect", async () => {
-            await api.disconnectBackupDrive(); setFiles(null);
-            return "Disconnected. The saved sign-in was revoked and automatic backups are off; backups already in Drive stay there.";
-          })}>Disconnect</Button>
+          <>
+            <Button disabled={!!busy} onClick={() => void run("disconnect", async () => {
+              await api.disconnectBackupDrive(); setFiles(null);
+              return "Disconnected. The saved sign-in was revoked and automatic backups are off; backups already in Drive stay there.";
+            })}>Disconnect</Button>
+            <span role="status" className="flex min-h-11 items-center text-[13px] leading-snug" style={hint}>
+              Last backup: {backupStamp(st.lastBackupAt)} · Last restore: {backupStamp(st.lastRestoreAt)}
+            </span>
+          </>
         )}
       </div>
       <label className="flex flex-col gap-1 text-[13px] font-medium">Your backup passphrase

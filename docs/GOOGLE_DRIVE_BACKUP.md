@@ -146,6 +146,13 @@ staged; it applies on the next server restart, keeping your current database
 as `data/backups/app-pre-restore-*.db`. Vault files are copied over, never
 deleted. Restart the server/container to apply.
 
+Beside **Disconnect**, Settings shows **Last backup** and **Last restore**
+in local time (`HH:mm dd-MM-yy`, or "never"). The restore time is recorded
+when the restore is staged and preserved across the restart that applies
+it — applying a restore replaces the database with the backup's copy, so
+the applied-restore record is kept in `restore-applied.json` beside the
+database rather than only inside it.
+
 ## Troubleshooting
 
 - **`redirect_uri_mismatch`** — the URI in Settings/`.env` differs from

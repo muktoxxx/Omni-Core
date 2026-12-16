@@ -25,7 +25,7 @@ import { z } from "zod";
 import type { AppContext } from "./context.js";
 import {
   BackupError, backupStatus, buildEncryptedBackup, decryptStoredSecret,
-  encryptStoredSecret, stageEncryptedRestore, unlockBackupKey,
+  encryptStoredSecret, readRestoreApplied, stageEncryptedRestore, unlockBackupKey,
 } from "./s3-backup.js";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
@@ -37,6 +37,7 @@ interface DriveRow {
   owner: string; client_id: string; client_secret_enc: string; redirect_uri: string;
   refresh_token_enc: string; connected_at: string | null; auto_enabled: number;
   auto_interval_hours: number; auto_key_enc: string; last_backup_at: string | null;
+  last_restore_at: string | null;
   last_file_id: string | null; last_file_name: string | null;
   last_auto_attempt_at: string | null; last_error: string | null; updated_at: string;
 }
@@ -105,6 +106,17 @@ export function driveStatus(ctx: AppContext, owner: string) {
   let c: Creds;
   try { c = credsOf(ctx, owner); } catch { c = { clientId: "", clientSecret: "", redirectUri: "", source: "none" }; }
   const s3 = backupStatus(ctx, owner);
+  // Last Drive restore: the profile column (recorded at staging) merged
+  // with the restore-applied sidecar beside the database, which survives
+  // the restart that swaps in the restored database (whose copy may
+  // predate the restore, or this column). Only Drive restores count here;
+  // S3/manual restores are recorded in the sidecar but not surfaced.
+  const applied = readRestoreApplied(ctx.config.DATABASE_PATH, owner);
+  const restoreCandidates = [row?.last_restore_at ?? null,
+    applied?.source.startsWith("drive:") ? applied.restoredAt : null]
+    .filter((t): t is string => !!t && Number.isFinite(Date.parse(t)));
+  const lastRestoreAt = restoreCandidates.length
+    ? restoreCandidates.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
   return {
     owner,
     configured: !!(c.clientId && c.clientSecret && c.redirectUri),
@@ -121,6 +133,7 @@ export function driveStatus(ctx: AppContext, owner: string) {
     autoEnabled: !!row?.auto_enabled,
     autoIntervalHours: row?.auto_interval_hours ?? 24,
     lastBackupAt: row?.last_backup_at ?? null,
+    lastRestoreAt,
     lastFileName: row?.last_file_name ?? null,
     lastError: row?.last_error ?? null,
     scope: DRIVE_SCOPE,
@@ -382,7 +395,12 @@ export async function restoreDriveBackup(
   if (blob.length > MAX_DOWNLOAD_BYTES)
     throw new BackupError("That Drive backup is larger than the 300 MB restore limit.", 422, "too_large");
   const staged = stageEncryptedRestore(ctx, owner, rawKey, blob, `drive:${file.name}`);
-  return { fileId: file.id, name: file.name, ...staged };
+  // Recorded at successful staging; the restore-applied sidecar written
+  // when this is applied on restart keeps the same time visible after
+  // the database swap (see driveStatus).
+  const lastRestoreAt = staged.stagedAt;
+  upsert(ctx, owner, { last_restore_at: lastRestoreAt, last_error: null });
+  return { fileId: file.id, name: file.name, ...staged, lastRestoreAt };
 }
 
 // ---------------------------------------------------------------- auto schedule

@@ -2,6 +2,15 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.8.36 Drive backup/restore times (2026-12-16)
+Settings Drive card shows last backup / last restore (`HH:mm dd-MM-yy`
+local, "never" if none) beside Disconnect. `last_restore_at` (migration
+0012) is recorded at restore staging; `restore-applied.json` beside the DB
+(written by `applyPendingRestore`, per owner, source + times) preserves it
+across the DB swap, and `driveStatus` surfaces it for `drive:` restores
+even if the restored DB predates the column. Formatter
+`backupStamp` in `apps/web/src/lib/format.ts`, unit-tested via server tests.
+
 ## 0.8.33 Encrypted Google Drive backup (2026-12-16)
 `apps/server/src/drive-backup.ts`, migration 0011 (`drive_backup_profiles`,
 `drive_oauth_nonces`): server-side OAuth+PKCE, `drive.appdata` scope only,

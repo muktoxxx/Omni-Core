@@ -8,7 +8,9 @@ import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
 import { checkRedirectUri, runDueDriveBackups } from "../src/drive-backup.js";
 import { buildHttp } from "../src/http.js";
-import { applyPendingRestore } from "../src/s3-backup.js";
+import { applyPendingRestore, readRestoreApplied } from "../src/s3-backup.js";
+// @ts-expect-error web module, plain TS with no DOM deps at import time
+import { backupStamp } from "../../web/src/lib/format.ts";
 
 const TOKEN = "test-token-0123456789";
 const H = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
@@ -86,6 +88,17 @@ async function setup(googleRoot?: string) {
   return Object.assign(app, { testCtx: ctx, dir });
 }
 
+describe("backupStamp (Settings last backup / last restore)", () => {
+  it("formats HH:mm dd-MM-yy in local time, never when unset/invalid", () => {
+    // Constructed from local parts, so the expectation holds in any TZ.
+    expect(backupStamp(new Date(2026, 11, 16, 21, 5).toISOString())).toBe("21:05 16-12-26");
+    expect(backupStamp(new Date(2027, 0, 3, 0, 7).toISOString())).toBe("00:07 03-01-27");
+    expect(backupStamp(null)).toBe("never");
+    expect(backupStamp(undefined)).toBe("never");
+    expect(backupStamp("not-a-date")).toBe("never");
+  });
+});
+
 describe("Google Drive encrypted backup", () => {
   it("redirect URI validation: https + exact callback path, loopback http ok", () => {
     expect(checkRedirectUri("https://omni.example.com/api/backup/drive/callback")).toContain("https://");
@@ -101,7 +114,7 @@ describe("Google Drive encrypted backup", () => {
     let r = await app.inject({ method: "GET", url: "/api/backup/drive" });
     expect(r.statusCode).toBe(401);
     r = await app.inject({ method: "GET", url: "/api/backup/drive", headers: H });
-    expect(r.json()).toMatchObject({ configured: false, connected: false, hasKey: false });
+    expect(r.json()).toMatchObject({ configured: false, connected: false, hasKey: false, lastBackupAt: null, lastRestoreAt: null });
     r = await app.inject({ method: "POST", url: "/api/backup/drive/connect", headers: H, payload: {} });
     expect(r.statusCode).toBe(409);
     expect(r.json().message).toContain("GOOGLE_DRIVE_BACKUP.md");
@@ -173,6 +186,16 @@ describe("Google Drive encrypted backup", () => {
       const stored = [...google.files.values()][0]!;
       expect(stored.blob.toString()).not.toContain("hello drive vault"); // ciphertext only
       expect(stored.appProperties.omnicore).toBe("backup");
+      // Last backup persisted, no restore yet.
+      r = await app.inject({ method: "GET", url: "/api/backup/drive", headers: H });
+      const lastBackupAt = r.json().lastBackupAt as string;
+      expect(Number.isFinite(Date.parse(lastBackupAt))).toBe(true);
+      expect(Math.abs(Date.now() - Date.parse(lastBackupAt))).toBeLessThan(60_000);
+      expect(r.json().lastRestoreAt).toBeNull();
+      const persisted = app.testCtx.db.$client.prepare(
+        "SELECT last_backup_at, last_restore_at FROM drive_backup_profiles WHERE owner='owner'")
+        .get() as { last_backup_at: string; last_restore_at: string | null };
+      expect(persisted).toEqual({ last_backup_at: lastBackupAt, last_restore_at: null });
 
       r = await app.inject({ method: "GET", url: "/api/backup/drive/files", headers: H });
       expect(r.json().files).toHaveLength(1);
@@ -190,9 +213,25 @@ describe("Google Drive encrypted backup", () => {
       writeFileSync(join(app.dir, "vault", "note.md"), "# Changed\n");
       r = await app.inject({ method: "POST", url: "/api/backup/drive/restore", headers: H, payload: { passphrase: PASS } });
       expect(r.json()).toMatchObject({ staged: true, applyOnRestart: true });
+      const lastRestoreAt = r.json().lastRestoreAt as string;
+      expect(Number.isFinite(Date.parse(lastRestoreAt))).toBe(true);
+      // Persisted at staging and shown in status beside lastBackupAt.
+      r = await app.inject({ method: "GET", url: "/api/backup/drive", headers: H });
+      expect(r.json()).toMatchObject({ lastBackupAt, lastRestoreAt });
       expect(applyPendingRestore(app.testCtx.config)).toContain("applied staged");
       expect(readFileSync(join(app.dir, "vault", "note.md"), "utf8")).toContain("hello drive vault");
       expect(existsSync(join(app.dir, "restore-pending"))).toBe(false);
+      // The applied restore is recorded beside the DB, so its time
+      // survives the DB swap even when the restored copy predates it
+      // (simulated by clearing the column the backup snapshot lacked).
+      const sidecar = JSON.parse(readFileSync(join(app.dir, "restore-applied.json"), "utf8"));
+      expect(sidecar.owner.source).toMatch(/^drive:omnicore-.*\.tar\.gz\.enc$/);
+      expect(sidecar.owner.restoredAt).toBe(lastRestoreAt);
+      expect(readRestoreApplied(app.testCtx.config.DATABASE_PATH, "owner")?.restoredAt).toBe(lastRestoreAt);
+      app.testCtx.db.$client.prepare(
+        "UPDATE drive_backup_profiles SET last_restore_at = NULL WHERE owner='owner'").run();
+      r = await app.inject({ method: "GET", url: "/api/backup/drive", headers: H });
+      expect(r.json()).toMatchObject({ lastBackupAt, lastRestoreAt });
 
       // Auto schedule: enabling needs the passphrase; due run uploads again.
       r = await app.inject({ method: "PUT", url: "/api/backup/drive/auto", headers: H,
