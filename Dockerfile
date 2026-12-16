@@ -1,4 +1,4 @@
-FROM node:26-trixie-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
@@ -7,9 +7,14 @@ COPY apps/web/package.json apps/web/
 RUN npm ci
 COPY packages packages
 COPY apps apps
-RUN npx tsc -b && npm run build -w @omnicore/web && npm prune --omit=dev
+RUN npx tsc -b && npm run build -w @omnicore/web
+# Runtime deps for the TARGET arch, installed by native npm (no QEMU): Node 26 under
+# QEMU arm64 emulation died with SIGILL (exit 132) in npm ci; building on
+# $BUILDPLATFORM + Node 24 LTS avoids emulated execution entirely.
+ARG TARGETARCH
+RUN rm -rf node_modules && npm ci --omit=dev --cpu=$TARGETARCH --os=linux --ignore-scripts --no-audit --no-fund
 
-FROM node:26-trixie-slim
+FROM node:24-trixie-slim
 # Filled in by scripts/update.sh and the GitHub release workflow; shown in /health and the app.
 ARG GIT_SHA=unknown
 ARG BUILT_AT=

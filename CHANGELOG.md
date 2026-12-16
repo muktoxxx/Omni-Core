@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.16] — 2026-12-16 · Release image builds again
+- Docker build no longer runs Node under QEMU arm64 emulation (which died
+  with SIGILL, exit 132, in `npm ci`): the build stage runs natively on the
+  build platform, runtime dependencies are installed for the target
+  architecture, and the base image is Node 24 LTS.
+
 ## [0.8.15] — 2026-12-16 · Voice capture actually understands
 - Fixed "used Voice, clicked Understand, nothing happened": recorder
   callbacks captured the empty transcript from when recording started, so
