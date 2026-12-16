@@ -2,6 +2,14 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.8.33 Encrypted Google Drive backup (2026-12-16)
+`apps/server/src/drive-backup.ts`, migration 0011 (`drive_backup_profiles`,
+`drive_oauth_nonces`): server-side OAuth+PKCE, `drive.appdata` scope only,
+same per-user encrypted archive as S3, upload/list/restore + opt-in auto
+schedule (hourly due-check in index.ts). User's own Google Cloud Web client
+via Settings/.env; setup in docs/GOOGLE_DRIVE_BACKUP.md. Mock-Google tests
+cover the full flow; real Google account NOT verified (needs owner's client).
+
 ## 0.8.32 OpenQuran import + encrypted S3/Sia backup (2026-12-16)
 OpenQuran queue events (`POST /api/integrations/openquran/reading-events`, scoped-full
 token ok, idempotent by event id, migration 0010 `integration_events`) log to

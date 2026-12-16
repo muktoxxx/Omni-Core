@@ -72,13 +72,18 @@ function masterKey(ctx: AppContext): Buffer {
   const material = ctx.config.BACKUP_SECRETS_KEY || ctx.config.API_TOKEN || sessionSecret(ctx.db);
   return sha256(`omnicore-backup-secrets-v1\n${material}`);
 }
-const encryptSecret = (ctx: AppContext, owner: string, plain: string) =>
-  plain ? JSON.stringify(gcmEncrypt(masterKey(ctx), Buffer.from(plain), `s3-secret:${owner}`)) : "";
-function decryptSecret(ctx: AppContext, owner: string, stored: string): string {
+/** Encrypt a stored credential at rest under the server master secret. */
+export const encryptStoredSecret = (ctx: AppContext, owner: string, label: string, plain: string) =>
+  plain ? JSON.stringify(gcmEncrypt(masterKey(ctx), Buffer.from(plain), `${label}:${owner}`)) : "";
+export function decryptStoredSecret(ctx: AppContext, owner: string, label: string, stored: string): string {
   if (!stored) return "";
-  try { return gcmDecrypt(masterKey(ctx), JSON.parse(stored), `s3-secret:${owner}`).toString(); }
-  catch { throw new BackupError("Stored S3 secret can't be decrypted (API_TOKEN / BACKUP_SECRETS_KEY changed?). Re-enter it in Settings.", 409, "secret_undecryptable"); }
+  try { return gcmDecrypt(masterKey(ctx), JSON.parse(stored), `${label}:${owner}`).toString(); }
+  catch { throw new BackupError("A stored backup secret can't be decrypted (API_TOKEN / BACKUP_SECRETS_KEY changed?). Re-enter it in Settings.", 409, "secret_undecryptable"); }
 }
+const encryptSecret = (ctx: AppContext, owner: string, plain: string) =>
+  encryptStoredSecret(ctx, owner, "s3-secret", plain);
+const decryptSecret = (ctx: AppContext, owner: string, stored: string) =>
+  decryptStoredSecret(ctx, owner, "s3-secret", stored);
 
 /** Wrap a user's raw backup key under their own passphrase (scrypt). */
 function wrapKey(owner: string, rawKey: Buffer, passphrase: string): string {
@@ -382,7 +387,7 @@ export function importBackupKey(ctx: AppContext, owner: string, keyFileText: str
   return { keyId: keyFingerprint(rawKey) };
 }
 
-function unlockKey(ctx: AppContext, owner: string, passphrase?: string, keyFileText?: string): Buffer {
+export function unlockBackupKey(ctx: AppContext, owner: string, passphrase?: string, keyFileText?: string): Buffer {
   if (keyFileText) return parseKeyFile(keyFileText);
   const p = getProfile(ctx, owner);
   if (!p?.key_wrap) throw new BackupError("Generate your backup key first (Settings → Encrypted backup).", 409, "no_key");
@@ -401,10 +406,9 @@ export async function testBackupTarget(ctx: AppContext, owner: string) {
   return { ok: true, privateLan };
 }
 
-export async function runEncryptedBackup(ctx: AppContext, owner: string, passphrase?: string, keyFileText?: string) {
-  const target = targetOf(ctx, owner);
-  const rawKey = unlockKey(ctx, owner, passphrase, keyFileText);
-  const snap = await backupNow(ctx.config.DATABASE_PATH, "s3-backup");
+/** Build the encrypted archive shared by every backup target (S3, Drive). */
+export async function buildEncryptedBackup(ctx: AppContext, owner: string, rawKey: Buffer, label: string) {
+  const snap = await backupNow(ctx.config.DATABASE_PATH, label);
   const dbFile = join(dirname(resolve(ctx.config.DATABASE_PATH)), "backups", snap.name);
   const entries: TarEntry[] = [
     { path: "manifest.json", data: Buffer.from(JSON.stringify({
@@ -418,11 +422,18 @@ export async function runEncryptedBackup(ctx: AppContext, owner: string, passphr
     throw new BackupError(`Backup is ${(tarGz.length / 1048576).toFixed(0)} MB compressed; the in-memory limit is 256 MB. Trim large vault attachments or back the vault up separately.`, 422, "too_large");
   const blob = encryptArchive(rawKey, tarGz, owner);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").replace("T", "_").slice(0, 19);
-  const object = `${userPrefix(target, owner)}/omnicore-${stamp}.tar.gz.enc`;
-  await s3Ok(target, "PUT", object, blob);
+  return { blob, name: `omnicore-${stamp}.tar.gz.enc`, bytes: blob.length, files: entries.length, keyId: keyFingerprint(rawKey) };
+}
+
+export async function runEncryptedBackup(ctx: AppContext, owner: string, passphrase?: string, keyFileText?: string) {
+  const target = targetOf(ctx, owner);
+  const rawKey = unlockBackupKey(ctx, owner, passphrase, keyFileText);
+  const built = await buildEncryptedBackup(ctx, owner, rawKey, "s3-backup");
+  const object = `${userPrefix(target, owner)}/${built.name}`;
+  await s3Ok(target, "PUT", object, built.blob);
   ctx.db.$client.prepare("UPDATE backup_profiles SET last_backup_at = ?, last_backup_object = ? WHERE owner = ?")
     .run(new Date().toISOString(), object, owner);
-  return { object, bytes: blob.length, files: entries.length, keyId: keyFingerprint(rawKey) };
+  return { object, bytes: built.bytes, files: built.files, keyId: built.keyId };
 }
 
 const pendingDir = (dbPath: string) => join(dirname(resolve(dbPath)), "restore-pending");
@@ -437,13 +448,19 @@ export async function restoreEncryptedBackup(
   ctx: AppContext, owner: string, opts: { object?: string; passphrase?: string; keyFile?: string },
 ) {
   const target = targetOf(ctx, owner);
-  const rawKey = unlockKey(ctx, owner, opts.passphrase, opts.keyFile);
+  const rawKey = unlockBackupKey(ctx, owner, opts.passphrase, opts.keyFile);
   const p = getProfile(ctx, owner);
   const object = opts.object || p?.last_backup_object || "";
   if (!object) throw new BackupError("No backup object named and none recorded for you yet. Run a backup first, or paste the object key.", 409, "no_object");
   if (object.includes("..") || object.startsWith("/") || !object.startsWith(`${userPrefix(target, owner)}/`))
     throw new BackupError("That object isn't inside your backup prefix, so it can't be restored from your account.", 403, "outside_prefix");
   const blob = await s3Ok(target, "GET", object);
+  const staged = stageEncryptedRestore(ctx, owner, rawKey, blob, object);
+  return { object, ...staged };
+}
+
+/** Decrypt + stage an archive from any target; applies on next restart. */
+export function stageEncryptedRestore(ctx: AppContext, owner: string, rawKey: Buffer, blob: Buffer, source: string) {
   const { tarGz } = decryptArchive(rawKey, blob);
   let entries: TarEntry[];
   try { entries = tarRead(gunzipSync(tarGz)); }
@@ -458,8 +475,8 @@ export async function restoreEncryptedBackup(
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, e.data, { mode: 0o600 });
   }
-  writeFileSync(join(dir, "READY.json"), JSON.stringify({ owner, object, stagedAt: new Date().toISOString() }));
-  return { object, files: entries.length, staged: true, applyOnRestart: true };
+  writeFileSync(join(dir, "READY.json"), JSON.stringify({ owner, object: source, stagedAt: new Date().toISOString() }));
+  return { files: entries.length, staged: true, applyOnRestart: true };
 }
 
 /**

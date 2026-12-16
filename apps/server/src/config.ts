@@ -210,6 +210,17 @@ const Env = z.object({
   BACKUP_S3_SECRET_KEY: optional,
   /** Master secret encrypting stored S3 secrets at rest. Empty = derive from API_TOKEN / session secret. Set this if you rotate API_TOKEN. */
   BACKUP_SECRETS_KEY: optional,
+  // --- Google Drive encrypted backup (per-user Settings win; see docs/GOOGLE_DRIVE_BACKUP.md) ---
+  /** Google OAuth Web client id for Drive backup. Empty = enter it per user in Settings. */
+  GOOGLE_DRIVE_CLIENT_ID: optional,
+  /** Google OAuth Web client secret. Never logged or shown; per-user Settings override. */
+  GOOGLE_DRIVE_CLIENT_SECRET: optional,
+  /** OAuth redirect URI registered in Google Cloud; must end /api/backup/drive/callback. Empty = PUBLIC_URL + that path. */
+  GOOGLE_DRIVE_REDIRECT_URI: optional,
+  /** Google Drive API root (tests only; must be https or http loopback). */
+  GOOGLE_DRIVE_API_ROOT: z.string().url().default("https://www.googleapis.com"),
+  /** Google OAuth token root (tests only; must be https or http loopback). */
+  GOOGLE_OAUTH_ROOT: z.string().url().default("https://oauth2.googleapis.com"),
 
   /** Evening retro time; empty disables. The morning digest becomes an AI standup when AI is on. */
   RETRO_TIME: z

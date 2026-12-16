@@ -103,6 +103,16 @@ Invalid values stop the server at startup with a message naming the setting.
 | `BACKUP_S3_ACCESS_KEY` | — | Default S3 access key. Per-user keys set in Settings override these. |
 | `BACKUP_S3_SECRET_KEY` | — | Default S3 secret key. Never logged or shown. |
 | `BACKUP_SECRETS_KEY` | — | Master secret encrypting stored S3 secrets at rest. Empty = derive from API_TOKEN / session secret. Set this if you rotate API_TOKEN. |
+
+## Google Drive encrypted backup
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GOOGLE_DRIVE_CLIENT_ID` | — | Google OAuth Web client id for Drive backup. Empty = enter it per user in Settings. |
+| `GOOGLE_DRIVE_CLIENT_SECRET` | — | Google OAuth Web client secret. Never logged or shown; per-user Settings override. |
+| `GOOGLE_DRIVE_REDIRECT_URI` | — | OAuth redirect URI registered in Google Cloud; must end /api/backup/drive/callback. Empty = PUBLIC_URL + that path. |
+| `GOOGLE_DRIVE_API_ROOT` | `https://www.googleapis.com` | Google Drive API root (tests only; must be https or http loopback). |
+| `GOOGLE_OAUTH_ROOT` | `https://oauth2.googleapis.com` | Google OAuth token root (tests only; must be https or http loopback). |
 | `RETRO_TIME` | `21:00` | Evening retro time; empty disables. The morning digest becomes an AI standup when AI is on. |
 | `DIGEST_TIME` | `08:00` | Morning /today digest time; empty disables. |
 

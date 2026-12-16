@@ -60,6 +60,11 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | POST | `/api/integrations/openquran/reading-events` | OpenQuran reading queue -> Quran habit (see below) |
 | GET/PUT | `/api/backup/s3` | your encrypted-backup target (per user; secret never returned) |
 | POST | `/api/backup/s3/test` · `/key` · `/key/import` · `/run` · `/restore` | probe target · generate your private key (shown once) · import key file · encrypted backup · staged restore (applies on restart) |
+| GET/PUT | `/api/backup/drive` | your Google Drive backup setup (per user; client secret/refresh token never returned) |
+| POST | `/api/backup/drive/connect` · `/disconnect` · `/run` · `/restore` | OAuth connect URL (PKCE, appDataFolder scope) · revoke+disconnect · encrypted backup · staged restore |
+| GET | `/api/backup/drive/files` | your Drive backups in the hidden app folder |
+| PUT | `/api/backup/drive/auto` | automatic backup schedule `{enabled, intervalHours, passphrase}` |
+| GET | `/api/backup/drive/callback` | Google OAuth redirect target (public; encrypted single-use state) |
 | GET/POST | `/api/version` · `/api/version/check` | current vs latest GitHub release (incl. APK asset) · check now |
 
 Project ideas: `GET/POST /api/projects/:slug/ideas` (`?q=` search), `PATCH/DELETE /api/projects/:slug/ideas/:id`, `POST /api/projects/:slug/ideas/:id/convert` (idea → task). Stored under `## Ideas` in the project note.

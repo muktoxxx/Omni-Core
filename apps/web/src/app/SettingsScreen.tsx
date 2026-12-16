@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, errorText, refreshAll, type AccountInfo, type BackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { api, ApiError, errorText, refreshAll, type AccountInfo, type BackupStatus, type DriveBackupFile, type DriveBackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
@@ -650,6 +650,7 @@ function SystemSection() {
       </SectionCard>
 
       <EncryptedBackupSection />
+      <DriveBackupSection />
 
       {confirmUpdate && (
         <Confirm
@@ -1426,6 +1427,165 @@ function EncryptedBackupSection() {
           onConfirm={() => { setConfirmRegen(false); void run("key", async () => { const r = await api.generateBackupKey(passphrase); setKeyFile(r.keyFile); return `New private key generated (id ${r.keyId}). Save the key file now — shown once.`; }); }}
           onClose={() => setConfirmRegen(false)} />
       )}
+    </SectionCard>
+  );
+}
+
+/**
+ * Encrypted backup to Google Drive's hidden app folder (appDataFolder).
+ * Same per-user private key + archive as the S3 card above — generate the
+ * key there first. Needs the user's OWN Google Cloud OAuth Web client
+ * (docs/GOOGLE_DRIVE_BACKUP.md); nothing is pre-configured. Connect opens
+ * Google in the browser; on Android that is the system browser, then come
+ * back here and refresh.
+ */
+function DriveBackupSection() {
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["backup-drive"], queryFn: api.backupDriveStatus, retry: false });
+  const [form, setForm] = useState({ clientId: "", clientSecret: "", redirectUri: "" });
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [files, setFiles] = useState<DriveBackupFile[] | null>(null);
+  const [interval, setIntervalHours] = useState(24);
+  const st: DriveBackupStatus | undefined = q.data;
+  useEffect(() => {
+    if (st) {
+      setForm((f) => ({ ...f, clientId: st.clientId, redirectUri: st.redirectUri || st.suggestedRedirectUri }));
+      setIntervalHours(st.autoIntervalHours);
+    }
+  }, [st?.clientId, st?.redirectUri, st?.suggestedRedirectUri, st?.autoIntervalHours]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("drive") === "connected") setMsg("Google Drive connected. You can back up now.");
+    const err = params.get("drive_error");
+    if (err) setError(`Google sign-in didn't finish (${err}). Start Connect again; if it keeps failing, check the redirect URI matches Google Cloud exactly.`);
+    const onVis = () => { if (document.visibilityState === "visible") void q.refetch(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (label: string, fn: () => Promise<string>) => {
+    setBusy(label); setMsg(null); setError(null);
+    try { const text = await fn(); setMsg(text); toast.show({ text }); await q.refetch(); }
+    catch (e) { setError(errorText(e, "That Drive backup step failed. Check the setup below, then try again.")); }
+    finally { setBusy(""); }
+  };
+  const fieldRow = (label: string, key: keyof typeof form, opts: { type?: string; placeholder?: string } = {}) => (
+    <label className="flex flex-col gap-1 text-[13px] font-medium">{label}
+      <input type={opts.type ?? "text"} value={form[key]} placeholder={opts.placeholder} autoComplete="off"
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className={field} style={fieldStyle} /></label>
+  );
+  return (
+    <SectionCard title="Encrypted backup (Google Drive)">
+      <span className="text-[13.5px] leading-snug" style={hint}>
+        Same encrypted archive and <b>your own private key</b> as the S3 card above, uploaded to
+        Google Drive's hidden app folder (<b>appDataFolder</b>) — OmniCore can only see its own
+        backups there, never your Drive files, and Google only sees ciphertext.
+        This needs <b>your own Google Cloud OAuth client</b> (no shared client is built in):
+        follow <b>docs/GOOGLE_DRIVE_BACKUP.md</b> in the repo, then enter the Web client ID and
+        secret here (or set GOOGLE_DRIVE_CLIENT_ID / GOOGLE_DRIVE_CLIENT_SECRET in .env).
+        Generate your backup key in the S3 card first if you haven't.
+      </span>
+      {q.isError && <span role="alert" className="text-[13.5px]" style={{ color: "var(--tg-danger)" }}>{errorText(q.error, "Couldn't load Drive backup settings. Is the server updated?")}</span>}
+      {st && !st.configured && (
+        <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-warn)" }}>
+          Not set up yet: {st.clientId ? "" : "client ID, "}{st.hasClientSecret ? "" : "client secret, "}
+          {st.redirectUri ? "" : "redirect URI "}missing. Login only works after your Google Cloud setup.
+        </span>
+      )}
+      {st?.connected && (
+        <span role="status" className="text-[13.5px] leading-snug" style={hint}>
+          Connected{st.connectedAt ? ` since ${new Date(st.connectedAt).toLocaleString()}` : ""}.
+          {st.lastBackupAt ? ` Last backup: ${new Date(st.lastBackupAt).toLocaleString()} · ${st.lastFileName}` : " No Drive backup yet."}
+        </span>
+      )}
+      {st?.lastError && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>Last automatic backup failed: {st.lastError}</span>}
+      <div className="flex flex-col gap-2">
+        {fieldRow("OAuth client ID (Web application)", "clientId", { placeholder: "1234567890-abc….apps.googleusercontent.com" })}
+        {fieldRow(st?.hasClientSecret ? "OAuth client secret (saved — leave blank to keep)" : "OAuth client secret", "clientSecret", { type: "password" })}
+        {fieldRow("Redirect URI (register this exact URI in Google Cloud)", "redirectUri", { placeholder: "https://your-omnicore.example.com/api/backup/drive/callback" })}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!!busy} onClick={() => void run("save", async () => {
+          await api.saveBackupDrive({ clientId: form.clientId, clientSecret: form.clientSecret || undefined, redirectUri: form.redirectUri || undefined });
+          setForm((f) => ({ ...f, clientSecret: "" }));
+          return "Google OAuth client saved (secret encrypted on the server, never shown again).";
+        })}>{busy === "save" ? "Saving…" : "Save client"}</Button>
+        <Button tone="accent" disabled={!!busy || !st?.configured} onClick={() => void run("connect", async () => {
+          const r = await api.connectBackupDrive();
+          window.open(r.url, "_blank", "noopener");
+          return "Google sign-in opened in your browser. Finish there, then come back and tap Refresh status.";
+        })}>{busy === "connect" ? "Opening…" : st?.connected ? "Reconnect Google Drive" : "Connect Google Drive"}</Button>
+        <Button disabled={!!busy} onClick={() => void q.refetch()}>Refresh status</Button>
+        {st?.connected && (
+          <Button disabled={!!busy} onClick={() => void run("disconnect", async () => {
+            await api.disconnectBackupDrive(); setFiles(null);
+            return "Disconnected. The saved sign-in was revoked and automatic backups are off; backups already in Drive stay there.";
+          })}>Disconnect</Button>
+        )}
+      </div>
+      <label className="flex flex-col gap-1 text-[13px] font-medium">Your backup passphrase
+        <input type="password" value={passphrase} autoComplete="new-password" placeholder="Unlocks your private key (same as the S3 card)"
+          onChange={(e) => setPassphrase(e.target.value)} className={field} style={fieldStyle} /></label>
+      {!st?.hasKey && <span className="text-[13px] leading-snug" style={hint}>No private key yet — generate one in the Encrypted backup (S3 / Sia) card above; Drive uses the same key.</span>}
+      <div className="flex flex-wrap gap-2">
+        <Button tone="accent" disabled={!!busy || !st?.connected || !st?.hasKey || passphrase.length < 1}
+          onClick={() => void run("run", async () => {
+            const r = await api.runBackupDrive(passphrase);
+            return `Encrypted backup uploaded to Drive (${Math.round(r.bytes / 1024)} KB, ${r.files} files) as ${r.name}.`;
+          })}>{busy === "run" ? "Backing up…" : "Back up now (encrypted)"}</Button>
+        <Button disabled={!!busy || !st?.connected}
+          onClick={() => void run("list", async () => {
+            const r = await api.backupDriveFiles(); setFiles(r.files);
+            return r.files.length ? `${r.files.length} Drive backup(s) found.` : "No Drive backups found for your account yet.";
+          })}>{busy === "list" ? "Listing…" : "List backups"}</Button>
+        <Button disabled={!!busy || !st?.connected || passphrase.length < 1}
+          onClick={() => void run("restore", async () => {
+            const r = await api.restoreBackupDrive({ passphrase });
+            return `Latest Drive backup (${r.name}, ${r.files} files) downloaded, decrypted and staged. Restart the server to apply it; your current database is kept as a pre-restore snapshot.`;
+          })}>{busy === "restore" ? "Restoring…" : "Restore latest"}</Button>
+      </div>
+      {files && files.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {files.map((f) => (
+            <div key={f.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="min-w-0 flex-1 truncate">{f.name} · {Math.round(f.size / 1024)} KB{f.createdTime ? ` · ${new Date(f.createdTime).toLocaleString()}` : ""}</span>
+              <Button disabled={!!busy || passphrase.length < 1} onClick={() => void run("restore", async () => {
+                const r = await api.restoreBackupDrive({ passphrase, fileId: f.id });
+                return `Drive backup ${r.name} (${r.files} files) decrypted and staged. Restart the server to apply it.`;
+              })}>Restore this</Button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+        <span className="text-[13.5px] font-semibold">Automatic backups {st?.autoEnabled ? `(on, every ${st.autoIntervalHours}h)` : "(off)"}</span>
+        <span className="text-[13px] leading-snug" style={hint}>
+          The server backs up on a timer without asking for your passphrase. To do that it keeps
+          your backup key re-wrapped under the server's own master secret — so anyone who fully
+          compromises this server could decrypt Drive backups. Manual backups never store that.
+          Turning this off deletes the stored copy.
+        </span>
+        <label className="flex flex-col gap-1 text-[13px] font-medium">Every
+          <Select value={String(interval)} onChange={(v) => setIntervalHours(Number(v))}
+            options={[{ value: "6", label: "6 hours" }, { value: "12", label: "12 hours" }, { value: "24", label: "24 hours" }, { value: "168", label: "7 days" }]} /></label>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!!busy || !st?.connected || passphrase.length < 1}
+            onClick={() => void run("auto", async () => {
+              await api.setBackupDriveAuto({ enabled: true, intervalHours: interval, passphrase });
+              return `Automatic Drive backups on (every ${interval}h). First one runs within the hour if none is recent.`;
+            })}>Turn on automatic</Button>
+          {st?.autoEnabled && (
+            <Button disabled={!!busy} onClick={() => void run("auto-off", async () => {
+              await api.setBackupDriveAuto({ enabled: false });
+              return "Automatic Drive backups off; the server-stored key copy was deleted.";
+            })}>Turn off</Button>
+          )}
+        </div>
+      </div>
+      {msg && <span role="status" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>{msg}</span>}
+      {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
     </SectionCard>
   );
 }

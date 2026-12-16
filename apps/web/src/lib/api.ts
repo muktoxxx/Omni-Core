@@ -96,6 +96,14 @@ export interface BackupStatus {
   lastBackupAt: string | null; lastBackupObject: string | null; lastTestAt: string | null;
   pendingRestore: boolean; privateLan?: boolean;
 }
+export interface DriveBackupStatus {
+  owner: string; configured: boolean; credentialsSource: string; clientId: string;
+  hasClientSecret: boolean; redirectUri: string; suggestedRedirectUri: string;
+  connected: boolean; connectedAt: string | null; hasKey: boolean; keyId: string | null;
+  pendingRestore: boolean; autoEnabled: boolean; autoIntervalHours: number;
+  lastBackupAt: string | null; lastFileName: string | null; lastError: string | null; scope: string;
+}
+export interface DriveBackupFile { id: string; name: string; size: number; createdTime: string | null; keyId: string | null }
 export interface AccountToken {
   id: string;
   name: string;
@@ -240,6 +248,17 @@ export const api = {
   runBackupS3: (passphrase: string) => req<{ object: string; bytes: number; files: number }>("POST", "/backup/s3/run", { passphrase }),
   restoreBackupS3: (body: { passphrase?: string; keyFile?: string; object?: string }) =>
     req<{ object: string; files: number; staged: boolean }>("POST", "/backup/s3/restore", body),
+  backupDriveStatus: () => req<DriveBackupStatus>("GET", "/backup/drive"),
+  saveBackupDrive: (body: { clientId: string; clientSecret?: string; redirectUri?: string }) =>
+    req<DriveBackupStatus>("PUT", "/backup/drive", body),
+  connectBackupDrive: () => req<{ url: string; redirectUri: string }>("POST", "/backup/drive/connect", {}),
+  disconnectBackupDrive: () => req<DriveBackupStatus>("POST", "/backup/drive/disconnect", {}),
+  backupDriveFiles: () => req<{ files: DriveBackupFile[] }>("GET", "/backup/drive/files"),
+  runBackupDrive: (passphrase: string) => req<{ fileId: string; name: string; bytes: number; files: number }>("POST", "/backup/drive/run", { passphrase }),
+  restoreBackupDrive: (body: { passphrase?: string; keyFile?: string; fileId?: string }) =>
+    req<{ fileId: string; name: string; files: number; staged: boolean }>("POST", "/backup/drive/restore", body),
+  setBackupDriveAuto: (body: { enabled: boolean; intervalHours?: number; passphrase?: string }) =>
+    req<DriveBackupStatus>("PUT", "/backup/drive/auto", body),
   deleteTask: (id: string) => req<{ title: string; removed: number; undo: string | null }>("DELETE", `/tasks/${encodeURIComponent(id)}`),
   deleteProject: (slug: string, keepTasks: boolean) => req<{ title: string; tasksDeleted: number; tasksKept: number }>("DELETE", `/projects/${encodeURIComponent(slug)}?keepTasks=${keepTasks}`),
   deleteNote: (id: string) => req<{ trash: string; undo: string }>("DELETE", `/notes/${encodeURIComponent(id)}`),

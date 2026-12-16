@@ -281,3 +281,16 @@ your passphrase or imported key file and applies on the next restart
 (previous database kept under `data/backups/app-pre-restore-*.db`).
 Limits: archive is built in memory (256 MB compressed cap, single-part
 upload); schedule it yourself for now (no built-in timer yet).
+
+## Encrypted Google Drive backup
+
+Settings → Updates & system → **Encrypted backup (Google Drive)** uploads the
+same per-user AES-256-GCM archive as S3 to Drive's hidden `appDataFolder`
+(scope `drive.appdata` only). It needs **your own Google Cloud OAuth Web
+client** — nothing is pre-configured; exact project/API/consent/client steps
+(including the optional Android client + debug/release SHA-1) are in
+[GOOGLE_DRIVE_BACKUP.md](GOOGLE_DRIVE_BACKUP.md). Enter the client in Settings
+per user or via `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` /
+`GOOGLE_DRIVE_REDIRECT_URI` in `.env`. Manual backup/list/restore plus an
+opt-in automatic schedule (6h–7d; enabling it stores the backup key
+re-wrapped under the server master secret — the card and doc warn plainly).

@@ -3,6 +3,23 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.33] — 2026-12-16 · Encrypted Google Drive backup
+- Google Drive backup (Settings → Updates & system → Encrypted backup
+  (Google Drive)): server-side OAuth (authorization code + PKCE, offline
+  refresh token encrypted at rest) with only the `drive.appdata` scope, so
+  OmniCore sees just its hidden app folder. Uploads the same per-user
+  AES-256-GCM vault+DB archive as S3/Sia — Drive only sees ciphertext.
+  List + restore (staged, applies on restart) and an opt-in automatic
+  schedule (6h/12h/24h/7d; enabling stores the key re-wrapped under the
+  server master secret, warned in UI/docs). Needs your OWN Google Cloud
+  OAuth Web client entered in Settings or `.env` — nothing pre-configured;
+  exact setup (project, Drive API, consent screen, Web client, redirect
+  URI, optional Android client + debug/release SHA-1) in
+  docs/GOOGLE_DRIVE_BACKUP.md. Works from web and Android (system browser).
+  Callback is state-bound (encrypted, expiring, single-use); scoped tokens
+  cannot manage backups; other users' files on a shared Google account are
+  invisible. Migration 0011.
+
 ## [0.8.32] — 2026-12-16 · OpenQuran import + per-user encrypted S3/Sia backup
 - OpenQuran → OmniCore: `POST /api/integrations/openquran/reading-events` (session,
   main token, or scoped full token) accepts queued reading events

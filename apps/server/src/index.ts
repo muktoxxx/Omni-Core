@@ -18,6 +18,7 @@ import { watchQuickTunnel } from "./quicktunnel.js";
 import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, sendWebPush } from "./notify.js";
 import { duePrayerReminders } from "./habits.js";
 import { applyPendingRestore } from "./s3-backup.js";
+import { runDueDriveBackups } from "./drive-backup.js";
 
 async function main() {
   // Settings changed in the app are stored in the database and override .env.
@@ -129,6 +130,14 @@ async function main() {
       .finally(() => { antiProRunning = false; });
   }, 60_000);
   antiProTimer.unref();
+
+  // Google Drive automatic encrypted backups (per-user opt-in): hourly
+  // due-check; failures land in drive_backup_profiles.last_error + Settings.
+  const driveTimer = setInterval(() => {
+    void runDueDriveBackups(ctx).catch((e) => app.log.warn(`drive auto-backup: ${(e as Error).message}`));
+  }, 3_600_000);
+  driveTimer.unref();
+  setTimeout(() => void runDueDriveBackups(ctx).catch(() => {}), 60_000).unref();
 
   const scheduler: Scheduler = config.REDIS_URL
     ? await startBullScheduler(ctx, hooks, config.REDIS_URL)

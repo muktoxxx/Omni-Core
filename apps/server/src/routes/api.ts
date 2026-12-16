@@ -91,6 +91,11 @@ import {
   BackupError, BackupTargetSchema, backupOwner, backupStatus, generateBackupKey, importBackupKey,
   restoreEncryptedBackup, runEncryptedBackup, saveBackupTarget, testBackupTarget,
 } from "../s3-backup.js";
+import {
+  DriveCredentialsSchema, disconnectDrive, driveConnectUrl, driveStatus,
+  handleDriveCallback, listDriveBackups, restoreDriveBackup, runDriveBackup,
+  saveDriveCredentials, setDriveAuto,
+} from "../drive-backup.js";
 
 const Status = z.enum(TASK_STATUSES);
 const IsoDate = z.string().refine(isRealDate, "not a real calendar date (YYYY-MM-DD)");
@@ -326,6 +331,24 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   app.post("/logout", async (_req, reply) => {
     clearSessionCookie(reply);
     return { ok: true };
+  });
+
+  // Google Drive OAuth callback: Google's cross-site redirect carries no
+  // session cookie (SameSite=Strict), so this is public and its authority
+  // is the encrypted single-use state minted by an authenticated admin.
+  // Only a fixed result code goes back in the redirect — no error detail.
+  app.get("/backup/drive/callback", async (req, reply) => {
+    const q = z.object({
+      code: z.string().max(2000).optional(), state: z.string().max(4000).optional(),
+      error: z.string().max(200).optional(),
+    }).passthrough().parse(req.query ?? {});
+    try {
+      await handleDriveCallback(ctx, q);
+      return reply.redirect("/?drive=connected");
+    } catch (e) {
+      const code = e instanceof BackupError ? e.code : "drive_failed";
+      return reply.redirect(`/?drive_error=${encodeURIComponent(code)}`);
+    }
   });
 
   // ------------------------------------------------------------ protected
@@ -801,6 +824,47 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
       const body = UnlockBody.extend({ object: z.string().trim().min(1).max(1000).optional() }).parse(req.body ?? {});
       return restoreEncryptedBackup(ctx, owner, body);
+    });
+    // --- Encrypted Google Drive backup (appDataFolder), per user: same
+    // private key/archive as S3, own Google OAuth client. Admin-only.
+    api.get("/backup/drive", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return driveStatus(ctx, owner);
+    });
+    api.put("/backup/drive", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return saveDriveCredentials(ctx, owner, DriveCredentialsSchema.parse(req.body));
+    });
+    api.post("/backup/drive/connect", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return driveConnectUrl(ctx, owner);
+    });
+    api.post("/backup/drive/disconnect", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return disconnectDrive(ctx, owner);
+    });
+    api.get("/backup/drive/files", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      return { files: await listDriveBackups(ctx, owner) };
+    });
+    api.post("/backup/drive/run", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = UnlockBody.parse(req.body ?? {});
+      return runDriveBackup(ctx, owner, body);
+    });
+    api.post("/backup/drive/restore", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = UnlockBody.extend({ fileId: z.string().trim().min(1).max(200).optional() }).parse(req.body ?? {});
+      return restoreDriveBackup(ctx, owner, body);
+    });
+    api.put("/backup/drive/auto", async (req, reply) => {
+      const owner = backupUser(req, reply); if (typeof owner !== "string") return owner;
+      const body = z.object({
+        enabled: z.boolean(),
+        intervalHours: z.number().int().optional(),
+        passphrase: z.string().min(1).max(256).optional(),
+      }).strict().parse(req.body);
+      return setDriveAuto(ctx, owner, body);
     });
     api.post("/system/update", async (req) => {
       const kind = z.object({ kind: z.enum(["check", "update"]) }).parse(req.body).kind;
