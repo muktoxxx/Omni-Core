@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.26] — 2026-12-16 · Login anchored above keyboard
+- Sign-in card now sizes to the visible viewport (visualViewport) instead of
+  100dvh, which does not shrink in Android WebView: the form no longer jumps
+  up leaving a void below it when the keyboard opens on phone/tablet.
+
 ## [0.8.25] — 2026-12-16 · Faster everywhere, crisper icon
 - Capture preview no longer waits out the full 90 s AI timeout on a slow
   local model: after `CAPTURE_AI_TIMEOUT_SECONDS` (25) the instant rule

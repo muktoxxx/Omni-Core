@@ -45,3 +45,15 @@ describe("notification icon is PNG", () => {
     expect(read("../../web/package.json")).toContain("generate-icons.mjs");
   });
 });
+
+describe("login viewport anchoring", () => {
+  it("sizes shell from visualViewport, never scrollIntoView center (void below form)", () => {
+    const login = read("../../web/src/web/Login.tsx");
+    const css = read("../../web/src/styles.css");
+    expect(login).toContain("visualViewport");
+    expect(login).toContain('"--vv-h"');
+    expect(login).not.toContain('block: "center"');
+    expect(css).toContain("height: var(--vv-h, 100dvh)");
+    expect(css).not.toMatch(/\.login-shell \{[^}]*min-height: 100dvh/);
+  });
+});

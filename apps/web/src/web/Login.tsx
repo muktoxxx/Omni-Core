@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, refreshAll, savedServer } from "../lib/api";
 import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
 import { Logo } from "../app/ui";
@@ -132,9 +132,31 @@ export function Login({ onDone }: { onDone: () => void }) {
     }
   };
 
+  // Keep the card inside the *visible* viewport. Android WebView pads the
+  // IME inset natively, so 100dvh stays full-height while the visible area
+  // shrinks; sizing the shell from visualViewport (and never scrollIntoView
+  // "center", which shoved the form up over a void) anchors it above the
+  // keyboard with no empty area below.
+  const shellRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const shell = shellRef.current;
+    if (!vv || !shell) return;
+    const apply = () => shell.style.setProperty("--vv-h", `${vv.height}px`);
+    apply();
+    vv.addEventListener("resize", apply);
+    return () => vv.removeEventListener("resize", apply);
+  }, []);
   const keepVisible = (e: React.FocusEvent<HTMLInputElement>) => {
     const el = e.currentTarget;
-    window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 250);
+    window.setTimeout(() => {
+      const shell = shellRef.current;
+      if (!shell) return;
+      const r = el.getBoundingClientRect();
+      const sr = shell.getBoundingClientRect();
+      if (r.bottom > sr.bottom - 12) shell.scrollTop += r.bottom - sr.bottom + 24;
+      else if (r.top < sr.top + 12) shell.scrollTop -= sr.top - r.top + 24;
+    }, 300);
   };
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -145,8 +167,8 @@ export function Login({ onDone }: { onDone: () => void }) {
     (mode === "token" ? !!token : mode === "password" ? !!username.trim() && !!password : !!username.trim() && password.length >= 10 && !!confirm);
 
   return (
-    <main className="login-shell tg">
-      <form onSubmit={submit} className="login-card flex w-full flex-col gap-4 rounded-[22px] bg-panel p-6 sm:p-8" style={{ boxShadow: "var(--tg-ring)" }}>
+    <main ref={shellRef} className="login-shell tg">
+      <form onSubmit={submit} className="login-card flex w-full flex-col gap-3 rounded-[22px] bg-panel p-5 sm:p-7" style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5">
           <Logo size={36} />
           <h1 className="m-0 font-display text-[20px] font-extrabold">OmniCore</h1>
