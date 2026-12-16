@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Clock, Flag, FolderOpen, Repeat } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
+import { taskInputProblem } from "../lib/taskInput";
 import { dayLabel } from "../lib/format";
 import type { Parsed } from "../lib/types";
 import { haptic } from "../tg/telegram";
@@ -75,8 +76,10 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
     setCaret(next.length);
   };
 
+  const problem = taskInputProblem(text, parsed);
   const submit = useCallback(async () => {
     if (!text.trim()) return;
+    if (problem) { setError(problem); haptic.err(); return; }
     setError("");
     tg?.MainButton.showProgress();
     try {
@@ -93,17 +96,18 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
           return r;
         },
       });
-    } catch {
+    } catch (e) {
       haptic.err();
-      setError("Couldn't save it. Check the connection and try again.");
+      // Validation says what to fix; only a network failure mentions the connection.
+      setError(errorText(e, "Couldn't save that task. Try again."));
     } finally {
       tg?.MainButton.hideProgress();
     }
-  }, [text, tg, onClose, project, toast]);
+  }, [text, problem, tg, onClose, project, toast]);
 
   const many = parsed?.items && parsed.items.length > 1 ? parsed.items : null;
   const addLabel = many ? `Add ${many.length} tasks${project ? ` to ${project.title}` : ""}` : project ? `Add to ${project.title}` : "Add task";
-  usePrimary({ label: addLabel, onClick: () => void submit(), enabled: !!text.trim() }, [text, submit, addLabel]);
+  usePrimary({ label: addLabel, onClick: () => void submit(), enabled: !!text.trim() && !problem }, [text, problem, submit, addLabel]);
   useBack(onClose);
 
   const chips = parsed
@@ -126,7 +130,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
           ref={ref}
           rows={2}
           value={text}
-          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); }}
+          onChange={(e) => { setText(e.target.value); setError(""); setCaret(e.target.selectionStart ?? e.target.value.length); }}
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (suggestions[0] && word) { const s = suggestions[0]; if (s.pickDate) dateRef.current?.showPicker?.(); else replaceWord(s.insert); } else void submit(); }
@@ -201,9 +205,9 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
             </span>
           )}
         </div>
-        {error && <p className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error}</p>}
+        {(error || problem) && <p role="alert" className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error || problem}</p>}
         {!tg && (
-          <button type="button" disabled={!text.trim()} onClick={() => void submit()} className="h-[52px] rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+          <button type="button" disabled={!text.trim() || !!problem} onClick={() => void submit()} className="h-[52px] rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
             {addLabel}
           </button>
         )}

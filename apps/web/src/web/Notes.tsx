@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, FilePlus, FileText, PenLine, Pencil, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { api, ApiError, refreshAll } from "../lib/api";
+import { api, ApiError, errorText, refreshAll } from "../lib/api";
 import { inkIdsInNote, type InkDoc } from "../lib/ink";
 import { Markdown } from "../lib/markdown";
 import { InkEditor } from "./InkEditor";
@@ -41,13 +41,16 @@ function NoteTree({ notes, activeId }: { notes: NoteListItem[]; activeId?: strin
     return [...m.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
   }, [notes]);
   const [draft, setDraft] = useState<string | null>(null);
+  const toast = useToast();
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft?.trim()) return setDraft(null);
-    const n = await api.createNote(draft.trim());
-    setDraft(null);
-    await refreshAll();
-    if ("id" in n) navigate(`/notes/${n.id}`);
+    try {
+      const n = await api.createNote(draft.trim());
+      setDraft(null);
+      await refreshAll();
+      if ("id" in n) navigate(`/notes/${n.id}`);
+    } catch (err) { toast.show({ text: errorText(err, "Couldn't create that note. Try a different title.") }); }
   };
   return (
     <nav aria-label="Notes" className="flex flex-col gap-0.5 border-line bg-panel p-3 text-[13.5px] md:w-64 md:flex-none md:border-r md:overflow-y-auto">
@@ -101,7 +104,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
   const toast = useToast();
   const byTitle = useMemo(() => new Map(notes.map((n) => [n.title.toLowerCase(), n.id])), [notes]);
   const n = q.data;
-  if (!n) return <div className="p-10 text-muted">{q.isError ? "Note not found." : "Loading…"}</div>;
+  if (!n) return <div className="p-10 text-muted">{q.isError ? errorText(q.error, "Note not found.") : "Loading…"}</div>;
 
   const save = async (note: NoteDetail) => {
     try {
@@ -110,7 +113,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
       setError("");
       await refreshAll();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? "This note changed on disk (maybe in Obsidian) since you opened it. Copy your text, reload, and re-apply." : "Couldn't save.");
+      setError(e instanceof ApiError && e.status === 409 ? "This note changed on disk (maybe in Obsidian) since you opened it. Copy your text, reload, and re-apply." : errorText(e, "Couldn't save this note. Your text is still here — try again."));
     }
   };
 
@@ -141,10 +144,12 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
             onClose={() => setDeleting(false)}
             onConfirm={async () => {
               setDeleting(false);
-              const r = await api.deleteNote(n.id);
-              await refreshAll();
-              toast.show({ text: `Deleted: ${n.title}`, undo: () => api.undo(r.undo) });
-              navigate("/notes");
+              try {
+                const r = await api.deleteNote(n.id);
+                await refreshAll();
+                toast.show({ text: `Deleted: ${n.title}`, undo: () => api.undo(r.undo) });
+                navigate("/notes");
+              } catch (e) { setError(errorText(e, "Couldn't delete that note. Try again.")); }
             }}
           />
         )}
@@ -177,8 +182,8 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
                   try {
                     const r = await api.inkDoc(n.id, inkId);
                     setInkEditor({ inkId, doc: r.doc });
-                  } catch {
-                    setError("Couldn't open that drawing's strokes. The picture is still in the vault under assets/ink/.");
+                  } catch (e) {
+                    setError(`${errorText(e, "Couldn't open that drawing's strokes.")} The picture is still in the vault under assets/ink/.`);
                   }
                 }}
               />

@@ -1,7 +1,7 @@
 import { DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, queryClient, refreshAll } from "../lib/api";
+import { api, errorText, queryClient, refreshAll } from "../lib/api";
 import { progressOf } from "../lib/nag";
 import type { TaskCard, TaskStatus } from "../lib/types";
 import { useOpenTask } from "./TaskRow";
@@ -33,8 +33,8 @@ export function Board() {
     try {
       await api.patch(card.id, { status: to });
       setError("");
-    } catch {
-      setError("Couldn't move that task — its line changed in the file.");
+    } catch (e) {
+      setError(errorText(e, "Couldn't move that task — its line may have changed in the file. Refresh and try again."));
     }
     await refreshAll();
   };

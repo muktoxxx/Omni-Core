@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Mic, Square, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { api, ApiError, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import type { CaptureAction, CaptureKind, CaptureResult } from "../lib/types";
 import { isNative, nativeSpeech, syncNativeNotifications, syncWidgets } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
@@ -58,8 +58,7 @@ export function CaptureScreen() {
       setActions(r.actions);
       setText(r.transcript);
     } catch (e) {
-      const body = e instanceof ApiError ? (e.body as { message?: string; queued?: boolean }) : null;
-      toast.show({ text: body?.message ?? "Couldn't understand that — try again, or type it." });
+      toast.show({ text: errorText(e, "Couldn't understand that — try again, or type it.") });
     } finally {
       setBusy(false);
     }
@@ -137,8 +136,7 @@ export function CaptureScreen() {
       toast.show({ text: `Added ${r.applied.length} thing${r.applied.length > 1 ? "s" : ""}: ${r.applied.map((a) => a.title).join(", ")}` });
       navigate(to("/"));
     } catch (e) {
-      const body = e instanceof ApiError ? (e.body as { message?: string }) : null;
-      toast.show({ text: body?.message ?? "Couldn't add those — check the preview." });
+      toast.show({ text: errorText(e, "Couldn't add those — check the preview and try again.") });
     } finally {
       setBusy(false);
     }

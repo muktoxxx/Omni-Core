@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bell, BookOpen, CalendarDays, ChevronRight, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, Mic, MoonStar, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -13,6 +13,7 @@ const longDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString
 
 // ---------------------------------------------------------------- Today
 export function TodayScreen() {
+  const toast = useToast();
   const q = useQuery({ queryKey: ["today"], queryFn: api.today });
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs, staleTime: 60_000 });
   const [adding, setAdding] = useState(false);
@@ -20,7 +21,7 @@ export function TodayScreen() {
   const to = useTo();
   usePrimary(adding ? null : { label: "New task", onClick: () => setAdding(true) }, [adding]);
   const d = q.data;
-  if (!d) return <p className="px-6 py-10 text-center" style={hint}>Loading…</p>;
+  if (!d) return <p className="px-6 py-10 text-center" style={hint}>{q.isError ? errorText(q.error, "Couldn't load Today.") : "Loading…"}</p>;
   const total = d.counts.open + d.counts.done;
   const name = prefs.data?.name;
   const hour = new Date().getHours();
@@ -31,7 +32,7 @@ export function TodayScreen() {
       {prefs.data?.pausedUntil && (
         <div className="mx-4 rounded-[14px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
           Reminders are paused until {new Date(prefs.data.pausedUntil).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.{" "}
-          <button type="button" className="font-semibold underline" onClick={async () => { await api.pause(0); await refreshAll(); }}>Resume now</button>
+          <button type="button" className="font-semibold underline" onClick={async () => { try { await api.pause(0); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't resume reminders. Try again.") }); } }}>Resume now</button>
         </div>
       )}
       <div className="px-4">
@@ -150,7 +151,7 @@ export function ProjectScreen() {
   const p = q.data;
   useBack(() => navigate(to("/projects")));
   usePrimary(!adding && !deleting && p ? { label: `Add to ${p.title}`, onClick: () => setAdding(true) } : null, [adding, deleting, p?.title]);
-  if (q.isError) return <Empty title="Not found" text="That project doesn't exist any more." />;
+  if (q.isError) return <Empty title="Couldn't load that project" text={errorText(q.error, "That project doesn't exist any more.")} />;
   if (!p) return <p className="px-6 py-10 text-center" style={hint}>Loading…</p>;
   return (
     <div className="flex flex-col gap-5 pb-28 pt-4">
@@ -185,7 +186,9 @@ export function ProjectScreen() {
           confirm="Delete project"
           onClose={() => setDeleting(false)}
           onConfirm={async () => {
-            const r = await api.deleteProject(p.slug, keepTasks);
+            let r;
+            try { r = await api.deleteProject(p.slug, keepTasks); }
+            catch (e) { toast.show({ text: errorText(e, "Couldn't delete that project. Try again.") }); return; }
             haptic.ok();
             setDeleting(false);
             await refreshAll();
@@ -223,9 +226,9 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
       await refreshAll();
       onClose();
       navigate(to(`/project/${encodeURIComponent(p.slug)}`));
-    } catch {
+    } catch (e) {
       haptic.err();
-      setError("Couldn't create it. Try a different name.");
+      setError(errorText(e, "Couldn't create that project. Try a different name."));
     }
   };
   usePrimary({ label: "Create project", onClick: () => void submit(), enabled: !!name.trim() }, [name]);

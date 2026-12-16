@@ -48,7 +48,7 @@ export async function buildHttp(
       if (req.method === "GET" && !path.startsWith("/api/") && !path.startsWith("/telegram/") && !/\.[a-z0-9]+$/i.test(path)) {
         return reply.type("text/html; charset=utf-8").sendFile("index.html");
       }
-      return reply.status(404).send({ error: "not_found" });
+      return reply.status(404).send({ error: "not_found", message: "Not found — that address doesn't exist on this server. If the app sent you here, update the server." });
     });
     app.log.info(`web app: serving ${webDist}`);
   } else {

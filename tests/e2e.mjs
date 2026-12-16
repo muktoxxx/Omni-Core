@@ -197,7 +197,7 @@ await c.run("validation & errors: 400 / 404 with no internals leaked", async () 
   eq((await api.patch(`/api/tasks/${t.id}`, { priority: 9 })).status, 400);
   eq((await api.post(`/api/tasks/${t.id}/actions/explode`)).status, 400);
   const nf = await api.get("/api/tasks/00000000-0000-0000-0000-000000000000");
-  eq([nf.status, nf.json], [404, { error: "not_found" }]);
+  eq([nf.status, nf.json.error, typeof nf.json.message], [404, "not_found", "string"]); // actionable message, no internals
 });
 
 // ---------------------------------------------------------------- C

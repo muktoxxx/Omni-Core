@@ -1,13 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
+import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
 import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
-export class ApiError extends Error {
-  constructor(readonly status: number, readonly body: unknown) {
-    super(`HTTP ${status}`);
-  }
-}
+export { ApiError } from "./errors";
+export { errorText, isValidationError } from "./errors";
 
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } },
@@ -54,10 +52,19 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     // Offline: queue the writes that are safe to replay (new task, text capture).
     const queueable = method === "POST" && (path === "/tasks" || (path === "/capture/understand" && !(body as { audioBase64?: string })?.audioBase64));
     if (queueable) { queueOffline(method, path, body); throw new ApiError(0, { queued: true, message: "You're offline — saved on this device and will sync when you're back." }); }
-    throw e;
+    // A fetch rejection is a network failure, never a validation problem:
+    // label it so errorText() can say so instead of leaking "Failed to fetch".
+    throw new ApiError(0, { error: "network" });
   }
   const text = await res.text();
-  const json = text ? JSON.parse(text) : null;
+  let json: unknown = null;
+  if (text) {
+    try { json = JSON.parse(text); }
+    catch {
+      // A proxy/login page answered instead of the API: say that, don't throw raw JSON errors.
+      throw new ApiError(res.ok ? 502 : res.status, { error: "bad_response", message: "Your server sent back something this app couldn't read — it may be a proxy or login page in front of OmniCore. Check the server address, then try again." });
+    }
+  }
   if (!res.ok) throw new ApiError(res.status, json);
   return json as T;
 }
@@ -101,7 +108,7 @@ export const api = {
   calendarUrl: () => `${serverUrl()}/api/calendar.ics`,
   downloadCalendar: async () => {
     const token = store.get("oc-token");
-    const res = await fetch(`${serverUrl()}/api/calendar.ics`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const res = await fetch(`${serverUrl()}/api/calendar.ics`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a"); a.href = url; a.download = "omnicore-tasks.ics"; a.click();
@@ -153,7 +160,7 @@ export const api = {
     const res = await fetch(`${serverUrl()}/api/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}/png`, {
       credentials: "same-origin",
       headers: token ? { authorization: `Bearer ${token}` } : {},
-    });
+    }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
     return URL.createObjectURL(await res.blob());
   },
@@ -212,7 +219,7 @@ export const api = {
   checkVersion: () => req<VersionInfo>("POST", "/version/check"),
   downloadExport: async () => {
     const token = store.get("oc-token");
-    const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a"); a.href = url; a.download = "omnicore-export.json"; a.click();
@@ -225,10 +232,10 @@ export function aiErrorText(e: unknown): string {
   if (e instanceof ApiError) {
     const b = e.body as { reason?: string; message?: string } | null;
     if (e.status === 429) return "The AI is busy with another request. Try again in a moment.";
-    if (b?.reason === "disabled") return b.message ?? "AI is turned off.";
-    if (e.status === 503) return "The AI model didn't answer. Is Ollama running, with the model pulled?";
+    if (b?.reason === "disabled") return b.message ?? "AI is turned off in Settings.";
+    if (e.status === 503) return b?.message ?? "The AI model didn't answer. Is Ollama running, with the model pulled?";
   }
-  return "Something went wrong.";
+  return errorText(e, "The AI request didn't work. Try again, or check Settings → AI.");
 }
 
 export const queryClient = new QueryClient({

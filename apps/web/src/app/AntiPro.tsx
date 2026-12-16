@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Play, Shield, Timer } from "lucide-react";
 import { useState } from "react";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import { clock } from "../lib/format";
 import type { TaskPlan } from "../lib/types";
 import { Button, Card, Confirm, Explain, hint, useToast } from "./ui";
@@ -36,7 +36,7 @@ export function PlanCard({ taskId }: { taskId: string }) {
   const run = async (fn: () => Promise<unknown>, msg: string) => {
     setBusy(true);
     try { await fn(); await refreshAll(); await q.refetch(); toast.show({ text: msg }); }
-    catch (e) { toast.show({ text: e instanceof Error ? e.message : "That didn't work." }); }
+    catch (e) { toast.show({ text: errorText(e, "That didn't work. Try again.") }); }
     finally { setBusy(false); }
   };
   return (
@@ -144,7 +144,7 @@ export function LaterSheet({ taskId, onClose }: { taskId: string; onClose: () =>
       toast.show({ text: r.message ?? (choice === "shrink" ? `First step: ${r.firstStep ?? ""}` : "Done — decided, not deferred.") });
       onClose();
     } catch (e) {
-      toast.show({ text: e instanceof Error ? e.message : "That didn't work." });
+      toast.show({ text: errorText(e, "That didn't work. Try again.") });
     } finally { setBusy(false); }
   };
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
@@ -208,8 +208,8 @@ export function ShieldCard() {
           at: new Date(a.at).toISOString(),
         })));
       }
-    } catch {
-      toast.show({ text: "Sync didn't finish — attempts kept on the phone, try again." });
+    } catch (e) {
+      toast.show({ text: `${errorText(e, "Sync didn't finish.")} Attempts are kept on the phone.` });
       return;
     }
     await clearShieldAttempts();

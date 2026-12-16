@@ -3,6 +3,25 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.12] — 2026-12-16 · Error messages say what actually happened
+- A task made only of tokens ("#project/personal") no longer fails with
+  "Couldn't save it. Check the connection". The New task box validates
+  inline ("Add a task title — #project/personal only sets the project")
+  and disables Add until there is a real title.
+- Central client error mapping (`apps/web/src/lib/errors.ts`): server
+  validation/conflict messages are shown as-is, signed-out / refused /
+  not-found / rate-limit / server errors get plain actionable words, and
+  only a real network failure is described as a connection problem.
+  Raw fetch/JSON exception text never reaches the UI; a non-JSON reply
+  (proxy/login page) is named as such. A global unhandled-rejection
+  toast means async handlers that forgot a catch no longer fail silently.
+- Every server error body now carries a human `message` next to its
+  machine `error` code (validation, 401/403/404/409/413/429/500, AI
+  disabled, note conflict); Zod issues are humanized ("Text is required").
+- Silent failures fixed across Daily/Habits/Notifications, Projects,
+  Notes, Settings (backup, downloads, pause, plan import, vault sync)
+  and Focus logging: they toast the real reason via the central mapper.
+
 ## [0.8.11] — 2026-12-16 · Normal text-selection handles
 - Selecting text in inputs/notes showed giant teal handles and magnifier.
   Root cause: the NoActionBar theme set no colorAccent, so AppCompat's

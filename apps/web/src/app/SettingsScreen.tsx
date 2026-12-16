@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Database, FileUp, FolderOpen, RefreshCw, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, refreshAll, type PlanImportResult, type PlanPreview } from "../lib/api";
+import { api, ApiError, errorText, refreshAll, type PlanImportResult, type PlanPreview } from "../lib/api";
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
@@ -17,20 +17,12 @@ const MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
 const field = "h-10 rounded-[10px] px-2.5 text-[15px] outline-none";
 const fieldStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" };
 
-/** The real reason a settings save failed, in plain words (never a vague shrug). */
+/** Settings save failures, via the central mapper (validation ≠ connection). */
 export function saveErrorText(e: unknown): string {
-  if (e instanceof ApiError) {
-    const body = typeof e.body === "object" && e.body ? (e.body as { message?: string; error?: string }) : null;
-    if (body?.message) return `Couldn't save: ${body.message}`;
-    if (e.status === 401) return "Couldn't save: you're signed out. Sign in again, then retry.";
-    if (e.status === 403) return "Couldn't save: the server refused the request (403). Reload the app and retry.";
-    if (e.status === 404) return "Couldn't save: your server is older than this app (404). Update the server, then retry.";
-    if (e.status >= 500) return `Couldn't save: the server hit an error (${e.status}). Check the server logs, then retry.`;
-    return `Couldn't save (server said ${e.status}${body?.error ? ` ${body.error}` : ""}).`;
-  }
-  // A network-level failure here (settings loaded, save didn't) is usually an
-  // older server blocking the app's save request, or the server being down.
-  return "Couldn't save: the save didn't reach your server. If the app otherwise loads, update the server (Settings → Server update) and retry; if nothing loads, check the server is running. Your text is still here.";
+  if (e instanceof ApiError && e.status === 0 && !(e.body as { queued?: boolean } | null)?.queued)
+    return "Couldn't save: the save didn't reach your server. If the app otherwise loads, update the server (Settings → Updates & system) and retry; if nothing loads, check the server is running. Your text is still here.";
+  const text = errorText(e, "Couldn't save that setting. Try again.");
+  return text.startsWith("Couldn't") || text.startsWith("You're") ? text : `Couldn't save: ${text}`;
 }
 
 export function SettingsScreen() {
@@ -64,7 +56,7 @@ export function SettingsScreen() {
     }
   };
 
-  if (!q.data) return <p className="px-6 py-10 text-center" style={hint}>Loading…</p>;
+  if (!q.data) return <p className="px-6 py-10 text-center" style={hint}>{q.isError ? errorText(q.error, "Couldn't load Settings.") : "Loading…"}</p>;
   const all = q.data.groups.flatMap((g) => g.items);
   const v = (k: string) => all.find((i) => i.key === k)?.value ?? "";
   const pending = all.filter((i) => i.pending);
@@ -87,7 +79,7 @@ export function SettingsScreen() {
       await qc.invalidateQueries();
       toast.show({ text: "Applied" });
     } catch (e) {
-      toast.show({ text: e instanceof ApiError && e.status === 409 ? "Restart the app yourself to apply these (it isn't running in Docker)." : "Couldn't restart. Try again." });
+      toast.show({ text: e instanceof ApiError && e.status === 409 ? "Restart the app yourself to apply these (it isn't running in Docker)." : errorText(e, "Couldn't restart the server. Try again.") });
     } finally {
       setRestarting(false);
     }
@@ -297,9 +289,11 @@ function PauseCard({ pausedUntil }: { pausedUntil: string | null }) {
   const qc = useQueryClient();
   const toast = useToast();
   const pause = async (minutes: number, msg: string) => {
-    await api.pause(minutes);
-    await qc.invalidateQueries({ queryKey: ["prefs"] });
-    toast.show({ text: msg });
+    try {
+      await api.pause(minutes);
+      await qc.invalidateQueries({ queryKey: ["prefs"] });
+      toast.show({ text: msg });
+    } catch (e) { toast.show({ text: errorText(e, "Couldn't change the reminder pause. Try again.") }); }
   };
   const untilMorning = () => {
     const d = new Date();
@@ -386,19 +380,19 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
         setPhase(r.signatureMatch ? "ready" : "mismatch");
       } catch (e) {
         setPhase("error");
-        toast.show({ text: e instanceof Error ? e.message : "Download failed. Try again." });
+        toast.show({ text: errorText(e, "Download failed. Check your connection and try again.") });
       }
     } else if (btn.action === "install" && dl) {
       try {
         const r = await installNativeUpdate(dl.path);
         if (r.needsPermission) toast.show({ text: "Allow OmniCore to install apps, then tap Install again." });
-      } catch { toast.show({ text: "Could not open the installer. Download again." }); setPhase("error"); }
+      } catch (e) { toast.show({ text: errorText(e, "Could not open the installer. Download the update again.") }); setPhase("error"); }
     } else if (btn.action === "prepare" && dl) {
       try {
         const r = await prepareNativeReinstall(dl.path);
         setPhase("prepared");
         toast.show({ text: `Saved ${r.apkName} and your login file to Downloads.` });
-      } catch { toast.show({ text: "Could not copy to Downloads." }); }
+      } catch (e) { toast.show({ text: errorText(e, "Could not copy the update and login file to Downloads. Check storage permission, then try again.") }); }
     } else if (btn.action === "uninstall") {
       setConfirmReinstall(true);
     }
@@ -446,8 +440,8 @@ function AppUpdateSection({ version, latest, updateAvailable, checkedAt, checkEr
       )}
       {native && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
-          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { const r = await exportNativeConnection(); toast.show({ text: `Login file saved to ${r.where}. It contains your password. Keep it private.` }); } catch { toast.show({ text: "Could not save the login file." }); } }}>Back up login</button>
-          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await importNativeConnection(); toast.show({ text: "Login restored. Reloading…" }); setTimeout(() => location.reload(), 800); } catch { toast.show({ text: "No login file found in Downloads." }); } }}>Restore login</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { const r = await exportNativeConnection(); toast.show({ text: `Login file saved to ${r.where}. It contains your password. Keep it private.` }); } catch (e) { toast.show({ text: errorText(e, "Could not save the login file to Downloads.") }); } }}>Back up login</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await importNativeConnection(); toast.show({ text: "Login restored. Reloading…" }); setTimeout(() => location.reload(), 800); } catch (e) { toast.show({ text: errorText(e, "No login file found in Downloads — back up login first, then restore.") }); } }}>Restore login</button>
         </div>
       )}
       {confirmReinstall && (
@@ -511,12 +505,13 @@ function SystemSection() {
       await qc.invalidateQueries({ queryKey: ["system"] });
     } catch (e) {
       haptic.err();
-      const msg = e instanceof ApiError ? (e.body as { message?: string } | null)?.message : null;
-      toast.show({ text: msg ?? "Couldn't reach the update helper" });
+      toast.show({ text: errorText(e, "Couldn't reach the update helper. Check the updater container is running, then try again.") });
     }
   };
   const checkGithub = async () => {
-    const r = await api.checkVersion();
+    let r;
+    try { r = await api.checkVersion(); }
+    catch (e) { toast.show({ text: errorText(e, "Couldn't check GitHub for a newer version.") }); return; }
     await qc.invalidateQueries({ queryKey: ["system"] });
     toast.show({ text: r.updateAvailable ? `Version ${r.latest?.version} is available` : r.checkError ? `Check failed: ${r.checkError}` : "You're on the latest version" });
   };
@@ -643,10 +638,10 @@ function SystemSection() {
             {s.backups[0] ? ` Latest: ${when(s.backups[0].at)}.` : " No backups yet."}
           </span>
         </span>
-        <Button onClick={async () => { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); }}>Back up now</Button>
+        <Button onClick={async () => { try { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); } catch (e) { toast.show({ text: errorText(e, "Backup failed. Check the server logs, then try again.") }); } }}>Back up now</Button>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded. Import it into your calendar app." }); }}>Calendar (.ics)</button>
-          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); }}>Export everything (.json)</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded. Import it into your calendar app." }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the calendar file.") }); } }}>Calendar (.ics)</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the export.") }); } }}>Export everything (.json)</button>
         </div>
       </SectionCard>
 
@@ -675,10 +670,7 @@ function PlanImportSection() {
   const [busy, setBusy] = useState(false);
   const [fileKey, setFileKey] = useState(0);
 
-  const errText = (e: unknown) =>
-    e instanceof ApiError && typeof e.body === "object" && e.body && "message" in e.body
-      ? String((e.body as { message: string }).message)
-      : "That file could not be read as a plan. Check it is the .json plan file and try again.";
+  const errText = (e: unknown) => errorText(e, "That file could not be read as a plan. Check it is the .json plan file and try again.");
 
   const pick = async (file: File | undefined) => {
     setError(null); setResult(null); setPreview(null); setPlan(null);
@@ -789,15 +781,15 @@ function VaultSyncSection() {
       toast.show({ text: `Vault folder set to ${s.folderName}. Syncing now.` });
       await syncVaultNow();
     } catch (e) {
-      if (e instanceof Error && !/no folder/i.test(e.message)) toast.show({ text: e.message });
+      if (!(e instanceof Error) || !/no folder/i.test(e.message)) toast.show({ text: errorText(e, "Couldn't open that folder. Pick the Obsidian folder again.") });
     }
   };
   const sync = async () => {
     try {
       const r = await syncVaultNow();
       if (r) toast.show({ text: r.errors.length ? "Sync finished with problems. Details below." : "Vault synced" });
-    } catch {
-      toast.show({ text: "Sync failed. Details below." });
+    } catch (e) {
+      toast.show({ text: errorText(e, "Vault sync failed. Details below.") });
     }
   };
 

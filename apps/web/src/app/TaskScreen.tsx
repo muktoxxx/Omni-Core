@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock, ExternalLink, FileText, PenLine, Pin, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import { clock, dayLabel, rel } from "../lib/format";
 import { progressOf } from "../lib/nag";
 import type { TaskAction, TaskDetail } from "../lib/types";
@@ -20,7 +20,7 @@ export function TaskScreen() {
   const navigate = useNavigate();
   const q = useQuery({ queryKey: ["detail", id], queryFn: () => api.detail(id!), enabled: !!id });
   useBack(() => (window.history.length > 1 ? navigate(-1) : navigate("/")));
-  if (!q.data) return <p className="px-6 py-10 text-center" style={hint}>{q.isError ? "This task doesn't exist any more." : "Loading…"}</p>;
+  if (!q.data) return <p className="px-6 py-10 text-center" style={hint}>{q.isError ? errorText(q.error, "This task doesn't exist any more.") : "Loading…"}</p>;
   return <TaskBody key={q.data.id} t={q.data} />;
 }
 
@@ -51,9 +51,9 @@ function TaskBody({ t }: { t: TaskDetail }) {
       haptic.ok();
       await refreshAll();
       if (msg) toast.show({ text: msg, undo });
-    } catch {
+    } catch (e) {
       haptic.err();
-      toast.show({ text: "That didn't work. The note may have changed; try again." });
+      toast.show({ text: errorText(e, "That didn't work. The note may have changed; refresh and try again.") });
     }
   };
   const act = (a: TaskAction, msg: string) => run(() => api.action(t.id, a), msg);
@@ -277,9 +277,9 @@ function TaskBody({ t }: { t: TaskDetail }) {
               qc.removeQueries({ queryKey: ["detail", t.id] });
               toast.show({ text: `Deleted: ${r.title}`, undo: r.undo ? () => api.undo(r.undo!) : undefined });
               await refreshAll();
-            } catch {
+            } catch (e) {
               haptic.err();
-              toast.show({ text: "Couldn't delete it. Try again." });
+              toast.show({ text: errorText(e, "Couldn't delete that task. Try again.") });
             }
           }}
         />

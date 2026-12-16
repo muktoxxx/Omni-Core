@@ -1,7 +1,7 @@
 import { Eraser, Highlighter, Pen, Save, Trash2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Confirm } from "../app/ui";
-import { api, ApiError } from "../lib/api";
+import { api, errorText } from "../lib/api";
 import {
   acceptsPointer,
   emptyInkDoc,
@@ -218,8 +218,7 @@ export function InkEditor({
       setDirty(false);
       onSaved(r.inkId);
     } catch (err) {
-      const body = err instanceof ApiError ? (err.body as { message?: string } | null) : null;
-      setError(body?.message ?? "Couldn't save the drawing. Check the connection and try again.");
+      setError(errorText(err, "Couldn't save the drawing. Your strokes are still here — try again."));
     } finally {
       setSaving(false);
     }

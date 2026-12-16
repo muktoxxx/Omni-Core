@@ -2,7 +2,7 @@ import { Check, ChevronDown, ChevronRight, HelpCircle, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import { nagLine, progressOf } from "../lib/nag";
 import type { TaskCard } from "../lib/types";
 import { haptic } from "../tg/telegram";
@@ -87,9 +87,9 @@ export function TaskCheck({ t, size = 24 }: { t: TaskCard; size?: number }) {
         toast.show({ text: `Done: ${t.title}`, undo: () => api.action(t.id, "reopen") });
       }
       await refreshAll();
-    } catch {
+    } catch (e) {
       haptic.err();
-      toast.show({ text: "That didn't work. Try again." });
+      toast.show({ text: errorText(e, "Couldn't update that task. Try again.") });
     }
   };
   const common = { width: size, height: size, borderRadius: 8, flex: "none" as const };
@@ -237,8 +237,14 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const show = useCallback((m: ToastMsg) => {
     clearTimeout(timer.current);
     setT({ ...m, id: Date.now() });
-    timer.current = setTimeout(() => setT(null), m.undo ? 8000 : 3500);
+    timer.current = setTimeout(() => setT(null), m.undo ? 8000 : 5000);
   }, []);
+  // Safety net: an async handler that forgot its catch must not fail silently.
+  useEffect(() => {
+    const onReject = (e: PromiseRejectionEvent) => { e.preventDefault(); show({ text: errorText(e.reason) }); };
+    window.addEventListener("unhandledrejection", onReject);
+    return () => window.removeEventListener("unhandledrejection", onReject);
+  }, [show]);
   return (
     <ToastCtx.Provider value={{ show }}>
       {children}
@@ -257,8 +263,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
                   await u();
                   await refreshAll();
                   show({ text: "Undone" });
-                } catch {
-                  show({ text: "Couldn't undo that (too late?)" });
+                } catch (e) {
+                  show({ text: errorText(e, "Couldn't undo that — it may be too late.") });
                 }
               }}
             >

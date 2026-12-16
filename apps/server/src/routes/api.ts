@@ -115,15 +115,26 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   // global lock avoids both owner lockout and a guessing oracle.
   const gate = new AuthGate();
   const tooMany = (reply: { status: (n: number) => { send: (b: unknown) => unknown } }) =>
-    reply.status(429).send({ error: "too_many_failed_attempts" });
+    reply.status(429).send({ error: "too_many_failed_attempts", message: "Too many failed sign-in attempts. Wait a few minutes, then try again." });
+  const notFound = (reply: { status: (n: number) => { send: (b: unknown) => unknown } }, what = "That") =>
+    reply.status(404).send({ error: "not_found", message: `${what} doesn't exist any more. Refresh the list and try again.` });
   const clientKey = (req: FastifyRequest) =>
     (config.TRUST_PROXY && typeof req.headers["cf-connecting-ip"] === "string" && req.headers["cf-connecting-ip"]) || req.ip;
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof z.ZodError) return reply.status(400).send({ error: "validation", issues: err.issues });
-    if (err instanceof TaskNotFoundError) return reply.status(404).send({ error: "not_found" });
+    if (err instanceof z.ZodError) {
+      // Human message first (clients show it), machine issues kept for detail.
+      const message = err.issues.slice(0, 3).map((i) => {
+        const field = i.path.filter((x) => typeof x === "string").join(" ");
+        if (/^required$/i.test(i.message) && field) return `${field[0]!.toUpperCase()}${field.slice(1)} is required.`;
+        if (/too small|at least 1 character/i.test(i.message) && field) return `${field[0]!.toUpperCase()}${field.slice(1)} can't be empty.`;
+        return field && !i.message.toLowerCase().includes(field.toLowerCase()) ? `${field}: ${i.message}` : i.message;
+      }).join(" ");
+      return reply.status(400).send({ error: "validation", message, issues: err.issues });
+    }
+    if (err instanceof TaskNotFoundError) return notFound(reply, "That task");
     if (err instanceof TaskLineConflictError) return reply.status(409).send({ error: "conflict", message: err.message });
-    if (err instanceof NoteConflictError) return reply.status(409).send({ error: "note_conflict", checksum: err.currentChecksum });
+    if (err instanceof NoteConflictError) return reply.status(409).send({ error: "note_conflict", message: "This note changed on disk (maybe in Obsidian) since you opened it. Copy your text, reload, and re-apply.", checksum: err.currentChecksum });
     if (err instanceof VaultPathError) return reply.status(400).send({ error: "invalid_path", message: err.message });
     if (err instanceof ValidationError) return reply.status(400).send({ error: "validation", message: err.message });
     if (err instanceof UndoExpiredError) return reply.status(410).send({ error: "undo_expired", message: err.message });
@@ -138,10 +149,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     // Fastify's own client errors (bad JSON, prototype poisoning, body too large, …) keep their 4xx.
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
-      return reply.status(status).send({ error: status === 413 ? "payload_too_large" : "bad_request" });
+      return reply.status(status).send(status === 413
+        ? { error: "payload_too_large", message: "That was too large for the server to accept. Make it smaller and try again." }
+        : { error: "bad_request", message: "The server couldn't read that request. Reload the app and try again; if it keeps happening, update the server." });
     }
     app.log.error(err);
-    return reply.status(500).send({ error: "internal" });
+    return reply.status(500).send({ error: "internal", message: "The server hit an error. Try again; if it keeps happening, check the server logs." });
   });
 
   // ------------------------------------------------------------ public: sessions
@@ -162,7 +175,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (authOpen) return { ok: true, mode: "open" };
     if (!tokenMatches(`Bearer ${token}`, config.API_TOKEN!)) {
       gate.fail(key);
-      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
+      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
     }
     if (!gate.bypassesGlobalLock(key, "token")) return tooMany(reply);
     gate.succeed(key);
@@ -173,12 +186,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   app.post("/session/telegram", async (req, reply) => {
     const key = clientKey(req);
     if (gate.ipLocked(key)) return tooMany(reply);
-    if (!config.TELEGRAM_BOT_TOKEN) return reply.status(404).send({ error: "telegram_disabled" });
+    if (!config.TELEGRAM_BOT_TOKEN) return reply.status(404).send({ error: "telegram_disabled", message: "Telegram sign-in isn't set up on this server (TELEGRAM_BOT_TOKEN in .env)." });
     const { initData } = z.object({ initData: z.string().min(1).max(8192) }).parse(req.body);
     const user = validateInitData(initData, config.TELEGRAM_BOT_TOKEN);
     if (!user || !config.TELEGRAM_ALLOWED_USER_IDS.includes(user.id)) {
       gate.fail(key);
-      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
+      return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
     }
     // Valid signed initData cannot be guessed, so it bypasses a global lock
     // like a session does (see AuthGate).
@@ -205,14 +218,14 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
           return;
         }
         gate.fail(key);
-        return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized" });
+        return gate.globalLocked() ? tooMany(reply) : reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
       }
       const s = verifySession(config, readCookie(req));
-      if (!s) return reply.status(401).send({ error: "unauthorized" });
+      if (!s) return reply.status(401).send({ error: "unauthorized", message: "That password wasn't accepted. Check it and try again." });
       gate.succeed(key);
       // Cookie-authenticated writes must come from our own front-end (CSRF defence on top of SameSite).
       if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-omnicore"] !== "1") {
-        return reply.status(403).send({ error: "csrf" });
+        return reply.status(403).send({ error: "csrf", message: "The server refused that request (403). Reload the app and try again." });
       }
       req.session = s;
     });
@@ -243,7 +256,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return listTasks(db, { ...q, projectSlug: q.project });
     });
     api.get<{ Params: { id: string } }>("/tasks/:id", async (req) => ctx.tasks.get(req.params.id));
-    api.get<{ Params: { id: string } }>("/tasks/:id/detail", async (req, reply) => taskDetail(db, req.params.id, nag()) ?? reply.status(404).send({ error: "not_found" }));
+    api.get<{ Params: { id: string } }>("/tasks/:id/detail", async (req, reply) => taskDetail(db, req.params.id, nag()) ?? notFound(reply));
     api.post("/tasks", async (req, reply) => reply.status(201).send(await ctx.tasks.create(CreateTask.parse(req.body))));
     api.post("/tasks/many", async (req, reply) => reply.status(201).send({ tasks: await ctx.tasks.createMany(CreateTask.parse(req.body)) }));
     api.patch<{ Params: { id: string } }>("/tasks/:id", async (req) => ctx.tasks.update(req.params.id, PatchTask.parse(req.body)));
@@ -270,7 +283,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     );
     api.get<{ Params: { slug: string } }>("/projects/:slug", async (req, reply) => {
       const p = db.select().from(projects).where(eq(projects.slug, req.params.slug)).get();
-      if (!p) return reply.status(404).send({ error: "not_found" });
+      if (!p) return notFound(reply);
       const rows = listTasks(db, { projectSlug: p.slug, limit: 2000 }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
       const cards = toCards(db, rows, nag());
       return {
@@ -290,19 +303,19 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.get("/notes/by-path", async (req, reply) => {
       const { path } = z.object({ path: VaultPath }).parse(req.query);
       const n = db.select({ id: notes.id }).from(notes).where(eq(notes.path, path)).get();
-      return n ? noteDetail(db, n.id, nag()) : reply.status(404).send({ error: "not_found" });
+      return n ? noteDetail(db, n.id, nag()) : notFound(reply);
     });
-    api.get<{ Params: { id: string } }>("/notes/:id", async (req, reply) => noteDetail(db, req.params.id, nag()) ?? reply.status(404).send({ error: "not_found" }));
+    api.get<{ Params: { id: string } }>("/notes/:id", async (req, reply) => noteDetail(db, req.params.id, nag()) ?? notFound(reply));
     api.put<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
       const body = z.object({ content: z.string().max(512 * 1024), checksum: z.string().regex(/^[0-9a-f]{64}$/) }).parse(req.body);
       const n = db.select({ path: notes.path }).from(notes).where(eq(notes.id, req.params.id)).get();
-      if (!n) return reply.status(404).send({ error: "not_found" });
+      if (!n) return notFound(reply);
       await ctx.tasks.writeNote(n.path, body.content, body.checksum);
       return noteDetail(db, req.params.id, nag());
     });
     api.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
       const n = db.select().from(notes).where(eq(notes.id, req.params.id)).get();
-      if (!n) return reply.status(404).send({ error: "not_found" });
+      if (!n) return notFound(reply);
       return ctx.tasks.deleteNote(n.path);
     });
     api.post("/notes", async (req, reply) => {
@@ -315,17 +328,17 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     const notePath = (id: string) => db.select({ path: notes.path }).from(notes).where(eq(notes.id, id)).get()?.path ?? null;
     api.post<{ Params: { id: string } }>("/notes/:id/ink", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
       const path = notePath(req.params.id);
-      if (!path) return reply.status(404).send({ error: "not_found" });
+      if (!path) return notFound(reply);
       return reply.status(201).send(await saveInk(ctx, path, SaveInkBody.parse(req.body)));
     });
     api.get<{ Params: { id: string; inkId: string } }>("/notes/:id/ink/:inkId", async (req, reply) => {
       const path = notePath(req.params.id);
-      if (!path) return reply.status(404).send({ error: "not_found" });
+      if (!path) return notFound(reply);
       return { inkId: req.params.inkId, doc: await loadInkDoc(ctx, path, req.params.inkId) };
     });
     api.get<{ Params: { id: string; inkId: string } }>("/notes/:id/ink/:inkId/png", async (req, reply) => {
       const path = notePath(req.params.id);
-      if (!path) return reply.status(404).send({ error: "not_found" });
+      if (!path) return notFound(reply);
       const png = await loadInkPng(ctx, path, req.params.inkId);
       // Re-saving an edited drawing overwrites the same file, so never cache it.
       return reply.type("image/png").header("cache-control", "private, no-store").send(png);
@@ -334,7 +347,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     // in its note (projects are notes, so project Draw is note Draw).
     api.post<{ Params: { id: string } }>("/tasks/:id/ink", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
       const t = taskDetail(db, req.params.id, nag());
-      if (!t?.notePath) return reply.status(404).send({ error: "not_found" });
+      if (!t?.notePath) return notFound(reply);
       return reply.status(201).send({ ...(await saveInk(ctx, t.notePath, SaveInkBody.parse(req.body), { afterAnchor: t.anchor })), noteId: t.noteId, notePath: t.notePath });
     });
     api.post("/log", async (req) => ({ path: await ctx.tasks.appendLog(Text(4000).parse(req.body).text) }));
@@ -420,7 +433,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return runDigest(ctx, kind);
     });
     api.post("/ai/reindex", async (_req, reply) => {
-      if (!ctx.semantic) return reply.status(503).send({ error: "ai_unavailable", reason: "disabled" });
+      if (!ctx.semantic) return reply.status(503).send({ error: "ai_unavailable", reason: "disabled", message: "AI is turned off. Turn it on in Settings, or use the built-in parser." });
       await runEmbedSync(ctx, { force: true });
       return { ...ctx.semantic.stats(), health: embedHealth() };
     });

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bell, CalendarDays, Check, Flame, ListChecks, MoonStar, Play, Square, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, refreshAll } from "../lib/api";
+import { api, errorText, refreshAll } from "../lib/api";
 import type { MiniTask } from "../lib/types";
 import { disableWebPush, enableWebPush, isNative, syncNativeNotifications } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
@@ -31,8 +31,10 @@ function TaskLine({ t, sub, rank }: { t: MiniTask; sub?: string; rank?: number }
       ) : (
         <button type="button" aria-label={`Mark done: ${t.title}`}
           onClick={async () => {
-            await api.action(t.id, "done"); await refreshAll();
-            toast.show({ text: `Done: ${t.title}`, undo: () => api.action(t.id, "reopen") });
+            try {
+              await api.action(t.id, "done"); await refreshAll();
+              toast.show({ text: `Done: ${t.title}`, undo: () => api.action(t.id, "reopen") });
+            } catch (e) { toast.show({ text: errorText(e, "Couldn't mark that done. Try again.") }); }
           }}
           className="flex h-11 w-11 flex-none items-center justify-center rounded-full" style={{ color: "transparent" }}>
           <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ border: "2px solid var(--tg-check)" }}>
@@ -109,9 +111,13 @@ export function FocusScreen() {
     const cur = currentRef.current; // interval closure would see the pre-start render
     void stopShieldSession(); // ending the session must free the phone guard
     if (cur) {
-      await api.focusSession(cur.title, minutesRef.current, completed, cur.id).catch(() => undefined);
-      await refreshAll();
-      toast.show({ text: completed ? `Focus done: ${cur.title}` : "Focus session stopped — logged anyway." });
+      try {
+        await api.focusSession(cur.title, minutesRef.current, completed, cur.id);
+        await refreshAll();
+        toast.show({ text: completed ? `Focus done: ${cur.title}` : "Focus session stopped — logged anyway." });
+      } catch (e) {
+        toast.show({ text: errorText(e, "Focus session ended, but it couldn't be logged.") });
+      }
     }
     setCurrent(null);
     setLeft(null);
@@ -178,9 +184,11 @@ export function TriageScreen() {
   const toast = useToast();
   const q = useQuery({ queryKey: ["triage"], queryFn: api.triage });
   const act = async (t: MiniTask, action: "tomorrow" | "done") => {
-    await api.action(t.id, action);
-    await refreshAll();
-    toast.show({ text: action === "done" ? `Done: ${t.title}` : `Moved to tomorrow: ${t.title}` });
+    try {
+      await api.action(t.id, action);
+      await refreshAll();
+      toast.show({ text: action === "done" ? `Done: ${t.title}` : `Moved to tomorrow: ${t.title}` });
+    } catch (e) { toast.show({ text: errorText(e, "Couldn't update that task. Try again.") }); }
   };
   const section = (title: string, rows: (MiniTask & { ageDays: number })[] | undefined) => rows && rows.length > 0 && (
     <Group title={`${title} (${rows.length})`}>
@@ -251,7 +259,7 @@ export function ReviewScreen() {
         <Card><div className="flex flex-col gap-2 px-4 py-3.5">
           <input value={log} onChange={(e) => setLog(e.target.value)} placeholder="e.g. Fixed the rack, called ISP, gym done"
             className="w-full rounded-[10px] px-3 py-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} aria-label="Log entry" />
-          <button type="button" disabled={!log.trim()} onClick={async () => { await api.log(log.trim()); setLog(""); toast.show({ text: "Logged in today's note." }); }}
+          <button type="button" disabled={!log.trim()} onClick={async () => { try { await api.log(log.trim()); setLog(""); toast.show({ text: "Logged in today's note." }); } catch (e) { toast.show({ text: errorText(e, "Couldn't add that log entry. Your text is still here.") }); } }}
             className="h-10 rounded-[10px] text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>Add to today's log</button>
           <span className="text-[13px]" style={hint}>{q.data ? `${q.data.focusMinutesToday} focused minutes today.` : ""}</span>
         </div></Card>
@@ -274,7 +282,7 @@ export function HabitsScreen() {
           {q.data?.habits.map((h) => (
             <div key={h.id} className="flex items-center gap-3 px-4 py-3.5">
               <button type="button" aria-pressed={h.doneToday} aria-label={`${h.name} today`}
-                onClick={async () => { await api.tickHabit(h.id); await refreshAll(); }}
+                onClick={async () => { try { await api.tickHabit(h.id); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't update that habit. Try again.") }); } }}
                 className="flex h-9 w-9 flex-none items-center justify-center rounded-full"
                 style={h.doneToday ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { border: "2px solid var(--tg-check)", color: "transparent" }}>
                 <Check size={17} aria-hidden />
@@ -288,7 +296,7 @@ export function HabitsScreen() {
                   {h.last7.map((d) => <span key={d.date} className="h-2 w-2 rounded-full" style={{ background: d.done ? "var(--tg-accent)" : "var(--tg-chip)" }} />)}
                 </span>
               </div>
-              <button type="button" onClick={async () => { await api.deleteHabit(h.id); await refreshAll(); toast.show({ text: `Removed ${h.name}` }); }}
+              <button type="button" onClick={async () => { try { await api.deleteHabit(h.id); await refreshAll(); toast.show({ text: `Removed ${h.name}` }); } catch (e) { toast.show({ text: errorText(e, "Couldn't remove that habit. Try again.") }); } }}
                 className="text-[13px] font-medium" style={hint}>Remove</button>
             </div>
           ))}
@@ -299,7 +307,7 @@ export function HabitsScreen() {
         <Card><div className="flex gap-2 px-4 py-3.5">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Read Quran, Gym, No sugar"
             className="min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} aria-label="Habit name" />
-          <button type="button" disabled={!name.trim()} onClick={async () => { await api.createHabit(name.trim()); setName(""); await refreshAll(); }}
+          <button type="button" disabled={!name.trim()} onClick={async () => { try { await api.createHabit(name.trim()); setName(""); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't add that habit. Try again.") }); } }}
             className="flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
         </div></Card>
       </Group>
@@ -321,24 +329,24 @@ export function NotificationsScreen() {
       <Group title="This device">
         <Card><div className="flex flex-col gap-2 px-4 py-3.5">
           {isNative() ? (
-            <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await syncNativeNotifications(); setBusy(false); toast.show({ text: r.startsWith("scheduled") ? `Phone notifications synced (${r.split(":")[1]} scheduled).` : r === "denied" ? "Notification permission denied — enable it in Android settings." : "Couldn't sync phone notifications." }); }}
+            <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await syncNativeNotifications().catch((e: unknown) => { toast.show({ text: errorText(e, "Couldn't sync phone notifications.") }); return "error"; }); setBusy(false); if (r === "error") return; toast.show({ text: r.startsWith("scheduled") ? `Phone notifications synced (${r.split(":")[1]} scheduled).` : r === "denied" ? "Notification permission denied — enable it in Android settings." : "Couldn't sync phone notifications." }); }}
               className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
               Sync phone notifications
             </button>
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={async () => { setBusy(true); toast.show({ text: await enableWebPush() }); setBusy(false); await refreshAll(); }}
+              <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await enableWebPush() }); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't enable browser notifications.") }); } finally { setBusy(false); } }}
                 className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
                 Enable browser notifications
               </button>
-              <button type="button" onClick={async () => toast.show({ text: await disableWebPush() })}
+              <button type="button" onClick={async () => { try { toast.show({ text: await disableWebPush() }); } catch (e) { toast.show({ text: errorText(e, "Couldn't turn browser notifications off.") }); } }}
                 className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
               <span className="text-[13px] leading-snug" style={hint}>
                 {d?.prefs.webPushConfigured ? `${d.prefs.subscriptions} browser(s) subscribed.` : "Server needs VAPID keys for browser push: run `npx web-push generate-vapid-keys`, put VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env, restart."}
               </span>
             </>
           )}
-          <button type="button" disabled={busy} onClick={async () => { const r = await api.testNotification(); toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test logged. Browser push needs VAPID keys (see above)." }); await refreshAll(); }}
+          <button type="button" disabled={busy} onClick={async () => { let r; try { r = await api.testNotification(); } catch (e) { toast.show({ text: errorText(e, "Couldn't send a test notification.") }); return; } toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test logged. Browser push needs VAPID keys (see above)." }); await refreshAll(); }}
             className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Send test notification</button>
         </div></Card>
       </Group>

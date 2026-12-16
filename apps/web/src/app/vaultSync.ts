@@ -9,7 +9,7 @@
  * conflict copies, nothing is overwritten blind).
  */
 import { registerPlugin } from "@capacitor/core";
-import { api, refreshAll, serverUrl } from "../lib/api";
+import { api, errorText, refreshAll, serverUrl } from "../lib/api";
 import { runSync, type LocalVault, type RemoteVault, type SyncFileMeta, type SyncReport } from "../lib/vaultSync";
 import { isNative } from "./native";
 
@@ -178,7 +178,7 @@ async function doSync(): Promise<SyncReport | null> {
     if (report.uploaded.length || report.downloaded.length || report.conflicts.length) void refreshAll();
     return report;
   } catch (e) {
-    const error = e instanceof Error ? e.message : "Sync failed. Check the server connection and try again.";
+    const error = errorText(e, "Vault sync failed. Try Sync now again.");
     setStatus({ syncing: false, error });
     throw e;
   }
