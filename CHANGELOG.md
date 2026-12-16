@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.40] — 2026-12-17 · Reliability and image publishing
+- Server image publishing is more reliable, so new server versions are
+  available for update promptly after each release.
+- General reliability fixes across the app.
+
 ## [0.8.39] — 2026-12-16 · Full-app audit fixes
 - Android: reminders no longer open system alarm settings, silent
   reminders stay quiet, and notifications show the OmniCore mark.
