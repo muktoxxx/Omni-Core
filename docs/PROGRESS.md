@@ -2,6 +2,17 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.8.31 visit reports (2026-12-16)
+Project Visit reports section (date/site/who/purpose/comments + voice typing,
+photo/file attachments in `vault/assets/visits/`, follow-up → project task
+with due date, summary + site filter), stored under `## Visit reports` in the
+project note. Boss/internal Excel (.xlsx) + PDF export/share, dependency-free
+writers in `apps/server/src/visit-export.ts` (XLSX opened in LibreOffice in
+testing; PDF text is Latin-only, non-Latin becomes "?"). HealthBridge Android
+compile fix (platform unit getters + HealthConnectException). Tests: core
+visits (2), server visits API/export (4), e2e visit check. NOT verified:
+on-device UI/voice/attachment picker, Android compile (CI), screenshots.
+
 ## 0.8.13 auth upgrade (2026-12-16)
 Username/password sign-in (scrypt, migration 0007 `users`/`api_tokens`/`auth_meta`),
 first-user setup guarded by the main token, session-version invalidation on

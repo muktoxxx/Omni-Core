@@ -1,6 +1,7 @@
 package app.omnicore.mobile;
 
 import android.content.Context;
+import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
 import android.health.connect.ReadRecordsRequestUsingFilters;
 import android.health.connect.ReadRecordsResponse;
@@ -80,9 +81,9 @@ final class HealthBridge {
                 for (StepsRecord r : read(mgr, StepsRecord.class, start, end))
                     day.apply(r.getStartTime()).steps += r.getCount();
                 for (ActiveCaloriesBurnedRecord r : read(mgr, ActiveCaloriesBurnedRecord.class, start, end))
-                    day.apply(r.getStartTime()).activeKcal += r.getEnergy().getInKilocalories();
+                    day.apply(r.getStartTime()).activeKcal += r.getEnergy().getInCalories();
                 for (TotalCaloriesBurnedRecord r : read(mgr, TotalCaloriesBurnedRecord.class, start, end))
-                    day.apply(r.getStartTime()).totalKcal += r.getEnergy().getInKilocalories();
+                    day.apply(r.getStartTime()).totalKcal += r.getEnergy().getInCalories();
                 for (ExerciseSessionRecord r : read(mgr, ExerciseSessionRecord.class, start, end))
                     day.apply(r.getStartTime()).workoutMin +=
                         Math.max(0, (r.getEndTime().toEpochMilli() - r.getStartTime().toEpochMilli()) / 60_000.0);
@@ -96,7 +97,7 @@ final class HealthBridge {
                         d.hrSum += s.getBeatsPerMinute(); d.hrN++;
                     }
                 for (WeightRecord r : read(mgr, WeightRecord.class, start, end))
-                    day.apply(r.getTime()).weight = r.getWeight().getInKilograms();
+                    day.apply(r.getTime()).weight = r.getWeight().getInGrams() / 1000.0;
                 for (HydrationRecord r : read(mgr, HydrationRecord.class, start, end))
                     day.apply(r.getStartTime()).waterL += r.getVolume().getInLiters();
                 for (DistanceRecord r : read(mgr, DistanceRecord.class, start, end))
@@ -137,11 +138,11 @@ final class HealthBridge {
         @SuppressWarnings("unchecked")
         List<T>[] box = new List[1];
         mgr.readRecords(req, Executors.newSingleThreadExecutor(),
-            new OutcomeReceiver<ReadRecordsResponse<T>, Exception>() {
+            new OutcomeReceiver<ReadRecordsResponse<T>, HealthConnectException>() {
                 @Override public void onResult(ReadRecordsResponse<T> r) {
                     box[0] = r.getRecords(); latch.countDown();
                 }
-                @Override public void onError(Exception e) { latch.countDown(); }
+                @Override public void onError(HealthConnectException e) { latch.countDown(); }
             });
         try { latch.await(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         return box[0] != null ? box[0] : java.util.Collections.emptyList();

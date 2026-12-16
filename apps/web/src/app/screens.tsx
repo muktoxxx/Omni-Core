@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, BookOpen, CalendarDays, ChevronRight, Flame, FolderOpen, HelpCircle, LayoutGrid, Lightbulb, ListChecks, Mic, MoonStar, Network, NotebookPen, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, LayoutGrid, Lightbulb, ListChecks, MapPin, Mic, MoonStar, Network, NotebookPen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
-import type { ProjectIdea } from "../lib/types";
+import type { ProjectIdea, ProjectVisit } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -194,6 +194,7 @@ export function ProjectScreen() {
         <Empty title={p.total ? "All done here" : "No tasks yet"} text={p.total ? "Nice. Add the next thing when it comes up." : "Add the first one with the button below."} />
       )}
       <IdeasSection slug={p.slug} />
+      <VisitsSection slug={p.slug} />
       {p.doneTasks.length > 0 && (
         <section className="flex flex-col gap-1 px-4" aria-label="Done">
           <button type="button" onClick={() => setShowDone((v) => !v)} className="self-start px-1.5 font-display text-[14.5px] font-bold" style={hint}>
@@ -312,6 +313,209 @@ function IdeasSection({ slug }: { slug: string }) {
         </Sheet>
       )}
     </Group>
+  );
+}
+
+
+function VisitsSection({ slug }: { slug: string }) {
+  const toast = useToast();
+  const [siteFilter, setSiteFilter] = useState("");
+  const [editing, setEditing] = useState<ProjectVisit | "new" | null>(null);
+  const q = useQuery({ queryKey: ["visits", slug, siteFilter], queryFn: () => api.visits(slug, siteFilter) });
+  const visits = q.data?.visits ?? [];
+  const summary = q.data?.summary;
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); await refreshAll(); if (ok) toast.show({ text: ok }); }
+    catch (e) { toast.show({ text: errorText(e, "That didn't work. Try again.") }); }
+  };
+  const exportAs = (format: "xlsx" | "pdf", audience: "boss" | "internal") =>
+    void run(async () => {
+      const how = await api.visitExport(slug, format, audience, siteFilter);
+      toast.show({ text: how === "shared" ? "Report shared." : `Report downloaded (${audience} ${format.toUpperCase()}).` });
+    });
+  return (
+    <Group title="Visit reports" help="Site visits for this project: date, site, who went, purpose, comments and follow-ups. They live under ## Visit reports in the project note. A follow-up becomes a task so it gets chased. Export an Excel sheet or PDF for your boss, or the internal version with status and attachments.">
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-[13.5px]" style={hint}>
+            <span><strong style={{ color: "var(--tg-fg)" }}>{summary?.total ?? 0}</strong> visit{(summary?.total ?? 0) === 1 ? "" : "s"}</span>
+            <span aria-hidden>·</span>
+            <span><strong style={{ color: summary?.openFollowUps ? "var(--tg-danger)" : "var(--tg-fg)" }}>{summary?.openFollowUps ?? 0}</strong> open follow-up{(summary?.openFollowUps ?? 0) === 1 ? "" : "s"}</span>
+            {summary?.lastVisit && <><span aria-hidden>·</span><span>last {summary.lastVisit}</span></>}
+            <span className="flex-1" />
+            <Button tone="accent" onClick={() => setEditing("new")}><Plus size={16} aria-hidden />Add visit</Button>
+          </div>
+          {!!summary?.sites.length && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by site">
+              {["", ...summary.sites].map((site) => (
+                <button key={site || "all"} type="button" onClick={() => setSiteFilter(site)}
+                  className="rounded-full px-3 py-1.5 text-[13px] font-semibold"
+                  style={siteFilter === site
+                    ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }
+                    : { background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+                  {site || "All sites"}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            <Button onClick={() => exportAs("xlsx", "boss")}><FileSpreadsheet size={15} aria-hidden />Excel for boss</Button>
+            <Button onClick={() => exportAs("pdf", "boss")}><FileText size={15} aria-hidden />PDF for boss</Button>
+            <Button onClick={() => exportAs("xlsx", "internal")}><Download size={15} aria-hidden />Excel internal</Button>
+            <Button onClick={() => exportAs("pdf", "internal")}><Download size={15} aria-hidden />PDF internal</Button>
+          </div>
+        </div>
+        {visits.map((v) => (
+          <div key={v.id} className="flex items-start gap-2 px-4 py-3">
+            <MapPin size={17} className="mt-0.5 flex-none" style={{ color: "var(--tg-accent)" }} aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[15px] font-semibold leading-snug">{v.date} · {v.site}</span>
+              {(v.who || v.purpose) && <span className="text-[13.5px]" style={hint}>{[v.who, v.purpose].filter(Boolean).join(" · ")}</span>}
+              {v.comments && <span className="whitespace-pre-line text-[14px] leading-snug">{v.comments}</span>}
+              {v.followUp && (
+                <span className="text-[13.5px] font-semibold" style={{ color: v.followUpOpen ? "var(--tg-danger)" : "var(--tg-hint)" }}>
+                  Follow-up: {v.followUp}{v.followUpDue ? ` (due ${v.followUpDue})` : ""} — {v.followUpOpen ? "open" : "done"}
+                </span>
+              )}
+              {v.attachments.map((a) => (
+                <button key={a} type="button" className="flex items-center gap-1.5 self-start text-[13px] font-medium" style={{ color: "var(--tg-link)" }}
+                  onClick={() => void run(() => api.downloadFile(`/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(v.id)}/attachment?path=${encodeURIComponent(a)}`, a.split("/").pop() ?? "attachment"))}>
+                  <Paperclip size={13} aria-hidden />{a.split("/").pop()}
+                </button>
+              ))}
+            </span>
+            <label className="cursor-pointer rounded-full p-1.5" style={hint} title="Attach photo or file">
+              <Paperclip size={16} aria-hidden />
+              <span className="sr-only">Attach photo or file to visit {v.date} {v.site}</span>
+              <input type="file" className="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  if (file.size > 10 * 1024 * 1024) { toast.show({ text: "Attachments must be at most 10 MB." }); return; }
+                  void run(async () => {
+                    const buf = new Uint8Array(await file.arrayBuffer());
+                    let bin = "";
+                    for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+                    await api.addVisitAttachment(slug, v.id, file.name, btoa(bin));
+                  }, "Attachment saved");
+                }} />
+            </label>
+            <button type="button" aria-label="Edit visit" className="rounded-full p-1.5" style={hint} onClick={() => setEditing(v)}>
+              <Pencil size={16} />
+            </button>
+            <button type="button" aria-label="Delete visit" className="rounded-full p-1.5" style={hint}
+              onClick={() => void run(() => api.deleteVisit(slug, v.id), "Visit deleted")}>
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
+        {q.isError && <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load visit reports.")}</p>}
+        {!q.isError && visits.length === 0 && (
+          <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{siteFilter ? "No visits to that site yet." : "No visits yet. Add the first site visit above."}</p>
+        )}
+      </Card>
+      {editing && <VisitSheet slug={slug} visit={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    </Group>
+  );
+}
+
+function VisitSheet({ slug, visit, onClose }: { slug: string; visit: ProjectVisit | null; onClose: () => void }) {
+  const toast = useToast();
+  const today = new Date().toLocaleDateString("en-CA");
+  const [date, setDate] = useState(visit?.date ?? today);
+  const [site, setSite] = useState(visit?.site ?? "");
+  const [who, setWho] = useState(visit?.who ?? "");
+  const [purpose, setPurpose] = useState(visit?.purpose ?? "");
+  const [comments, setComments] = useState(visit?.comments ?? "");
+  const [followUp, setFollowUp] = useState(visit?.followUp ?? "");
+  const [followUpDue, setFollowUpDue] = useState(visit?.followUpDue ?? "");
+  const [listening, setListening] = useState(false);
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  const field = "w-full rounded-[12px] px-3.5 py-2.5 text-[15px] outline-none";
+  const label = "text-[13px] font-semibold";
+  const save = async () => {
+    if (!site.trim()) return;
+    const body = {
+      date, site: site.trim(), who: who.trim() || null, purpose: purpose.trim() || null,
+      comments: comments.trim() || null, followUp: followUp.trim() || null,
+      followUpDue: followUp.trim() ? followUpDue || null : null,
+    };
+    try {
+      if (visit) await api.updateVisit(slug, visit.id, body);
+      else await api.addVisit(slug, body);
+      await refreshAll();
+      toast.show({ text: visit ? "Visit updated" : followUp.trim() ? "Visit saved — follow-up task created" : "Visit saved" });
+      onClose();
+    } catch (e) {
+      toast.show({ text: errorText(e, "Couldn't save that visit. Try again.") });
+    }
+  };
+  const dictate = () => {
+    const SR = (window as unknown as { SpeechRecognition?: never; webkitSpeechRecognition?: never }).SpeechRecognition
+      ?? (window as unknown as { webkitSpeechRecognition?: never }).webkitSpeechRecognition;
+    if (!SR) { toast.show({ text: "Voice typing isn't available in this browser. Type the comments instead." }); return; }
+    const r = new (SR as new () => {
+      lang: string; interimResults: boolean;
+      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: ((e: { error?: string }) => void) | null;
+      onend: (() => void) | null; start: () => void; stop: () => void;
+    })();
+    r.lang = navigator.language || "en-US";
+    r.interimResults = false;
+    r.onresult = (e) => {
+      const heard = [...Array.from(e.results)].map((res) => res[0]?.transcript ?? "").join(" ").trim();
+      if (heard) setComments((c) => (c ? `${c}\n${heard}` : heard));
+    };
+    r.onerror = (e) => {
+      setListening(false);
+      toast.show({ text: e.error === "not-allowed" ? "Microphone permission was not granted — allow it, or type instead." : "Voice typing stopped. Type the comments instead." });
+    };
+    r.onend = () => setListening(false);
+    setListening(true);
+    try { r.start(); } catch { setListening(false); }
+  };
+  return (
+    <Sheet title={visit ? "Edit visit" : "Add visit"} onClose={onClose}>
+      <div className="flex gap-2">
+        <span className="flex flex-col gap-1">
+          <label htmlFor="visit-date" className={label} style={hint}>Date</label>
+          <input id="visit-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} style={inputStyle} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <label htmlFor="visit-site" className={label} style={hint}>Site</label>
+          <input id="visit-site" autoFocus={!visit} value={site} maxLength={200} onChange={(e) => setSite(e.target.value)} placeholder="e.g. Riyadh DC" className={field} style={inputStyle} />
+        </span>
+      </div>
+      <span className="flex flex-col gap-1">
+        <label htmlFor="visit-who" className={label} style={hint}>Who visited</label>
+        <input id="visit-who" value={who} maxLength={200} onChange={(e) => setWho(e.target.value)} placeholder="e.g. Sabbir" className={field} style={inputStyle} />
+      </span>
+      <span className="flex flex-col gap-1">
+        <label htmlFor="visit-purpose" className={label} style={hint}>Purpose</label>
+        <input id="visit-purpose" value={purpose} maxLength={500} onChange={(e) => setPurpose(e.target.value)} placeholder="e.g. UPS inspection" className={field} style={inputStyle} />
+      </span>
+      <span className="flex flex-col gap-1">
+        <span className="flex items-center justify-between">
+          <label htmlFor="visit-comments" className={label} style={hint}>Comments</label>
+          <button type="button" onClick={dictate} disabled={listening} className="flex items-center gap-1 text-[13px] font-semibold" style={{ color: "var(--tg-link)" }}>
+            <Mic size={14} aria-hidden />{listening ? "Listening…" : "Voice"}
+          </button>
+        </span>
+        <textarea id="visit-comments" value={comments} maxLength={4000} rows={4} onChange={(e) => setComments(e.target.value)} placeholder="What you found, what was said…" className={field} style={inputStyle} />
+      </span>
+      <div className="flex gap-2">
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <label htmlFor="visit-followup" className={label} style={hint}>Follow-up (becomes a task)</label>
+          <input id="visit-followup" value={followUp} maxLength={500} onChange={(e) => setFollowUp(e.target.value)} placeholder="e.g. Order batteries" className={field} style={inputStyle} />
+        </span>
+        <span className="flex flex-col gap-1">
+          <label htmlFor="visit-followup-due" className={label} style={hint}>Due</label>
+          <input id="visit-followup-due" type="date" value={followUpDue} onChange={(e) => setFollowUpDue(e.target.value)} className={field} style={inputStyle} />
+        </span>
+      </div>
+      <Button tone="accent" disabled={!site.trim() || !date} onClick={() => void save()}>{visit ? "Save visit" : "Add visit"}</Button>
+    </Sheet>
   );
 }
 

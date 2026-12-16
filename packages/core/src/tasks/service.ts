@@ -22,8 +22,10 @@ import { isRealDate, isRealTime, localTimeHHMM, todayInTz } from "../util/time.j
 import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
+import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
 
 export type { ProjectIdea } from "./ideas.js";
+export type { ProjectVisit } from "./visits.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
@@ -381,6 +383,162 @@ export class TaskService {
     return { idea, task };
   }
 
+
+  // ---------- project visit reports (## Visit reports in the project note) ----------
+
+  /** Visit + whether its follow-up task is still open (null = no follow-up task). */
+  private enrichVisit(v: ProjectVisit): ProjectVisit & { followUpOpen: boolean | null; followUpTaskId: string | null } {
+    const t = v.followUpTaskAnchor
+      ? this.db.select().from(tasks).where(eq(tasks.anchor, v.followUpTaskAnchor)).get()
+      : undefined;
+    return { ...v, followUpOpen: v.followUp ? (t ? t.status !== "done" && t.status !== "cancelled" : true) : null, followUpTaskId: t?.id ?? null };
+  }
+
+  async listVisits(slug: string, filter: { site?: string } = {}) {
+    const path = await this.projectNotePath(slug);
+    let visits = parseVisits(await this.indexer.vault.read(path)).map((v) => this.enrichVisit(v));
+    if (filter.site) {
+      const q = filter.site.trim().toLowerCase();
+      visits = visits.filter((v) => v.site.toLowerCase().includes(q));
+    }
+    const sites = [...new Set(visits.map((v) => v.site))].sort();
+    return {
+      visits,
+      summary: {
+        total: visits.length,
+        sites,
+        openFollowUps: visits.filter((v) => v.followUpOpen).length,
+        lastVisit: visits[0]?.date ?? null,
+      },
+    };
+  }
+
+  async addVisit(slug: string, input: {
+    date?: string; site: string; who?: string | null; purpose?: string | null;
+    comments?: string | null; followUp?: string | null; followUpDue?: string | null;
+  }) {
+    const site = cleanVisitLine(input.site);
+    if (!site) throw new ValidationError("Which site did you visit? Add the site name first.");
+    const date = input.date?.trim() || todayInTz(this.timeZone);
+    if (!isRealDate(date)) throw new ValidationError(`"${date}" is not a real calendar date`);
+    const followUp = cleanVisitLine(input.followUp, 500);
+    const followUpDue = followUp ? (input.followUpDue?.trim() || null) : null;
+    if (followUpDue && !isRealDate(followUpDue)) throw new ValidationError(`"${followUpDue}" is not a real calendar date`);
+    const visit: ProjectVisit = {
+      id: `visit-${randomBytes(5).toString("hex")}`,
+      date, site,
+      who: cleanVisitLine(input.who), purpose: cleanVisitLine(input.purpose, 500),
+      comments: cleanVisitText(input.comments),
+      followUp, followUpDue, followUpTaskAnchor: null, attachments: [],
+    };
+    // Follow-up becomes a real task in the project (due date included) so the
+    // nag engine chases it; the visit block keeps its anchor.
+    if (followUp) {
+      const task = await this.create({
+        text: `Follow-up (${site}): ${followUp}${followUpDue ? ` 📅 ${followUpDue}` : ""}`,
+        projectSlug: slug,
+      });
+      visit.followUpTaskAnchor = task.anchor ?? null;
+    }
+    const path = await this.projectNotePath(slug);
+    await this.withNote(path, date, (raw) => insertUnderHeading(raw, "Visit reports", `\n${renderVisitBlock(visit)}\n`));
+    return this.enrichVisit(visit);
+  }
+
+  async updateVisit(slug: string, id: string, patch: Partial<{
+    date: string; site: string; who: string | null; purpose: string | null;
+    comments: string | null; followUp: string | null; followUpDue: string | null;
+  }>) {
+    const path = await this.projectNotePath(slug);
+    let updated: ProjectVisit | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = visitBlocks(lines).find((b) => b.visit.id === id);
+      if (!hit) throw new TaskNotFoundError(`No visit ${id} in ${slug}`);
+      const next: ProjectVisit = { ...hit.visit };
+      if (patch.date !== undefined) {
+        if (!isRealDate(patch.date)) throw new ValidationError(`"${patch.date}" is not a real calendar date`);
+        next.date = patch.date;
+      }
+      if (patch.site !== undefined) {
+        const site = cleanVisitLine(patch.site);
+        if (!site) throw new ValidationError("Which site did you visit? Add the site name first.");
+        next.site = site;
+      }
+      if (patch.who !== undefined) next.who = cleanVisitLine(patch.who);
+      if (patch.purpose !== undefined) next.purpose = cleanVisitLine(patch.purpose, 500);
+      if (patch.comments !== undefined) next.comments = cleanVisitText(patch.comments);
+      if (patch.followUp !== undefined) next.followUp = cleanVisitLine(patch.followUp, 500);
+      if (patch.followUpDue !== undefined) {
+        if (patch.followUpDue && !isRealDate(patch.followUpDue)) throw new ValidationError(`"${patch.followUpDue}" is not a real calendar date`);
+        next.followUpDue = next.followUp ? patch.followUpDue : null;
+      }
+      if (!next.followUp) next.followUpDue = null;
+      updated = next;
+      lines.splice(hit.start, hit.end - hit.start, ...renderVisitBlock(next).split("\n"));
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    // A newly added follow-up (none before) gets its task now.
+    if (updated!.followUp && !updated!.followUpTaskAnchor) {
+      const task = await this.create({
+        text: `Follow-up (${updated!.site}): ${updated!.followUp}${updated!.followUpDue ? ` 📅 ${updated!.followUpDue}` : ""}`,
+        projectSlug: slug,
+      });
+      if (task.anchor) updated = await this.attachVisitMeta(slug, id, task.anchor);
+    }
+    return this.enrichVisit(updated!);
+  }
+
+  private async attachVisitMeta(slug: string, id: string, taskAnchor: string): Promise<ProjectVisit> {
+    const path = await this.projectNotePath(slug);
+    let out: ProjectVisit | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = visitBlocks(lines).find((b) => b.visit.id === id);
+      if (!hit) throw new TaskNotFoundError(`No visit ${id} in ${slug}`);
+      out = { ...hit.visit, followUpTaskAnchor: taskAnchor };
+      lines.splice(hit.start, hit.end - hit.start, ...renderVisitBlock(out).split("\n"));
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return out!;
+  }
+
+  async addVisitAttachment(slug: string, id: string, vaultPath: string) {
+    const path = await this.projectNotePath(slug);
+    let out: ProjectVisit | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = visitBlocks(lines).find((b) => b.visit.id === id);
+      if (!hit) throw new TaskNotFoundError(`No visit ${id} in ${slug}`);
+      out = { ...hit.visit, attachments: [...new Set([...hit.visit.attachments, vaultPath])] };
+      lines.splice(hit.start, hit.end - hit.start, ...renderVisitBlock(out).split("\n"));
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return this.enrichVisit(out!);
+  }
+
+  async deleteVisit(slug: string, id: string): Promise<{ site: string; date: string }> {
+    const path = await this.projectNotePath(slug);
+    let removed: ProjectVisit | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = visitBlocks(lines).find((b) => b.visit.id === id);
+      if (!hit) throw new TaskNotFoundError(`No visit ${id} in ${slug}`);
+      removed = hit.visit;
+      lines.splice(hit.start, hit.end - hit.start);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return { site: removed!.site, date: removed!.date };
+  }
+
   // ---------- delete & undo ----------
 
   /** Deleted things, kept for Undo (in memory, 15 minutes). */
@@ -519,7 +677,7 @@ export class TaskService {
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Ideas\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Ideas\n\n## Visit reports\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);

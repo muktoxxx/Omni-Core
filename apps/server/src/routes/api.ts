@@ -51,6 +51,10 @@ import { importPlan, parsePlanFile, planAiPrompt, planFormatExample, planFormatS
 import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, updateHabit } from "../habits.js";
 import { PRESET_CITIES } from "../prayer.js";
 import { HealthSyncSchema, healthSummary, parseHuaweiExport, syncHealth } from "../health.js";
+import { visitsPdf, visitsXlsx, type VisitAudience } from "../visit-export.js";
+import { randomBytes } from "node:crypto";
+import { readFile, realpath } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { getMiniAppUrl } from "../telegram/format.js";
 import { AuthGate, isLoopback, tokenMatches } from "../security.js";
 import {
@@ -544,6 +548,84 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const r = await ctx.tasks.convertIdea(req.params.slug, req.params.id);
       return reply.status(201).send({ idea: r.idea, task: toCards(db, [r.task], nag())[0] });
     });
+
+    // --- project visit reports (## Visit reports in the project note)
+    const VisitBody = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      site: z.string().trim().min(1).max(200),
+      who: z.string().trim().max(200).nullish(),
+      purpose: z.string().trim().max(500).nullish(),
+      comments: z.string().max(4000).nullish(),
+      followUp: z.string().trim().max(500).nullish(),
+      followUpDue: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+    });
+    api.get<{ Params: { slug: string }; Querystring: { site?: string } }>("/projects/:slug/visits", async (req) =>
+      ctx.tasks.listVisits(req.params.slug, { site: req.query.site }));
+    api.post<{ Params: { slug: string } }>("/projects/:slug/visits", async (req, reply) =>
+      reply.status(201).send(await ctx.tasks.addVisit(req.params.slug, VisitBody.parse(req.body))));
+    api.patch<{ Params: { slug: string; id: string } }>("/projects/:slug/visits/:id", async (req) =>
+      ctx.tasks.updateVisit(req.params.slug, req.params.id, VisitBody.partial().parse(req.body)));
+    api.delete<{ Params: { slug: string; id: string } }>("/projects/:slug/visits/:id", async (req) =>
+      ctx.tasks.deleteVisit(req.params.slug, req.params.id));
+    // Photos / files for one visit: stored in vault/assets/visits/, embedded
+    // in the visit block. Allowlisted types, 10 MB cap, sanitised name.
+    const ATTACH_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "pdf", "doc", "docx", "xls", "xlsx", "txt", "csv"]);
+    api.post<{ Params: { slug: string; id: string } }>("/projects/:slug/visits/:id/attachments", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => {
+      const body = z.object({
+        filename: z.string().trim().min(1).max(200),
+        contentBase64: z.string().min(1).max(14_500_000),
+      }).parse(req.body);
+      const ext = (body.filename.split(".").pop() ?? "").toLowerCase();
+      if (!ATTACH_EXT.has(ext)) {
+        return reply.status(400).send({ error: "bad_attachment", message: `That file type (.${ext || "?"}) can't be attached. Photos, PDF, Word, Excel, text and CSV are allowed.` });
+      }
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body.contentBase64)) {
+        return reply.status(400).send({ error: "bad_attachment", message: "That file could not be read. Try attaching it again." });
+      }
+      const data = Buffer.from(body.contentBase64, "base64");
+      if (!data.length || data.length > 10 * 1024 * 1024) {
+        return reply.status(413).send({ error: "attachment_too_large", message: "Attachments must be at most 10 MB." });
+      }
+      // Visit must exist before anything is written to the vault.
+      const { visits } = await ctx.tasks.listVisits(req.params.slug);
+      if (!visits.some((v) => v.id === req.params.id)) return notFound(reply);
+      const safe = body.filename.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "attachment";
+      const vaultPath = `assets/visits/${req.params.id}-${randomBytes(3).toString("hex")}-${safe}.${ext}`;
+      await ctx.vault.writeBinaryAtomic(vaultPath, data);
+      return reply.status(201).send(await ctx.tasks.addVisitAttachment(req.params.slug, req.params.id, vaultPath));
+    });
+    api.get<{ Params: { slug: string; id: string }; Querystring: { path?: string } }>("/projects/:slug/visits/:id/attachment", async (req, reply) => {
+      const wanted = req.query.path ?? "";
+      const { visits } = await ctx.tasks.listVisits(req.params.slug);
+      const visit = visits.find((v) => v.id === req.params.id);
+      // Only files actually attached to this visit are downloadable.
+      if (!visit || !visit.attachments.includes(wanted) || !wanted.startsWith("assets/visits/")) return notFound(reply);
+      const root = await realpath(ctx.vault.root);
+      const file = await realpath(join(root, wanted)).catch(() => null);
+      if (!file || !file.startsWith(join(root, "assets", "visits") + sep)) return notFound(reply);
+      const name = wanted.split("/").pop() ?? "attachment";
+      return reply.type("application/octet-stream")
+        .header("content-disposition", `attachment; filename="${name.replace(/"/g, "")}"`)
+        .header("cache-control", "private, no-store")
+        .send(await readFile(file));
+    });
+    // Export for boss / internal: Excel sheet or PDF.
+    api.get<{ Params: { slug: string }; Querystring: { format?: string; audience?: string; site?: string } }>(
+      "/projects/:slug/visits/export", async (req, reply) => {
+        const format = req.query.format === "pdf" ? "pdf" : "xlsx";
+        const audience: VisitAudience = req.query.audience === "internal" ? "internal" : "boss";
+        const proj = db.select().from(projects).where(eq(projects.slug, req.params.slug)).get();
+        if (!proj) return notFound(reply);
+        const { visits } = await ctx.tasks.listVisits(req.params.slug, { site: req.query.site });
+        const stamp = new Date().toISOString().slice(0, 10);
+        const filename = `${req.params.slug}-visit-reports-${audience}-${stamp}.${format}`;
+        const body = format === "pdf" ? visitsPdf(proj.title, visits, audience) : visitsXlsx(proj.title, visits, audience);
+        return reply
+          .type(format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+          .header("content-disposition", `attachment; filename="${filename}"`)
+          .send(body);
+      });
+
     // What the quick-add box suggests: projects and tags already in use.
     api.get("/suggest", async () => ({
       projects: db.select({ slug: projects.slug, title: projects.title }).from(projects).orderBy(asc(projects.title)).all(),

@@ -52,6 +52,13 @@ export interface TodayBoard {
 export interface Project { id: string; title: string; slug: string; total: number; done: number; blocked: number; overdue: number; dueToday: number; percent: number }
 export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[] }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
+export interface ProjectVisit {
+  id: string; date: string; site: string; who: string | null; purpose: string | null;
+  comments: string | null; followUp: string | null; followUpDue: string | null;
+  followUpTaskAnchor: string | null; attachments: string[];
+  followUpOpen: boolean | null; followUpTaskId: string | null;
+}
+export interface VisitSummary { total: number; sites: string[]; openFollowUps: number; lastVisit: string | null }
 export interface NoteListItem { id: string; title: string; path: string; updatedAt: string }
 export interface NoteDetail extends NoteListItem {
   content: string;

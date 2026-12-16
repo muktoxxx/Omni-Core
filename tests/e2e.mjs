@@ -515,6 +515,26 @@ await c.run("plan format example/schema/prompt are generated and consistent", as
   eq(preview.status, 200);
 });
 
+
+await c.run("visit report: follow-up task, summary, Excel/PDF export", async () => {
+  const proj = await api.post("/api/projects", { name: "E2E Sites" });
+  const slug = proj.json.slug;
+  const created = await api.post(`/api/projects/${slug}/visits`, {
+    date: today, site: "Riyadh DC", who: "Sabbir", purpose: "UPS inspection",
+    comments: "Battery swelling", followUp: "Order batteries", followUpDue: plus1,
+  });
+  eq(created.status, 201);
+  eq(created.json.followUpOpen, true);
+  const list = await api.get(`/api/projects/${slug}/visits`);
+  eq([list.json.summary.total, list.json.summary.openFollowUps], [1, 1]);
+  assert(read(`projects/${slug}.md`).includes("## Visit reports"), "visit in project note");
+  const xlsx = await api.get(`/api/projects/${slug}/visits/export?format=xlsx&audience=boss`);
+  eq(xlsx.status, 200);
+  assert(xlsx.text.startsWith("PK"), "xlsx zip signature");
+  const pdf = await api.get(`/api/projects/${slug}/visits/export?format=pdf&audience=internal`);
+  assert(pdf.text.startsWith("%PDF"), "pdf signature");
+});
+
 // ---------------------------------------------------------------- F
 c.group("F. Restart, persistence, morning digest");
 const countBefore = (await all()).length;

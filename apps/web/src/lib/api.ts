@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
-import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -230,6 +230,30 @@ export const api = {
   updateIdea: (slug: string, id: string, patch: Partial<ProjectIdea>) => req<ProjectIdea>("PATCH", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`, patch),
   deleteIdea: (slug: string, id: string) => req<{ text: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`),
   convertIdea: (slug: string, id: string) => req<{ idea: ProjectIdea; task: TaskCard }>("POST", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}/convert`),
+  visits: (slug: string, site = "") => req<{ visits: ProjectVisit[]; summary: VisitSummary }>("GET", `/projects/${encodeURIComponent(slug)}/visits${site ? `?site=${encodeURIComponent(site)}` : ""}`),
+  addVisit: (slug: string, body: Record<string, unknown>) => req<ProjectVisit>("POST", `/projects/${encodeURIComponent(slug)}/visits`, body),
+  updateVisit: (slug: string, id: string, body: Record<string, unknown>) => req<ProjectVisit>("PATCH", `/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(id)}`, body),
+  deleteVisit: (slug: string, id: string) => req<{ site: string; date: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(id)}`),
+  addVisitAttachment: (slug: string, id: string, filename: string, contentBase64: string) =>
+    req<ProjectVisit>("POST", `/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(id)}/attachments`, { filename, contentBase64 }),
+  visitExport: async (slug: string, format: "xlsx" | "pdf", audience: "boss" | "internal", site = "") => {
+    const token = store.get("oc-token");
+    const res = await fetch(`${serverUrl()}/api/projects/${encodeURIComponent(slug)}/visits/export?format=${format}&audience=${audience}${site ? `&site=${encodeURIComponent(site)}` : ""}`, {
+      credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {},
+    }).catch(() => { throw new ApiError(0, { error: "network" }); });
+    if (!res.ok) throw new ApiError(res.status, null);
+    const blob = await res.blob();
+    const filename = `${slug}-visit-reports-${audience}.${format}`;
+    const file = new File([blob], filename, { type: blob.type });
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean; share?: (d: { files: File[]; title: string }) => Promise<void> };
+    if (nav.canShare?.({ files: [file] }) && nav.share) {
+      try { await nav.share({ files: [file], title: filename }); return "shared" as const; } catch { /* user cancelled: fall through to download */ }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return "downloaded" as const;
+  },
   suggest: () => req<{ projects: { slug: string; title: string }[]; tags: string[] }>("GET", "/suggest"),
   createMany: (text: string, projectSlug?: string) => req<{ tasks: TaskCard[] }>("POST", "/tasks/many", projectSlug ? { text, projectSlug } : { text }),
   createIn: (text: string, projectSlug?: string) => req<TaskCard>("POST", "/tasks", projectSlug ? { text, projectSlug } : { text }),

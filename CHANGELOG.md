@@ -3,6 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.31] — 2026-12-16 · Project visit reports + Excel/PDF export
+- Projects get a Visit reports section: date, site, who visited, purpose,
+  comments (with voice typing), photos/files attached, and a follow-up that
+  becomes a real task with a due date so it gets chased. Summary shows visit
+  count, open follow-ups and last visit, filterable by site. Visits live
+  under `## Visit reports` in the project note (Obsidian-visible), attachments
+  in `vault/assets/visits/`.
+- Android compile fix: HealthBridge used Jetpack unit getters that the
+  platform Health Connect API does not have — now `Energy.getInCalories()`
+  (kcal value), `Mass.getInGrams() / 1000`, and
+  `OutcomeReceiver<…, HealthConnectException>` for `readRecords`.
+- Export for boss or internal use as an Excel sheet (.xlsx, frozen header,
+  filters) or PDF; internal adds follow-up status and attachment paths.
+  Share sheet on phones, download elsewhere. No new dependency: the XLSX/PDF
+  writers are in `apps/server/src/visit-export.ts`.
+
 ## [0.8.30] — 2026-12-16 · Android compile fix: Jetpack Credential Manager
 - CredentialBridge used framework `android.credentials` password classes
   that are not public API, so the Android build failed to compile. It now
