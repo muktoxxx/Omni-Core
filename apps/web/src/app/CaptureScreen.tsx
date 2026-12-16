@@ -27,6 +27,13 @@ export function CaptureScreen() {
   const [live, setLive] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CaptureResult | null>(null);
+  const [error, setError] = useState("");
+  const [hasAudio, setHasAudio] = useState(false);
+  // Refs mirror state for recorder callbacks: onstop/onresult closures would
+  // otherwise capture the empty live/text from when recording started, losing
+  // the transcript (the "clicked Understand, nothing happened" bug).
+  const liveRef = useRef("");
+  const textRef = useRef(text);
   const [actions, setActions] = useState<CaptureAction[]>([]);
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -46,7 +53,12 @@ export function CaptureScreen() {
   }, []);
 
   async function understand(transcript: string, withAudio?: { base64: string; mime: string }, source = "voice") {
+    if (!transcript.trim() && !withAudio) {
+      setError("Nothing to understand yet — record, dictate, or type something first.");
+      return;
+    }
     setBusy(true);
+    setError("");
     try {
       const r = await api.captureUnderstand({
         transcript: transcript.trim() || undefined,
@@ -58,7 +70,9 @@ export function CaptureScreen() {
       setActions(r.actions);
       setText(r.transcript);
     } catch (e) {
-      toast.show({ text: errorText(e, "Couldn't understand that — try again, or type it.") });
+      const msg = errorText(e, "Couldn't understand that — try again, or type it.");
+      setError(msg); // persistent inline, a toast alone is easy to miss
+      toast.show({ text: msg });
     } finally {
       setBusy(false);
     }
@@ -66,7 +80,10 @@ export function CaptureScreen() {
 
   async function startRecording() {
     setLive("");
+    liveRef.current = "";
+    setError("");
     audio.current = null;
+    setHasAudio(false);
     // Android: on-device speech recognition gives a transcript with no keys and no upload.
     if (isNative()) {
       setRecording(true);
@@ -75,10 +92,24 @@ export function CaptureScreen() {
         setText(transcript);
         await understand(transcript);
       } catch {
-        toast.show({ text: "Speech recognition didn't work here — type it, or check microphone permission." });
+        const msg = "Speech recognition didn't work here — type it, or check microphone permission for OmniCore in Android settings.";
+        setError(msg);
+        toast.show({ text: msg });
       } finally {
         setRecording(false);
       }
+      return;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      const msg = "Microphone needs a secure (https) page in this browser. Type it instead, or open OmniCore over https.";
+      setError(msg);
+      toast.show({ text: msg });
+      return;
+    }
+    if (typeof MediaRecorder === "undefined") {
+      const msg = "This browser can't record audio. Type it instead, or use Chrome/Edge/Android app.";
+      setError(msg);
+      toast.show({ text: msg });
       return;
     }
     try {
@@ -94,7 +125,10 @@ export function CaptureScreen() {
         let bin = "";
         for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
         audio.current = { base64: btoa(bin), mime: blob.type };
-        await understand(live || text, audio.current);
+        setHasAudio(true);
+        const transcript = liveRef.current || textRef.current;
+        if (transcript.trim()) setText(transcript);
+        await understand(transcript, audio.current);
       };
       recorder.current = rec;
       rec.start();
@@ -105,17 +139,35 @@ export function CaptureScreen() {
       if (SR) {
         const r = new (SR as new () => {
           lang: string; continuous: boolean; interimResults: boolean;
-          onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; stop: () => void; start: () => void;
+          onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+          onerror: ((e: { error?: string }) => void) | null;
+          stop: () => void; start: () => void;
         })();
         r.lang = navigator.language || "en-US";
         r.continuous = true;
         r.interimResults = true;
-        r.onresult = (e) => setLive([...Array.from(e.results)].map((res) => res[0]?.transcript ?? "").join(" "));
+        r.onresult = (e) => {
+          const heard = [...Array.from(e.results)].map((res) => res[0]?.transcript ?? "").join(" ");
+          liveRef.current = heard;
+          setLive(heard);
+          setText(heard);
+          textRef.current = heard;
+        };
+        r.onerror = (e) => {
+          if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+            setError("Speech recognition was blocked by the browser. Allow microphone permission, or type it.");
+          }
+        };
         r.start();
         recognition.current = r;
       }
-    } catch {
-      toast.show({ text: "Microphone permission was not granted — you can type instead." });
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      const msg = name === "NotFoundError" || name === "OverconstrainedError"
+        ? "No microphone found on this device. Type it instead."
+        : "Microphone permission was not granted — allow it in the browser address bar, or type instead.";
+      setError(msg);
+      toast.show({ text: msg });
     }
   }
 
@@ -160,14 +212,18 @@ export function CaptureScreen() {
               {recording ? <><Square size={18} aria-hidden />Stop & understand</> : <><Mic size={18} aria-hidden />Record a voice note</>}
             </button>
             {recording && <p role="status" className="m-0 text-[14px]" style={hint}>{live || "Listening… try: “Tomorrow 9am call the ISP, remind me to pay the bill Friday, create a project called Garden.”"}</p>}
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} className={input} style={inputStyle}
+            <textarea value={text} onChange={(e) => { setText(e.target.value); textRef.current = e.target.value; }} rows={3} className={input} style={inputStyle}
               placeholder="…or type: Remind me tomorrow 9am to call the ISP. Buy milk. Note: gate code 1234. ذكرني غدا أدفع الفاتورة"
               aria-label="What do you want to capture?" />
-            <button type="button" disabled={busy || !text.trim()} onClick={() => void understand(text, audio.current ?? undefined, "text")}
+            <button type="button" disabled={busy || recording || (!text.trim() && !live.trim() && !hasAudio)} onClick={() => void understand(text || liveRef.current, audio.current ?? undefined, hasAudio ? "voice" : "text")}
               className="flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold disabled:opacity-50"
               style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
               <Sparkles size={16} aria-hidden />{busy ? "Understanding…" : "Understand this"}
             </button>
+            {error && <p role="alert" className="m-0 text-[14px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</p>}
+            {!text.trim() && !live.trim() && !hasAudio && !recording && (
+              <p className="m-0 text-[13px] leading-snug" style={hint}>Record or type first — then Understand turns it into a preview you can edit.</p>
+            )}
             <p className="m-0 text-[13px] leading-snug" style={hint}>
               {status.data
                 ? `Transcription: ${status.data.whisperApi ? "your Whisper server" : status.data.localCommand ? "local whisper command" : "on-device / typed (no keys needed)"}. Understanding: ${status.data.aiUnderstanding ? "your AI model, with the built-in parser as fallback" : "built-in English/Arabic parser (works with AI off)"}.`

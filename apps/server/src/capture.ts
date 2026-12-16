@@ -115,9 +115,8 @@ export async function understand(ctx: AppContext, input: UnderstandInput) {
     else {
       throw new CaptureError(
         "no_transcriber",
-        "I saved the recording but can't turn it into text yet: this device didn't provide a transcript and no transcriber is configured. " +
-          "Set STT_BASE_URL (any OpenAI-compatible Whisper server) or STT_COMMAND (a local whisper binary) in .env — see docs/CONFIGURATION.md. " +
-          "You can also type or dictate the words instead; that needs no keys.",
+"Recording saved, but this browser gave no transcript and no transcriber is configured on the server. " +
+          "Type or dictate the words instead (no keys needed), use the Android app, or set STT_BASE_URL / STT_COMMAND in .env.",
         503,
       );
     }

@@ -129,3 +129,18 @@ describe("notifications + daily use", () => {
     expect(inQuietHours("", "Asia/Riyadh")).toBe(false);
   });
 });
+
+describe("voice capture errors are specific (v0.8.15)", () => {
+  it("audio with no transcript and no transcriber says exactly that, not silence", async () => {
+    const { app, call } = await setup();
+    const audioBase64 = Buffer.from("fake-webm-audio").toString("base64");
+    const r = await call("POST", "/api/capture/understand", { audioBase64, audioMime: "audio/webm", source: "voice" });
+    expect(r.status).toBe(503);
+    expect(r.body.error).toBe("no_transcriber");
+    expect(r.body.message).toContain("no transcriber is configured");
+    const empty = await call("POST", "/api/capture/understand", { source: "voice" });
+    expect(empty.status).toBe(400);
+    expect(empty.body.message).toContain("Nothing to understand");
+    await app.close();
+  });
+});
