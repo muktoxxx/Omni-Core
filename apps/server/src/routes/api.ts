@@ -50,6 +50,7 @@ import { backupNow, listBackups } from "../snapshot.js";
 import { importPlan, parsePlanFile, planAiPrompt, planFormatExample, planFormatSchema, previewPlan } from "../plan-import.js";
 import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, updateHabit } from "../habits.js";
 import { PRESET_CITIES } from "../prayer.js";
+import { HealthSyncSchema, healthSummary, parseHuaweiExport, syncHealth } from "../health.js";
 import { getMiniAppUrl } from "../telegram/format.js";
 import { AuthGate, isLoopback, tokenMatches } from "../security.js";
 import {
@@ -830,6 +831,17 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return { habits: clearQada(ctx, req.params.id, body.prayer) };
     });
     api.delete<{ Params: { id: string } }>("/habits/:id", async (req) => ({ habits: deleteHabit(ctx, req.params.id) }));
+    // --- health sync: Android Health Connect + Huawei export import
+    api.get("/health", async () => ({ health: healthSummary(ctx) }));
+    api.post("/health/sync", async (req) => {
+      const body = HealthSyncSchema.parse(req.body);
+      return syncHealth(ctx, body.source, body.days);
+    });
+    api.post("/health/import-huawei", { bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {
+      const days = parseHuaweiExport(req.body);
+      if (!days.length) return reply.status(422).send({ error: "no_health_data", message: "No health days found in that file. Import a JSON file from the Huawei Health data copy (motion path detail / daily summary), not the encrypted ZIP itself." });
+      return syncHealth(ctx, "huawei-import", days);
+    });
     // --- plan import: preview first, then apply (docs/PLAN_IMPORT.md)
     api.post("/plan/preview", { bodyLimit: 2 * 1024 * 1024 }, async (req) =>
       ({ preview: previewPlan(ctx, parsePlanFile(req.body)) }));

@@ -3,6 +3,20 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.29] — 2026-12-16 · Health sync: Huawei band via Health Connect + Huawei import
+- Settings → Health: connect Android Health Connect (14+) and OmniCore reads
+  steps, active/total calories, workouts, sleep, heart rate, weight, water
+  and distance for the last 14 days, auto-logging Exercise (minutes, or
+  steps/kcal if the habit unit says so), Sleep and Water habits. Syncs on
+  app open once granted; manual entries are never lowered.
+- Huawei band: Huawei Health does not document direct Health Connect sync
+  in most regions — use its data-sharing toggle where present (Me →
+  Privacy management → Data sharing) or the Health Sync bridge app
+  (Huawei Health → Health Connect). Direct Huawei Health Kit needs a
+  Huawei developer account + scope approval, so it is not bundled.
+- Huawei export import: unzip the Privacy Centre data copy and import a
+  JSON file (motion path / daily summary) in Settings → Health.
+
 ## [0.8.28] — 2026-12-16 · Habit templates, prayer, plan format, password managers
 - Habits: "Add a habit" now starts with templates — Prayer, Reading, Exercise,
   Language, Quran, Water, Sleep, Coding/study — with custom habits below.

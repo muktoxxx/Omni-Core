@@ -11,6 +11,9 @@ interface OmniNativePlugin {
   consumeLaunch(): Promise<{ action?: string; text?: string }>;
   startSpeech(opts: { language?: string }): Promise<{ transcript: string }>;
   savePasswordCredential(opts: { username: string; password: string }): Promise<{ saved: boolean }>;
+  healthStatus(): Promise<{ available: boolean; granted: boolean }>;
+  requestHealthPermissions(): Promise<{ available: boolean; granted: boolean }>;
+  readHealth(): Promise<{ daysJson: string }>;
   getPasswordCredential(): Promise<{ username?: string; password?: string }>;
 }
 const OmniNative = registerPlugin<OmniNativePlugin>("OmniNative");
@@ -325,4 +328,22 @@ export const uninstallNativeSelf = () => OmniUpdate.uninstallSelf();
 export async function nativeConnectionBackup(): Promise<{ found: boolean; server?: string }> {
   if (!isNative()) return { found: false };
   try { return await OmniUpdate.hasConnectionBackup(); } catch { return { found: false }; }
+}
+
+// ---------------------------------------------------------------- Health Connect
+/** Android Health Connect state, or null on web / older APK. */
+export async function healthConnectStatus(): Promise<{ available: boolean; granted: boolean } | null> {
+  if (!isNative()) return null;
+  try { return await OmniNative.healthStatus(); } catch { return null; }
+}
+export async function requestHealthConnect(): Promise<{ available: boolean; granted: boolean }> {
+  return OmniNative.requestHealthPermissions();
+}
+/** Read last 14 days from Health Connect and sync them to the server. */
+export async function syncHealthConnect(): Promise<{ days: number; applied: number }> {
+  const { daysJson } = await OmniNative.readHealth();
+  const days = JSON.parse(daysJson) as Parameters<typeof api.syncHealth>[1];
+  if (!days.length) return { days: 0, applied: 0 };
+  const r = await api.syncHealth("health-connect", days);
+  return { days: r.stored, applied: r.applied.length };
 }

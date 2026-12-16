@@ -6,7 +6,7 @@ import { api, ApiError, errorText, refreshAll, type AccountInfo, type PlanImport
 import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
-import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, type DownloadedUpdate } from "./native";
+import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, healthConnectStatus, requestHealthConnect, syncHealthConnect, type DownloadedUpdate } from "./native";
 import { Button, Card, Confirm, Explain, hint, PageTitle, Select, useToast } from "./ui";
 import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
@@ -103,7 +103,7 @@ export function SettingsScreen() {
       )}
 
       <nav aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
+        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["health", "Health"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className="min-h-11 flex-none rounded-full px-4 text-[14px] font-medium"
             style={tab === id ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>
@@ -135,6 +135,7 @@ export function SettingsScreen() {
 
       {tab === "account" && <AccountSection />}
       {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /></>)}
+      {tab === "health" && <HealthSection />}
       {tab === "updates" && <SystemSection />}
       </div>
     </div>
@@ -1145,5 +1146,107 @@ function PlanFormatButtons() {
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Health: Android Health Connect sync (steps, calories, workouts, sleep,
+ * heart rate, weight, water, distance) auto-logged into Exercise / Sleep /
+ * Water habits, plus Huawei Health data-copy JSON import. A Huawei band
+ * reaches Health Connect via Huawei Health's data sharing where available
+ * (Me → Privacy management → Data sharing), otherwise the Health Sync
+ * bridge app (Huawei Health → Health Connect).
+ */
+function HealthSection() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 60_000 });
+  const [status, setStatus] = useState<{ available: boolean; granted: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { void healthConnectStatus().then(setStatus); }, []);
+  const today = q.data?.health.days[0];
+
+  const connect = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await requestHealthConnect();
+      setStatus(r);
+      if (!r.available) setError("Health Connect needs Android 14 or newer in this app.");
+      else if (!r.granted) setError("Permission not granted. Allow the health types you want OmniCore to read, then try again.");
+      else await sync();
+    } catch (e) { setError(errorText(e, "Couldn't open Health Connect permissions.")); }
+    finally { setBusy(false); }
+  };
+  const sync = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await syncHealthConnect();
+      await qc.invalidateQueries({ queryKey: ["health"] });
+      await qc.invalidateQueries({ queryKey: ["habits"] });
+      toast.show({ text: r.days ? `Health synced: ${r.days} days, ${r.applied} habit days updated` : "Health Connect has no data yet. Check Huawei Health / Health Sync is writing steps and workouts there." });
+    } catch (e) { setError(errorText(e, "Couldn't sync Health Connect.")); }
+    finally { setBusy(false); }
+  };
+  const importHuawei = async (file?: File) => {
+    if (!file) return;
+    setBusy(true); setError("");
+    try {
+      const data = JSON.parse(await file.text()) as unknown;
+      const r = await api.importHuaweiHealth(data);
+      await qc.invalidateQueries({ queryKey: ["health"] });
+      await qc.invalidateQueries({ queryKey: ["habits"] });
+      toast.show({ text: `Huawei import: ${r.stored} days, ${r.applied.length} habit days updated` });
+    } catch (e) {
+      setError(e instanceof SyntaxError ? "That file is not JSON. Unzip the Huawei data copy first, then pick a .json file inside it." : errorText(e, "Couldn't import that Huawei file."));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section aria-label="Health" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Health</h2>
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <span className="text-[15.5px] font-semibold">Huawei band / Health Connect</span>
+          <span className="text-[13.5px] leading-snug" style={hint}>
+            Steps, calories, workouts, sleep, heart rate, weight, water and distance sync from
+            Android Health Connect and fill your Exercise, Sleep and Water habits automatically —
+            no manual input. Huawei Health does not always write to Health Connect directly:
+            check Huawei Health → Me → Privacy management → Data sharing for Health Connect,
+            or use the Health Sync app (source Huawei Health, destination Health Connect).
+          </span>
+          {today && (
+            <span className="text-[14px] leading-snug">
+              Latest ({today.day}): {[
+                today.steps != null ? `${today.steps.toLocaleString()} steps` : null,
+                today.activeKcal != null ? `${Math.round(today.activeKcal)} kcal` : null,
+                today.workoutMinutes != null ? `${Math.round(today.workoutMinutes)} min workout` : null,
+                today.sleepHours != null ? `${today.sleepHours} h sleep` : null,
+                today.avgHr != null ? `${Math.round(today.avgHr)} bpm` : null,
+                today.weightKg != null ? `${today.weightKg} kg` : null,
+              ].filter(Boolean).join(" · ") || "no metrics"}
+            </span>
+          )}
+          {!isNative() && <span className="text-[13.5px]" style={hint}>Health Connect sync runs in the Android app. Huawei JSON import below works here too.</span>}
+          {isNative() && status && !status.available && <span className="text-[13.5px]" style={hint}>This phone/Android version has no Health Connect for OmniCore (needs Android 14+). Huawei JSON import below still works.</span>}
+          {isNative() && (
+            <div className="flex flex-wrap gap-2">
+              {status?.granted
+                ? <Button tone="accent" disabled={busy} onClick={() => void sync()}>{busy ? "Syncing…" : "Sync health now"}</Button>
+                : <Button tone="accent" disabled={busy} onClick={() => void connect()}>{busy ? "Working…" : "Connect Health Connect"}</Button>}
+            </div>
+          )}
+          <label htmlFor="huawei-file" className="text-[14px] font-semibold">Import Huawei Health export (.json)</label>
+          <span className="text-[13px] leading-snug" style={hint}>
+            Huawei Health → Me → Privacy Centre → Request Your Data → Health. Huawei emails a
+            password ZIP; unzip it and pick a JSON file (motion path detail / daily summary).
+          </span>
+          <input id="huawei-file" type="file" accept=".json,application/json" disabled={busy}
+            onChange={(e) => void importHuawei(e.target.files?.[0])}
+            className="min-h-11 w-full text-[14px]" style={{ color: "var(--tg-fg)" }} />
+          {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
+        </div>
+      </Card>
+    </section>
   );
 }

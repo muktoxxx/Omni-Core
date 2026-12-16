@@ -1,6 +1,6 @@
 /* OmniCore service worker: offline app shell, Web Push display, update prompt.
    API calls are never cached — your data always comes from your server. */
-const CACHE = "omnicore-shell-v0.8.28";
+const CACHE = "omnicore-shell-v0.8.29";
 const ICON = "/icon-192.png?v=0.8.25";
 const BADGE = "/badge-96.png?v=0.8.25";
 

@@ -56,7 +56,20 @@ import java.util.Locale;
  */
 @CapacitorPlugin(
     name = "OmniNative",
-    permissions = { @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "microphone") }
+    permissions = {
+        @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "microphone"),
+        @Permission(strings = {
+            "android.permission.health.READ_STEPS",
+            "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+            "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+            "android.permission.health.READ_EXERCISE",
+            "android.permission.health.READ_SLEEP",
+            "android.permission.health.READ_HEART_RATE",
+            "android.permission.health.READ_WEIGHT",
+            "android.permission.health.READ_HYDRATION",
+            "android.permission.health.READ_DISTANCE",
+        }, alias = "health")
+    }
 )
 public class OmniNativePlugin extends Plugin {
 
@@ -77,6 +90,55 @@ public class OmniNativePlugin extends Plugin {
             ret.put("version", "");
         }
         call.resolve(ret);
+    }
+
+    /** Health Connect state: available (Android 14+) and permission granted. */
+    @PluginMethod
+    public void healthStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("available", Build.VERSION.SDK_INT >= 34);
+        ret.put("granted", Build.VERSION.SDK_INT >= 34
+            && getPermissionState("health") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    /** Ask for Health Connect read permissions (system sheet). */
+    @PluginMethod
+    public void requestHealthPermissions(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 34) {
+            JSObject ret = new JSObject();
+            ret.put("available", false); ret.put("granted", false);
+            call.resolve(ret); return;
+        }
+        if (getPermissionState("health") == PermissionState.GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("available", true); ret.put("granted", true);
+            call.resolve(ret); return;
+        }
+        requestPermissionForAlias("health", call, "healthPermissionCallback");
+    }
+
+    @PermissionCallback
+    private void healthPermissionCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("available", true);
+        ret.put("granted", getPermissionState("health") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    /** Last 14 days from Health Connect, aggregated per day as JSON. */
+    @PluginMethod
+    public void readHealth(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 34) {
+            call.reject("Health Connect needs Android 14 or newer in this app.");
+            return;
+        }
+        HealthBridge.read(getContext(), (days, error) -> {
+            if (error != null) { call.reject(error); return; }
+            JSObject ret = new JSObject();
+            ret.put("daysJson", days != null ? days.toString() : "[]");
+            call.resolve(ret);
+        });
     }
 
     @PluginMethod

@@ -6,7 +6,7 @@ import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../li
 import { DailyNote } from "../web/DailyNote";
 import { AddSheet } from "./AddSheet";
 import { AgendaScreen, FocusScreen, HabitsScreen, NotificationsScreen, ReviewScreen, TriageScreen } from "./DailyScreens";
-import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets } from "./native";
+import { clearNativeConnection, consumeLaunch, isNative, listenNativeNotifications, restoreNativeConnection, syncNativeNotifications, syncWidgets, healthConnectStatus, syncHealthConnect } from "./native";
 import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
@@ -62,6 +62,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       void restoreNativeConnection().then(() => autoSyncVault());
       void syncNativeNotifications();
       void syncWidgets();
+      void healthConnectStatus().then((h) => { if (h?.granted) return syncHealthConnect(); }).catch(() => undefined);
       void listenNativeNotifications((url) => navigate(to(url)));
       const handleLaunch = () => void consumeLaunch().then((launch) => {
         if (launch.action === "capture") navigate(to(launch.text ? `/capture?text=${encodeURIComponent(launch.text)}` : "/capture"));

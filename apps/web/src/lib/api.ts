@@ -100,6 +100,15 @@ export interface AccountInfo {
   tokens: AccountToken[];
 }
 
+export interface HealthDayInput {
+  day: string; steps?: number; activeKcal?: number; totalKcal?: number;
+  workoutMinutes?: number; sleepHours?: number; avgHr?: number;
+  weightKg?: number; waterLiters?: number; distanceM?: number;
+}
+export interface HealthSummary {
+  days: (HealthDayInput & { source: string; updatedAt: string })[];
+  lastSync: string | null;
+}
 export const api = {
   me: () => req<{ authenticated: boolean; mode?: string; username?: string | null; hasUser?: boolean }>("GET", "/me"),
   login: async (token: string, server = "") => {
@@ -298,6 +307,11 @@ export const api = {
   clearQada: (id: string, prayer: PrayerKey) =>
     req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/qada/clear`, { prayer }),
   deleteHabit: (id: string) => req<{ habits: Habit[] }>("DELETE", `/habits/${encodeURIComponent(id)}`),
+  health: () => req<{ health: HealthSummary }>("GET", "/health"),
+  syncHealth: (source: string, days: HealthDayInput[]) =>
+    req<{ stored: number; applied: { habit: string; day: string; value: number }[]; health: HealthSummary; habits: Habit[] }>("POST", "/health/sync", { source, days }),
+  importHuaweiHealth: (data: unknown) =>
+    req<{ stored: number; applied: { habit: string; day: string; value: number }[]; health: HealthSummary; habits: Habit[] }>("POST", "/health/import-huawei", data),
   planFormat: () => req<{ example: unknown; schema: unknown; prompt: string }>("GET", "/plan/format"),
   previewPlan: (plan: unknown) => req<{ preview: PlanPreview }>("POST", "/plan/preview", plan),
   importPlan: (plan: unknown) => req<{ result: PlanImportResult }>("POST", "/plan/import", plan),
