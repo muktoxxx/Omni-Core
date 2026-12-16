@@ -14,7 +14,7 @@ android {
         applicationId "app.omnicore.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 818
+        versionCode 819
         versionName "0.8.18"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

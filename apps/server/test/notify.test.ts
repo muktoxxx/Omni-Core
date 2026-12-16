@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { createContext } from "../src/context.js";
-import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, notifyPrefs } from "../src/notify.js";
+import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, notifyPrefs, webPushOptions } from "../src/notify.js";
 
 function setup(extra: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omnicore-notify-"));
@@ -88,5 +88,12 @@ describe("browser notifications (v0.8.14)", () => {
     ctx.settings.set({ notifyChannels: "phone" });
     expect(notifyPrefs(ctx).notifyChannels).toBe("phone");
     expect(notifyPrefs(ctx).subscriptions).toBe(0);
+  });
+});
+
+describe("web push persistence (v0.8.19)", () => {
+  it("high urgency, 24h TTL, per-task topic", () => {
+    expect(webPushOptions("30be4603-4509-4b2b-915e-fe52e1a0e939")).toEqual({ TTL: 86_400, urgency: "high", topic: "oc-30be4603-4509-4b2b-915e-fe52e" });
+    expect(webPushOptions()).toEqual({ TTL: 86_400, urgency: "high" });
   });
 });

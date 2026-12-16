@@ -163,6 +163,18 @@ export function removeSubscription(ctx: AppContext, endpoint: string) {
   return { ok: true };
 }
 
+/**
+ * Delivery options that make browser alerts actually land and stay:
+ * high urgency (normal urgency may be batched/delayed by push services,
+ * notably Edge/WNS), a 24h TTL (a browser closed for an hour must not lose
+ * the nag forever — Telegram persists, push must too), and a per-task topic
+ * so a newer nag replaces the queued older one instead of stacking.
+ */
+export function webPushOptions(taskId?: string): { TTL: number; urgency: "high"; topic?: string } {
+  const topic = taskId ? `oc-${taskId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 29)}` : undefined;
+  return { TTL: 86_400, urgency: "high", ...(topic ? { topic } : {}) };
+}
+
 /** Send a Web Push to every subscribed browser. Returns how many accepted it. */
 export async function sendWebPush(ctx: AppContext, title: string, body: string, url = "/", taskId?: string): Promise<{ sent: number; configured: boolean }> {
   ensureVapidKeys(ctx.config);
@@ -175,8 +187,8 @@ export async function sendWebPush(ctx: AppContext, title: string, body: string, 
     try {
       await webpush.sendNotification(
         { endpoint: row.endpoint, keys: JSON.parse(row.keys) as { p256dh: string; auth: string } },
-        JSON.stringify({ title, body, url }),
-        { TTL: 3600 },
+        JSON.stringify({ title, body, url, tag: taskId ? `omnicore-${taskId}` : "omnicore" }),
+        webPushOptions(taskId),
       );
       sent++;
       ctx.db.$client.prepare("UPDATE push_subscriptions SET last_ok_at = ? WHERE endpoint = ?").run(new Date().toISOString(), row.endpoint);

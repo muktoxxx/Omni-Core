@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.19] — 2026-12-16 · Browser notifications persist
+- Web Push now sends with high urgency and a 24-hour TTL (was 1 hour, normal
+  urgency): a browser closed or a push service batching delivery no longer
+  loses the nag while Telegram keeps it. Per-task topic/tag means a newer
+  nag replaces the queued older one.
+- Notifications stay on screen until dismissed (`requireInteraction`) and
+  re-alert on repeat nags (`renotify`), instead of flashing and vanishing.
+- Dropped the SVG notification icon/badge, which Edge/Windows rendering
+  rejects and can suppress the toast; the browser's site icon is used.
+
 ## [0.8.18] — 2026-12-16 · New OmniCore mark
 - New logo (O4 Check O): an ivory O ring with a brass task tick on navy,
   replacing the purple letter tile. Applied to the web/PWA icon, favicon, manifest theme,

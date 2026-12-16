@@ -41,8 +41,13 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("push", (event) => {
   let data = { title: "OmniCore", body: "Something needs your attention.", url: "/notifications" };
   try { data = { ...data, ...event.data.json() }; } catch { /* plain-text push */ }
+  // Persistent: stays until dismissed (requireInteraction), same-task nags
+  // replace + re-alert instead of stacking silently (tag + renotify).
+  // No SVG icon/badge: Edge/Windows notification rendering rejects SVG
+  // icons, which can suppress the toast entirely; browser uses site icon.
   event.waitUntil(self.registration.showNotification(data.title, {
-    body: data.body, icon: "/icon.svg", badge: "/icon.svg", data: { url: data.url },
+    body: data.body, tag: data.tag || "omnicore", renotify: true,
+    requireInteraction: true, timestamp: Date.now(), data: { url: data.url },
   }));
 });
 
