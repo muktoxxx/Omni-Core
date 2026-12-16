@@ -99,6 +99,18 @@
                 android:value="User-started focus session that pauses user-chosen distracting apps" />
         </service>
 
+        <!-- Re-arm Focus Shield after reboot / app update if a session is
+             still running (RECEIVE_BOOT_COMPLETED below). Protected system
+             broadcasts only, so not exported. -->
+        <receiver
+            android:name=".ShieldBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -134,8 +146,11 @@
     <!-- Local notifications are also declared by the Capacitor plugin; kept explicit here. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- Prayer-time "use my location" (coarse is enough for a city) -->
+    <!-- Prayer-time "use my location". Both are declared so Android 12+
+         can offer the precise/approximate choice; the WebView geolocation
+         prompt cannot grant fine location that the manifest never declared. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Downloads export/restore on Android 8-9 only -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

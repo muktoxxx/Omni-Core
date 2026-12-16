@@ -22,7 +22,36 @@ const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now()
 export const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9؀-ۿ]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 const todayStr = (tz?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
-export const checksum = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(16); };
+/* SHA-256 (sync, dependency-free): sync base hashes must be byte-identical to
+ * the server vault-sync hashes (node:crypto sha256 hex of the UTF-8 bytes),
+ * and crypto.subtle is async-only, so a small pure implementation it is. */
+const SHA256_K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+export function sha256Hex(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  const bitLen = bytes.length * 8;
+  const padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
+  padded.set(bytes); padded[bytes.length] = 0x80;
+  const dv = new DataView(padded.buffer);
+  dv.setUint32(padded.length - 4, bitLen >>> 0); dv.setUint32(padded.length - 8, Math.floor(bitLen / 4294967296));
+  const h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const w = new Uint32Array(64); const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) { const a = w[i - 15]!, b = w[i - 2]!;
+      w[i] = (w[i - 16]! + (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) + w[i - 7]! + (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10))) >>> 0; }
+    let [a, b, c, d, e, f, g, hh] = h as [number, number, number, number, number, number, number, number];
+    for (let i = 0; i < 64; i++) {
+      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + SHA256_K[i]! + w[i]!) >>> 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h[0] = (h[0]! + a) >>> 0; h[1] = (h[1]! + b) >>> 0; h[2] = (h[2]! + c) >>> 0; h[3] = (h[3]! + d) >>> 0;
+    h[4] = (h[4]! + e) >>> 0; h[5] = (h[5]! + f) >>> 0; h[6] = (h[6]! + g) >>> 0; h[7] = (h[7]! + hh) >>> 0;
+  }
+  return h.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+export const isSha256 = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+export const checksum = sha256Hex;
 
 export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "nag" | "sub"> {
   remarks: { at: string; text: string; source: string }[];
@@ -45,7 +74,14 @@ export interface LocalState {
   sync: { drive: { lastSyncAt: string | null; lastError: string | null; fileId: string | null; remoteUpdatedAt: string | null };
           server: { lastSyncAt: string | null; lastError: string | null; hashes: Record<string, string> } };
   ai: { baseUrl: string; model: string; apiKey: string };
+  /** Ink drawings persisted with the state (doc + rendered PNG), keyed by inkId. */
+  ink: Record<string, { doc: unknown; pngBase64: string | null; noteId: string | null; updatedAt: string }>;
+  /** Visit attachments persisted with the state, keyed by `${visitId}/${filename}`. */
+  attachments: Record<string, { filename: string; contentBase64: string; visitId: string; projectSlug: string; updatedAt: string }>;
+  /** Deletion tombstones so sync/snapshot merges don't resurrect deleted records. */
+  tombstones: Tombstone[];
 }
+export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
 
 const TEMPLATE_DEFAULTS: Record<HabitTemplate, { name: string; config: HabitConfig }> = {
   prayer: { name: "Prayer", config: { unit: "prayers", dailyTarget: 5, method: "umm-al-qura", asrSchool: "shafii", adhanTone: true } },
@@ -69,22 +105,91 @@ function fresh(): LocalState {
     health: [], shield: { scrollBalance: 0, attempts: [] }, trash: [], captures: {},
     sync: { drive: { lastSyncAt: null, lastError: null, fileId: null, remoteUpdatedAt: null }, server: { lastSyncAt: null, lastError: null, hashes: {} } },
     ai: { baseUrl: "", model: "", apiKey: "" },
+    ink: {}, attachments: {}, tombstones: [],
   };
+}
+/** Where a corrupt state document is quarantined (raw, latest only) instead of silently dropped. */
+export const CORRUPT_KEY = `${KEY}.corrupt`;
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** Fill defaults for missing/older fields; returns null when the shape is unusable. */
+function normalizeState(raw: unknown): LocalState | null {
+  if (!isObj(raw)) return null;
+  for (const k of ["tasks", "notes", "projects", "habits", "health", "trash", "snoozeHistory", "tombstones"] as const)
+    if (raw[k] !== undefined && !Array.isArray(raw[k])) return null;
+  for (const k of ["prefs", "settings", "plans", "captures", "focus", "shield", "sync", "ai", "ink", "attachments"] as const)
+    if (raw[k] !== undefined && !isObj(raw[k])) return null;
+  const f = fresh(); const s = { ...f, ...(raw as Partial<LocalState>) } as LocalState;
+  s.prefs = { ...f.prefs, ...(isObj(raw.prefs) ? raw.prefs : {}) } as LocalState["prefs"];
+  s.settings = { ...f.settings, ...(isObj(raw.settings) ? raw.settings as Record<string, string> : {}) };
+  s.focus = { ...f.focus, ...(isObj(raw.focus) ? raw.focus : {}) } as LocalState["focus"];
+  if (!Array.isArray(s.focus.sessions)) s.focus.sessions = [];
+  s.shield = { ...f.shield, ...(isObj(raw.shield) ? raw.shield : {}) } as LocalState["shield"];
+  if (!Array.isArray(s.shield.attempts)) s.shield.attempts = [];
+  const sync = isObj(raw.sync) ? raw.sync : {};
+  s.sync = { drive: { ...f.sync.drive, ...(isObj(sync.drive) ? sync.drive : {}) },
+             server: { ...f.sync.server, ...(isObj(sync.server) ? sync.server : {}) } } as LocalState["sync"];
+  if (!isObj(s.sync.server.hashes)) s.sync.server.hashes = {};
+  s.ai = { ...f.ai, ...(isObj(raw.ai) ? raw.ai : {}) } as LocalState["ai"];
+  for (const k of ["tasks", "notes", "projects", "habits", "health", "trash", "snoozeHistory", "tombstones"] as const)
+    if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = [];
+  for (const k of ["plans", "captures", "ink", "attachments"] as const)
+    if (!isObj(s[k])) (s as unknown as Record<string, unknown>)[k] = {};
+  return s;
 }
 let cache: LocalState | null = null;
 export function load(): LocalState {
   if (cache) return cache;
-  try { const raw = localStorage.getItem(KEY); if (raw) { cache = { ...fresh(), ...(JSON.parse(raw) as LocalState) }; return cache; } } catch { /* corrupt: start fresh below */ }
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(KEY); } catch { /* no storage */ }
+  if (raw) {
+    let parsed: unknown = null; try { parsed = JSON.parse(raw); } catch { /* corrupt below */ }
+    const state = parsed === null ? null : normalizeState(parsed);
+    if (state) { cache = state; return cache; }
+    // Corrupt state: quarantine the raw bytes for recovery before starting
+    // fresh — never silently overwrite the only copy of the user's data.
+    try { localStorage.setItem(CORRUPT_KEY, raw); } catch { /* quota: nothing more we can do */ }
+  }
   cache = fresh(); save(); return cache;
 }
+/** Drop the in-memory cache and re-read storage (recovery / tests). */
+export function reloadState(): LocalState { cache = null; return load(); }
 export function save() {
   if (!cache) return;
   cache.updatedAt = new Date().toISOString();
   try { localStorage.setItem(KEY, JSON.stringify(cache)); }
   catch { throw new ApiError(507, { message: "This device's local storage is full. Export a backup from Settings → Standalone, then remove large notes/ink." }); }
 }
-export function replaceState(s: LocalState) { cache = { ...fresh(), ...s }; save(); }
-export const snapshot = (): LocalState => JSON.parse(JSON.stringify(load())) as LocalState;
+export function replaceState(s: LocalState) {
+  const state = normalizeState(s);
+  if (!state) throw new ApiError(400, { message: "That snapshot isn't a usable OmniCore standalone state." });
+  // A restored snapshot never carries an AI key (snapshots strip it); keep the
+  // key already on this device instead of wiping it.
+  if (!state.ai.apiKey) state.ai.apiKey = (cache ?? load()).ai.apiKey;
+  cache = state; save();
+}
+/** Deep copy for export/Drive. The AI apiKey never leaves the device. */
+export const snapshot = (): LocalState => {
+  const s = JSON.parse(JSON.stringify(load())) as LocalState;
+  s.ai = { ...s.ai, apiKey: "" };
+  return s;
+};
+/* ---------------- tombstones ---------------- */
+export function addTombstone(t: Omit<Tombstone, "deletedAt"> & { deletedAt?: string }) {
+  const st = load(); const deletedAt = t.deletedAt ?? new Date().toISOString();
+  st.tombstones = st.tombstones.filter((x) => !(x.kind === t.kind && x.id === t.id));
+  st.tombstones.push({ ...t, deletedAt });
+  if (st.tombstones.length > 1000) st.tombstones = st.tombstones.slice(-1000);
+}
+export const removeTombstone = (kind: Tombstone["kind"], id: string) => {
+  const st = load(); st.tombstones = st.tombstones.filter((x) => !(x.kind === kind && x.id === id));
+};
+/** A tombstone that is at least as new as `updatedAt` (or any, when unknown) wins. */
+export function tombstoneFor(kind: Tombstone["kind"], match: { id?: string; anchor?: string; path?: string; slug?: string }, updatedAt?: string): Tombstone | undefined {
+  return load().tombstones.find((x) => x.kind === kind &&
+    ((match.id && x.id === match.id) || (match.anchor && x.anchor === match.anchor) ||
+     (match.path && x.path === match.path) || (match.slug && x.slug === match.slug)) &&
+    (!updatedAt || x.deletedAt >= updatedAt));
+}
 const tz = () => load().settings.TIMEZONE || undefined;
 const today = () => todayStr(tz());
 
@@ -179,10 +284,31 @@ export function vaultFiles(): { path: string; content: string }[] {
   for (const n of st.notes) files.push({ path: n.path, content: n.content });
   return files;
 }
-/** Import Markdown vault files (server migration / sync pull). Merges by anchor/path. */
+/** Keep a losing/diverged version as a plain note under notes/conflicts/ — never merged back into projects/tasks. Deduped by content. */
+export function addConflictNote(sourcePath: string, content: string, label?: string): LocalNote {
+  const st = load();
+  const base = sourcePath.replace(/\.md$/, "").replace(/[^a-zA-Z0-9؀-ۿ/_-]+/g, "-").replace(/\//g, "-");
+  const path = `notes/conflicts/${base}.conflict-${sha256Hex(content).slice(0, 8)}.md`;
+  let n = st.notes.find((x) => x.path === path);
+  if (!n) {
+    n = { id: uid("note-"), title: label ?? `Conflict copy: ${sourcePath}`, path, content, updatedAt: new Date().toISOString() };
+    st.notes.push(n);
+  }
+  return n;
+}
+const isConflictPath = (p: string) => p.startsWith("notes/conflicts/") || /\.conflict-[^/]+\.md$/.test(p);
+/** Import Markdown vault files (server migration / sync pull). Merges by anchor/path. Conflict copies import as notes only. */
 export function importVaultFiles(files: { path: string; content: string }[]): { tasks: number; notes: number; projects: number; conflicts: string[] } {
   const st = load(); let tasks = 0, notes = 0, projects = 0; const conflicts: string[] = [];
   for (const f of files) {
+    if (isConflictPath(f.path)) { // a conflict copy is evidence, not a project/task source
+      if (!st.notes.some((n) => n.path === f.path)) {
+        const title = f.content.match(/^#\s+(.+)$/m)?.[1]?.trim() || `Conflict copy: ${f.path}`;
+        st.notes.push({ id: uid("note-"), title, path: f.path, content: f.content, updatedAt: new Date().toISOString() }); notes++;
+      }
+      continue;
+    }
+    if (tombstoneFor("note", { path: f.path }) || tombstoneFor("project", { path: f.path })) continue; // deleted here; don't resurrect
     const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
     const proj = projMatch ? ensureProject(projMatch[1]!) : null;
     if (projMatch) projects++;
@@ -190,6 +316,7 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
       const m = line.match(/^\s*- \[([ xX])\]\s+(.*)$/);
       if (!m) continue;
       const anchor = line.match(/\^(oc-[\w-]+)/)?.[1] ?? null;
+      if (anchor && tombstoneFor("task", { anchor })) continue; // deleted here; don't resurrect
       const existing = anchor ? st.tasks.find((t) => t.anchor === anchor) : null;
       const parsed = parseTaskText(m[2]!.replace(/\^oc-[\w-]+/, "").replace(/📅\s*/g, "").replace(/🔁\s*/g, "every ").replace(/✅\s*\d{4}-\d\d-\d\d/, ""));
       if (!parsed.cleanTitle) continue;
@@ -266,18 +393,120 @@ function settingsPage(): SettingsPage {
 }
 
 /* ---------------- AI (Ollama-compatible endpoint, optional) ---------------- */
+export const AI_TIMEOUT_MS = 30_000;
+/** Accept what people actually paste: bare host:port, trailing /v1, or the full completions URL. */
+export function normalizeAiBaseUrl(raw: string): string {
+  let s = raw.trim();
+  if (!s) throw new ApiError(400, { reason: "invalid-url", message: "Add the AI endpoint address first (for example http://192.168.1.10:11434)." });
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`;
+  let u: URL;
+  try { u = new URL(s); } catch { throw new ApiError(400, { reason: "invalid-url", message: `“${raw.trim()}” isn't a valid AI endpoint address. Use something like http://192.168.1.10:11434.` }); }
+  if (u.protocol !== "http:" && u.protocol !== "https:")
+    throw new ApiError(400, { reason: "invalid-url", message: "The AI endpoint address must start with http:// or https://." });
+  u.search = ""; u.hash = "";
+  u.pathname = u.pathname.replace(/\/+$/, "").replace(/\/(v1\/chat\/completions|v1|api\/chat|api)$/i, "");
+  return u.toString().replace(/\/+$/, "");
+}
 async function aiChat(prompt: string): Promise<string> {
   const { baseUrl, model, apiKey } = load().ai;
   if (!baseUrl || !model) throw new ApiError(503, { reason: "disabled", message: "No AI endpoint set. Add an Ollama/LM Studio address in Settings → Standalone → AI, or keep using the built-in quick-add parser (no AI needed)." });
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = normalizeAiBaseUrl(baseUrl);
   let res: Response;
   try {
-    res = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
-      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], stream: false }) });
-  } catch { throw new ApiError(503, { message: `Couldn't reach the AI endpoint at ${base}. Is Ollama/LM Studio running and reachable from this device?` }); }
-  if (!res.ok) throw new ApiError(503, { message: `The AI endpoint answered ${res.status}. Check the model name “${model}” is pulled/loaded there.` });
-  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return j.choices?.[0]?.message?.content ?? "";
+    res = await fetch(`${base}/v1/chat/completions`, { method: "POST",
+      headers: { "content-type": "application/json", ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], stream: false }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS) });
+  } catch (e) {
+    const name = e instanceof Error ? e.name : "";
+    if (name === "TimeoutError" || name === "AbortError")
+      throw new ApiError(503, { reason: "timeout", message: `The AI endpoint at ${base} didn't answer within ${AI_TIMEOUT_MS / 1000}s. The model may still be loading — try again, or pick a smaller model.` });
+    throw new ApiError(503, { reason: "network", message: `Couldn't reach the AI endpoint at ${base}. Is Ollama/LM Studio running and reachable from this device?` });
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    const hint = detail.replace(/\s+/g, " ").slice(0, 160);
+    if (res.status === 401 || res.status === 403)
+      throw new ApiError(503, { reason: "auth", message: `The AI endpoint rejected the API key (${res.status}). Check the key in Settings → Standalone → AI.` });
+    if (res.status === 404)
+      throw new ApiError(503, { reason: "not-found", message: `The AI endpoint answered 404. Check the address (${base}) and that the model “${model}” is pulled/loaded there.` });
+    if (res.status === 429)
+      throw new ApiError(503, { reason: "rate-limited", message: "The AI endpoint is rate-limiting requests (429). Wait a moment and try again." });
+    if (res.status >= 500)
+      throw new ApiError(503, { reason: "upstream", message: `The AI endpoint failed (${res.status})${hint ? `: ${hint}` : ""}. Check the model “${model}” is loaded there.` });
+    throw new ApiError(503, { reason: "upstream", message: `The AI endpoint answered ${res.status}${hint ? `: ${hint}` : ""}.` });
+  }
+  let j: { choices?: { message?: { content?: unknown } }[]; error?: { message?: string } };
+  try { j = await res.json() as typeof j; }
+  catch { throw new ApiError(502, { reason: "invalid-response", message: `The AI endpoint at ${base} didn't return JSON. Check it's an OpenAI-compatible (Ollama/LM Studio) address.` }); }
+  if (j.error?.message) throw new ApiError(502, { reason: "upstream", message: `The AI endpoint reported: ${String(j.error.message).slice(0, 200)}` });
+  const content = j.choices?.[0]?.message?.content;
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) ? content.map((p) => (p as { text?: string })?.text ?? "").join("") : "";
+  if (!text.trim())
+    throw new ApiError(502, { reason: "empty", message: `The AI model “${model}” returned an empty answer. Try again, or check the model is loaded at ${base}.` });
+  return text;
+}
+
+/* ---------------- validation (PATCH whitelists, server parity) ---------------- */
+const bad = (message: string) => new ApiError(400, { message });
+export const isRealDate = (s: unknown): s is string => {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + "T12:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
+export const isRealTime = (s: unknown): s is string => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const TASK_STATUSES = ["backlog", "ready", "in_progress", "blocked", "done", "cancelled"];
+function whitelist(b: Body, allowed: string[], what: string): Record<string, unknown> {
+  if (!b || typeof b !== "object" || Array.isArray(b)) throw bad(`Send a JSON object to update the ${what}.`);
+  const keys = Object.keys(b);
+  const unknown = keys.filter((k) => !allowed.includes(k));
+  if (unknown.length) throw bad(`Can't update ${unknown.join(", ")} on a ${what}. Allowed: ${allowed.join(", ")}.`);
+  if (!keys.length) throw bad(`Nothing to update on the ${what} — the patch was empty.`);
+  return b;
+}
+const optText = (v: unknown, field: string, max: number, nullable = true): string | null => {
+  if (v === null && nullable) return null;
+  if (typeof v !== "string" || v.trim().length > max) throw bad(`${field} must be text of at most ${max} characters${nullable ? " or null" : ""}.`);
+  return v.trim();
+};
+function validateTaskPatch(b: Body): Partial<LocalTask> {
+  const p = whitelist(b, ["status", "title", "priority", "dueDate", "dueTime", "pinned"], "task");
+  const out: Partial<LocalTask> = {};
+  if ("status" in p) { if (!TASK_STATUSES.includes(String(p.status))) throw bad(`status must be one of: ${TASK_STATUSES.join(", ")}.`); out.status = p.status as LocalTask["status"]; }
+  if ("title" in p) { const title = optText(p.title, "title", 2000, false)?.replace(/\s+/g, " "); if (!title) throw bad("Add a task title — it can't be blank."); out.title = title; }
+  if ("priority" in p) { if (!Number.isInteger(p.priority) || (p.priority as number) < 1 || (p.priority as number) > 4) throw bad("priority must be a whole number from 1 (highest) to 4."); out.priority = p.priority as number; }
+  if ("dueDate" in p) { if (p.dueDate !== null && !isRealDate(p.dueDate)) throw bad("dueDate must be a real calendar date (YYYY-MM-DD) or null."); out.dueDate = p.dueDate as string | null; }
+  if ("dueTime" in p) { if (p.dueTime !== null && !isRealTime(p.dueTime)) throw bad("dueTime must be HH:mm (24h) or null."); out.dueTime = p.dueTime as string | null; }
+  if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
+  return out;
+}
+function validateIdeaPatch(b: Body): Partial<ProjectIdea> {
+  const p = whitelist(b, ["text", "topic", "pinned"], "idea"); const out: Partial<ProjectIdea> = {};
+  if ("text" in p) { const text = optText(p.text, "text", 2000, false); if (!text) throw bad("Idea text can't be blank."); out.text = text; }
+  if ("topic" in p) out.topic = optText(p.topic, "topic", 60) || null;
+  if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
+  return out;
+}
+function validateVisitPatch(b: Body): Partial<ProjectVisit> {
+  const p = whitelist(b, ["date", "site", "who", "purpose", "comments", "followUp", "followUpDue"], "visit");
+  const out: Partial<ProjectVisit> = {};
+  if ("date" in p) { if (!isRealDate(p.date)) throw bad("date must be a real calendar date (YYYY-MM-DD)."); out.date = p.date; }
+  if ("site" in p) { const site = optText(p.site, "site", 200, false); if (!site) throw bad("site can't be blank."); out.site = site; }
+  for (const k of ["who", "purpose", "followUp"] as const) if (k in p) out[k] = optText(p[k], k, k === "who" ? 200 : 500);
+  if ("comments" in p) out.comments = optText(p.comments, "comments", 4000);
+  if ("followUpDue" in p) { if (p.followUpDue !== null && !isRealDate(p.followUpDue)) throw bad("followUpDue must be a real calendar date (YYYY-MM-DD) or null."); out.followUpDue = p.followUpDue as string | null; }
+  return out;
+}
+type LocalPlan = LocalState["plans"][string];
+function validatePlanPatch(b: Body): Partial<LocalPlan> {
+  const p = whitelist(b, ["startAt", "sessionMinutes", "triggerText", "firstStep", "stopNote", "parkedUntil", "parkReason"], "plan");
+  const out: Partial<LocalPlan> = {};
+  if ("startAt" in p) { if (p.startAt !== null && (typeof p.startAt !== "string" || Number.isNaN(Date.parse(p.startAt)))) throw bad("startAt must be an ISO date-time or null."); out.startAt = p.startAt as string | null; }
+  if ("sessionMinutes" in p) { if (!Number.isInteger(p.sessionMinutes) || (p.sessionMinutes as number) < 1 || (p.sessionMinutes as number) > 480) throw bad("sessionMinutes must be a whole number of minutes (1–480)."); out.sessionMinutes = p.sessionMinutes as number; }
+  for (const k of ["triggerText", "firstStep", "stopNote", "parkReason"] as const) if (k in p) out[k] = optText(p[k], k, 500);
+  if ("parkedUntil" in p) { if (p.parkedUntil !== null && !isRealDate(p.parkedUntil) && Number.isNaN(Date.parse(String(p.parkedUntil)))) throw bad("parkedUntil must be a date (YYYY-MM-DD) or null."); out.parkedUntil = p.parkedUntil as string | null; }
+  return out;
 }
 
 /* ---------------- router ---------------- */
@@ -368,10 +597,13 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (seg[0] === "tasks" && seg[1]) {
     const task = findTask(seg[1]);
     if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
-    if (method === "PATCH") { Object.assign(task, b); task.updatedAt = new Date().toISOString();
+    if (method === "PATCH") { const patch = validateTaskPatch(b); Object.assign(task, patch); task.updatedAt = new Date().toISOString();
+      if (patch.dueDate !== undefined) task.snoozedUntil = null; // rescheduling clears snooze (server parity)
       if (task.status === "done" && !task.completedAt) { task.completedAt = new Date().toISOString(); task.progress = 100; }
+      if (task.status !== "done") task.completedAt = null;
       save(); return done(card(task)) as T; }
     if (method === "DELETE") { st.tasks = st.tasks.filter((x) => x.id !== task.id);
+      addTombstone({ kind: "task", id: task.id, anchor: task.anchor ?? undefined });
       const token = uid("undo-"); st.trash.push({ kind: "task", path: task.title, payload: task, at: token }); save();
       return done({ title: task.title, removed: 1, undo: token }) as T; }
     if (seg[2] === "actions") { const a = seg[3] ?? "";
@@ -394,7 +626,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     if (seg[2] === "plan" && method === "GET") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: new Date().toISOString() };
       return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 }, history: st.snoozeHistory.filter((h) => h.taskId === task.id) }) as T; }
     if (seg[2] === "plan") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: "" };
-      Object.assign(p, b); p.updatedAt = new Date().toISOString(); st.plans[task.id] = p; save();
+      Object.assign(p, validatePlanPatch(b)); p.updatedAt = new Date().toISOString(); st.plans[task.id] = p; save();
       return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 } }) as T; }
     if (seg[2] === "later") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: "" };
       p.snoozeCount++; if (b?.choice === "reschedule" && b?.newStartAt) p.startAt = String(b.newStartAt);
@@ -417,8 +649,8 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     return done({ earnedMinutes: earned, scrollBalance: st.shield.scrollBalance }) as T; }
   if (path === "/undo") { const i = st.trash.findIndex((x) => x.at === b?.token); if (i < 0) throw new ApiError(404, { message: "Nothing to undo." });
     const item = st.trash.splice(i, 1)[0]!;
-    if (item.kind === "task") st.tasks.push(item.payload as LocalTask);
-    if (item.kind === "note") st.notes.push(item.payload as LocalNote);
+    if (item.kind === "task") { st.tasks.push(item.payload as LocalTask); removeTombstone("task", (item.payload as LocalTask).id); }
+    if (item.kind === "note") { st.notes.push(item.payload as LocalNote); removeTombstone("note", (item.payload as LocalNote).id); }
     save(); return done({ kind: item.kind, path: item.path }) as T; }
 
   /* projects / ideas / visits */
@@ -434,7 +666,9 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     if (method === "DELETE" && !seg[2]) { const ts = st.tasks.filter((x) => x.projectId === p.id);
       if (q.get("keepTasks") === "true") ts.forEach((x) => { x.projectId = null; x.projectSlug = null; x.projectTitle = null; });
       else st.tasks = st.tasks.filter((x) => x.projectId !== p.id);
-      st.projects = st.projects.filter((x) => x.id !== p.id); save();
+      if (q.get("keepTasks") !== "true") ts.forEach((x) => addTombstone({ kind: "task", id: x.id, anchor: x.anchor ?? undefined }));
+      st.projects = st.projects.filter((x) => x.id !== p.id);
+      addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
     if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.status === "done").map(card) }) as T;
     if (seg[2] === "ideas" && method === "GET") { const needle = (q.get("q") ?? "").toLowerCase();
@@ -443,8 +677,8 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       p.ideas.push(idea); save(); return done(idea) as T; }
     if (seg[2] === "ideas" && seg[3]) { const idea = p.ideas.find((i) => i.id === seg[3]); if (!idea) throw new ApiError(404, { message: "Idea not found." });
       if (seg[4] === "convert") { const task = createTask(idea.text, p.slug); p.ideas = p.ideas.filter((i) => i.id !== idea.id); save(); return done({ idea, task: card(task) }) as T; }
-      if (method === "DELETE") { p.ideas = p.ideas.filter((i) => i.id !== idea.id); save(); return done({ text: idea.text }) as T; }
-      Object.assign(idea, b); save(); return done(idea) as T; }
+      if (method === "DELETE") { p.ideas = p.ideas.filter((i) => i.id !== idea.id); addTombstone({ kind: "idea", id: idea.id }); save(); return done({ text: idea.text }) as T; }
+      Object.assign(idea, validateIdeaPatch(b)); save(); return done(idea) as T; }
     if (seg[2] === "visits") {
       const summary = () => ({ total: p.visits.length, sites: [...new Set(p.visits.map((v) => v.site))],
         openFollowUps: p.visits.filter((v) => v.followUpOpen).length, lastVisit: p.visits.map((v) => v.date).sort().pop() ?? null });
@@ -456,9 +690,16 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
         if (v.followUp) { const task = createTask(`${v.followUp} (${v.site})${v.followUpDue ? " " + v.followUpDue : ""}`, p.slug); v.followUpTaskId = task.id; v.followUpTaskAnchor = task.anchor; }
         p.visits.push(v); save(); return done(v) as T; }
       const v = p.visits.find((x) => x.id === seg[3]); if (!v) throw new ApiError(404, { message: "Visit not found." });
-      if (seg[4] === "attachments") { v.attachments.push(String(b?.filename ?? "file")); save(); return done(v) as T; }
-      if (method === "DELETE") { p.visits = p.visits.filter((x) => x.id !== v.id); save(); return done({ site: v.site, date: v.date }) as T; }
-      Object.assign(v, b); v.followUpOpen = !!v.followUp && !(v.followUpTaskId && st.tasks.find((x) => x.id === v.followUpTaskId)?.status === "done"); save(); return done(v) as T; }
+      if (seg[4] === "attachments") { const filename = String(b?.filename ?? "").trim().split(/[\\/]/).pop() ?? "";
+        const contentBase64 = String(b?.contentBase64 ?? "");
+        if (!filename) throw bad("Give the attachment a filename.");
+        if (!contentBase64 || !/^[A-Za-z0-9+/]*={0,2}$/.test(contentBase64)) throw bad("That attachment didn't arrive intact — pick the file again.");
+        if (contentBase64.length > 14_500_000) throw new ApiError(413, { message: "That attachment is over 10 MB and can't be stored on this device." });
+        st.attachments[`${v.id}/${filename}`] = { filename, contentBase64, visitId: v.id, projectSlug: p.slug, updatedAt: new Date().toISOString() };
+        if (!v.attachments.includes(filename)) v.attachments.push(filename);
+        save(); return done(v) as T; }
+      if (method === "DELETE") { p.visits = p.visits.filter((x) => x.id !== v.id); addTombstone({ kind: "visit", id: v.id }); save(); return done({ site: v.site, date: v.date }) as T; }
+      Object.assign(v, validateVisitPatch(b)); v.followUpOpen = !!v.followUp && !(v.followUpTaskId && st.tasks.find((x) => x.id === v.followUpTaskId)?.status === "done"); save(); return done(v) as T; }
   }
 
   /* notes */
@@ -470,10 +711,12 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (seg[0] === "notes" && seg[1]) {
     const n = st.notes.find((x) => x.id === seg[1]); if (!n) throw new ApiError(404, { message: "That note isn't on this device." });
     if (seg[2] === "ink" && method === "POST") return inkSave(n.id, b);
-    if (seg[2] === "ink" && seg[3]) { const doc = inkDocs[seg[3]]; if (!doc) throw new ApiError(404, { message: "Ink drawing not found on this device." }); return done({ inkId: seg[3], doc }) as T; }
+    if (seg[2] === "ink" && seg[3]) { const rec = st.ink[seg[3]]; if (!rec) throw new ApiError(404, { message: "Ink drawing not found on this device." });
+      return done({ inkId: seg[3], doc: rec.doc, pngBase64: rec.pngBase64 }) as T; }
     if (method === "PUT") { if (b?.checksum && b.checksum !== checksum(n.content)) throw new ApiError(409, { message: "This note changed since you opened it. Reopen it to see the latest." });
       n.content = String(b?.content ?? ""); n.title = n.content.match(/^#\s+(.+)$/m)?.[1]?.trim() || n.title; n.updatedAt = new Date().toISOString(); save(); return done(noteDetail(n)) as T; }
-    if (method === "DELETE") { st.notes = st.notes.filter((x) => x.id !== n.id); const token = uid("undo-");
+    if (method === "DELETE") { st.notes = st.notes.filter((x) => x.id !== n.id);
+      addTombstone({ kind: "note", id: n.id, path: n.path }); const token = uid("undo-");
       st.trash.push({ kind: "note", path: n.path, payload: n, at: token }); save(); return done({ trash: n.path, undo: token }) as T; }
     return done(noteDetail(n)) as T;
   }
@@ -491,7 +734,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       h.days[t] = PRAYER_KEYS.filter((k) => h.prayers[t]![k]).length; }
     else if (seg[2] === "qada") { const k = seg[3] === "clear" ? String(b?.prayer) as PrayerKey : seg[3] as PrayerKey;
       h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; }
-    else if (method === "DELETE") st.habits = st.habits.filter((x) => x.id !== h.id);
+    else if (method === "DELETE") { st.habits = st.habits.filter((x) => x.id !== h.id); addTombstone({ kind: "habit", id: h.id }); }
     else if (method === "PUT") { if (b?.name) h.name = String(b.name); if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) }; }
     save(); return done({ habits: st.habits.map(habitView) }) as T; }
   if (path === "/health") return done({ health: { days: st.health, lastSync: st.health.map((d) => d.updatedAt).sort().pop() ?? null } }) as T;
@@ -598,13 +841,16 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   throw new ApiError(404, { message: `Standalone mode doesn't have ${method} ${path} yet.` });
 }
 
-const inkDocs: Record<string, unknown> = {};
 function inkSave(noteId: string | null, b: Body, task?: LocalTask) {
   const st = load(); const inkId = String(b?.inkId ?? uid("ink-"));
-  inkDocs[inkId] = b?.doc;
+  if (!/^ink-[a-z0-9][a-z0-9-]{2,63}$/i.test(inkId)) throw bad("That ink drawing id isn't valid.");
+  if (!b?.doc || typeof b.doc !== "object") throw bad("That ink drawing didn't arrive intact — try saving it again.");
   let n = noteId ? st.notes.find((x) => x.id === noteId) : undefined;
   if (!n && task) { n = { id: uid("note-"), title: task.title, path: `notes/${slugify(task.title)}-ink.md`, content: `# ${task.title}\n`, updatedAt: new Date().toISOString() }; st.notes.push(n); task.noteId = n.id; }
-  if (n && !n.content.includes(`ink:${inkId}`)) n.content += `\n\n![ink](assets/ink/${inkId}.png) <!-- ink:${inkId} -->\n`;
+  // Persist doc + PNG in state so they survive reloads and ride snapshots/Drive.
+  st.ink[inkId] = { doc: b.doc, pngBase64: typeof b.pngBase64 === "string" && b.pngBase64 ? b.pngBase64 : st.ink[inkId]?.pngBase64 ?? null,
+    noteId: n?.id ?? noteId, updatedAt: new Date().toISOString() };
+  if (n && !n.content.includes(`assets/ink/${inkId}.png`)) n.content += `\n\n![[assets/ink/${inkId}.png]]\n`;
   save();
   return { inkId, pngPath: `assets/ink/${inkId}.png`, jsonPath: `assets/ink/${inkId}.json`, noteId: n?.id ?? null } as never;
 }
@@ -614,39 +860,116 @@ function deterministicAction(text: string): CaptureAction {
     priority: p.priority ?? undefined, projectSlug: p.project ?? undefined, tags: p.tags, recurrence: p.recurrence ?? undefined, confidence: 0.7, source: "built-in parser" };
 }
 function planFormat() {
-  const example = { format: "omnicore-plan", version: 1, name: "My plan", project: "My project", timezone: tz() ?? "Asia/Riyadh",
-    tasks: [{ title: "First task", dueDate: today(), priority: 2 }], habit: { name: "Study", template: "coding" }, notes: [] };
-  return { example, schema: { type: "object", properties: { format: { const: "omnicore-plan" }, version: { const: 1 }, name: { type: "string" }, project: { type: "string" }, tasks: { type: "array" }, habit: { type: "object" }, notes: { type: "array" } } },
-    prompt: "Create an omnicore-plan v1 JSON with fields: format, version, name, project, timezone, tasks (title, dueDate, dueTime, priority, startAt, sessionMinutes), habit (name, template), weeklyGoal, notes (title, content)." };
+  const example = { kind: "omnicore-plan", version: 1, name: "My plan", project: { name: "My project" }, timezone: tz() ?? "Asia/Riyadh",
+    tasks: [{ title: "First task", dueDate: today(), priority: 2, tags: ["lesson"],
+      bookedStart: { date: today(), time: "19:00", timezone: tz() ?? "Asia/Riyadh", sessionMinutes: 25, trigger: "After dinner", firstStep: "Open the first lesson" } }],
+    habit: { name: "Study", template: "coding" }, notes: [{ title: "My plan — how this works", content: "# How this works" }] };
+  return { example,
+    schema: { type: "object", required: ["kind", "version", "name", "project", "tasks"],
+      properties: { kind: { const: "omnicore-plan" }, version: { const: 1 }, name: { type: "string" }, description: { type: "string" },
+        timezone: { type: "string" }, project: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
+        weeklyGoal: { type: "object" }, habit: { type: "object" }, tasks: { type: "array", minItems: 1 }, notes: { type: "array" } } },
+    prompt: "Create an omnicore-plan v1 JSON: kind:\"omnicore-plan\", version:1, name, project:{name}, timezone, tasks[] (title, project, dueDate, dueTime, priority 1-4, tags, bookedStart:{date,time,timezone,sessionMinutes,trigger,firstStep}, note), habit (name, template, config), weeklyGoal (label, target, unit), notes[] (title, content). dueDate/bookedStart.date are YYYY-MM-DD; dueTime/bookedStart.time are HH:mm." };
 }
-function planImport(plan: { name?: string; project?: string; tasks?: Record<string, unknown>[]; habit?: { name?: string; template?: HabitTemplate }; notes?: { title: string; content?: string }[]; weeklyGoal?: { label: string; target: number; unit?: string } }, apply: boolean) {
-  const st = load(); const tasks = plan?.tasks ?? [];
-  const existingTitles = new Set(st.tasks.map((x) => x.title.toLowerCase()));
-  const freshTasks = tasks.filter((x) => !existingTitles.has(String(x.title ?? "").toLowerCase()));
-  const preview = { name: plan?.name ?? "Plan", project: plan?.project ?? "Plan", projectExists: st.projects.some((p) => p.slug === slugify(plan?.project ?? "")),
-    timezone: tz() ?? "Asia/Riyadh",
-    tasks: { total: tasks.length, new: freshTasks.length, duplicates: tasks.length - freshTasks.length, duplicateTitles: tasks.filter((x) => !freshTasks.includes(x)).map((x) => String(x.title)),
-      firstDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort()[0] ?? null, lastDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort().pop() ?? null,
-      bookedStarts: tasks.filter((x) => x.startAt).length },
-    habit: plan?.habit ? { name: plan.habit.name ?? "Habit", template: plan.habit.template ?? null, exists: st.habits.some((h) => h.name === plan.habit!.name) } : null,
-    weeklyGoal: plan?.weeklyGoal ?? null,
-    notes: (plan?.notes ?? []).map((n) => ({ title: n.title, exists: st.notes.some((x) => x.title === n.title) })) };
+/** Instant for a wall-clock date+time in an IANA timezone. */
+export function zonedToInstant(date: string, time: string, timeZone: string): Date {
+  const guess = Date.parse(`${date}T${time}:00Z`);
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(new Date(guess));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return new Date(guess - (asUtc - guess));
+}
+interface PlanTaskIn { title?: unknown; project?: unknown; dueDate?: unknown; dueTime?: unknown; priority?: unknown; tags?: unknown; note?: unknown;
+  startAt?: unknown; sessionMinutes?: unknown;
+  bookedStart?: { date?: unknown; time?: unknown; timezone?: unknown; sessionMinutes?: unknown; trigger?: unknown; firstStep?: unknown } }
+interface PlanIn { kind?: unknown; format?: unknown; version?: unknown; name?: unknown; description?: unknown; timezone?: unknown;
+  project?: unknown; tasks?: PlanTaskIn[]; habit?: { name?: string; template?: HabitTemplate; config?: HabitConfig };
+  notes?: { title: string; content?: string }[]; weeklyGoal?: { label: string; target: number; unit?: string } }
+function planImport(raw: PlanIn, apply: boolean) {
+  const st = load();
+  if (!raw || typeof raw !== "object") throw bad("That plan file isn't a JSON object.");
+  const kind = raw.kind ?? raw.format; // server plans use kind; older standalone plans used format
+  if (kind !== undefined && kind !== "omnicore-plan") throw bad(`Not an OmniCore plan: kind must be "omnicore-plan".`);
+  if (raw.version !== undefined && raw.version !== 1) throw bad("Only omnicore-plan version 1 is supported.");
+  const projectName = typeof raw.project === "string" ? raw.project.trim()
+    : isObj(raw.project) && typeof raw.project.name === "string" ? raw.project.name.trim() : "";
+  const planName = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : projectName || "Plan";
+  if (!projectName) throw bad("The plan needs a project: project: { name: \"…\" }.");
+  const planTz = typeof raw.timezone === "string" && raw.timezone ? raw.timezone : tz() ?? "Asia/Riyadh";
+  try { new Intl.DateTimeFormat("en", { timeZone: planTz }); } catch { throw bad(`"${planTz}" isn't an IANA timezone (e.g. Asia/Riyadh).`); }
+  const tasks = Array.isArray(raw.tasks) ? raw.tasks : [];
+  if (!tasks.length) throw bad("The plan has no tasks.");
+  if (tasks.length > 500) throw bad("Plans are limited to 500 tasks.");
+  const taskProject = (x: PlanTaskIn) => typeof x.project === "string" && x.project.trim() ? x.project.trim() : projectName;
+  const keyOf = (title: string, proj: string) => `${slugify(proj)}::${title.trim().replace(/\s+/g, " ").toLowerCase()}`;
+  const seen = new Set<string>();
+  for (const x of tasks) {
+    const title = typeof x.title === "string" ? x.title.trim() : "";
+    if (!title) throw bad("Every plan task needs a title.");
+    if (x.dueDate !== undefined && x.dueDate !== null && !isRealDate(x.dueDate)) throw bad(`"${title}": dueDate must be a real date (YYYY-MM-DD).`);
+    if (x.dueTime !== undefined && x.dueTime !== null && !isRealTime(x.dueTime)) throw bad(`"${title}": dueTime must be HH:mm.`);
+    if (x.priority !== undefined && (!Number.isInteger(x.priority) || (x.priority as number) < 1 || (x.priority as number) > 4))
+      throw bad(`"${title}": priority must be 1–4.`);
+    if (x.bookedStart !== undefined) {
+      const bs = x.bookedStart;
+      if (!isObj(bs) || !isRealDate(bs.date) || !isRealTime(bs.time)) throw bad(`"${title}": bookedStart needs a real date (YYYY-MM-DD) and time (HH:mm).`);
+      if (bs.timezone !== undefined) { try { new Intl.DateTimeFormat("en", { timeZone: String(bs.timezone) }); } catch { throw bad(`"${title}": bookedStart.timezone isn't an IANA timezone.`); } }
+    }
+    const key = keyOf(title, taskProject(x));
+    if (seen.has(key)) throw bad(`Plan has two tasks titled "${title}" in the same project.`);
+    seen.add(key);
+  }
+  const existing = new Set(st.tasks.map((x) => keyOf(x.title, x.projectTitle ?? "")));
+  const freshTasks = tasks.filter((x) => !existing.has(keyOf(String(x.title), taskProject(x))));
+  const bookedCount = tasks.filter((x) => x.bookedStart || x.startAt).length;
+  const preview = { name: planName, project: projectName, projectExists: st.projects.some((p) => p.slug === slugify(projectName)),
+    timezone: planTz,
+    tasks: { total: tasks.length, new: freshTasks.length, duplicates: tasks.length - freshTasks.length,
+      duplicateTitles: tasks.filter((x) => !freshTasks.includes(x)).map((x) => String(x.title)),
+      firstDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort()[0] ?? null,
+      lastDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort().pop() ?? null,
+      bookedStarts: bookedCount },
+    habit: raw.habit ? { name: raw.habit.name ?? "Habit", template: raw.habit.template ?? null, exists: st.habits.some((h) => h.name === raw.habit!.name) } : null,
+    weeklyGoal: raw.weeklyGoal ?? null,
+    notes: (raw.notes ?? []).map((n) => ({ title: n.title, exists: st.notes.some((x) => x.title === n.title) })) };
   if (!apply) return { preview };
-  const proj = ensureProject(plan?.project ?? plan?.name ?? "Plan");
-  let booked = 0;
-  for (const x of freshTasks) { const task = createTask(`${String(x.title)}${x.dueDate ? " " + String(x.dueDate) : ""}${x.dueTime ? " " + String(x.dueTime) : ""}`, proj.slug);
-    if (x.priority) task.priority = Number(x.priority);
-    if (x.startAt) { st.plans[task.id] = { startAt: String(x.startAt), sessionMinutes: Number(x.sessionMinutes ?? 25), triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: new Date().toISOString() }; booked++; } }
+  const proj = ensureProject(projectName);
+  let booked = 0, bookedPast = 0;
+  for (const x of freshTasks) {
+    const p = ensureProject(taskProject(x));
+    const task = createTask(String(x.title), p.slug);
+    if (x.dueDate) task.dueDate = x.dueDate as string;
+    if (x.dueTime) task.dueTime = x.dueTime as string;
+    if (x.priority) task.priority = x.priority as number;
+    if (Array.isArray(x.tags)) task.tags = x.tags.filter((t): t is string => typeof t === "string");
+    if (typeof x.note === "string" && x.note.trim()) task.remarks.push({ at: new Date().toISOString(), text: x.note.trim(), source: "plan" });
+    const bs = x.bookedStart;
+    const startAt = bs ? zonedToInstant(bs.date as string, bs.time as string, typeof bs.timezone === "string" ? bs.timezone : planTz).toISOString()
+      : typeof x.startAt === "string" ? x.startAt : null;
+    if (startAt) {
+      if (Date.parse(startAt) <= Date.now() - 60_000) bookedPast++;
+      else {
+        st.plans[task.id] = { startAt, sessionMinutes: Number(bs?.sessionMinutes ?? x.sessionMinutes ?? 25) || 25,
+          triggerText: typeof bs?.trigger === "string" ? bs.trigger : null,
+          firstStep: typeof bs?.firstStep === "string" ? bs.firstStep : null,
+          stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: new Date().toISOString() };
+        booked++;
+      }
+    }
+  }
   let habitCreated = false;
-  if (plan?.habit && !st.habits.some((h) => h.name === plan.habit!.name)) {
-    const template = plan.habit.template ?? null;
-    st.habits.push({ id: uid("habit-"), name: plan.habit.name ?? "Habit", template, config: template ? { ...TEMPLATE_DEFAULTS[template].config } : {}, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
+  if (raw.habit && !st.habits.some((h) => h.name === raw.habit!.name)) {
+    const template = raw.habit.template && HABIT_TEMPLATES.includes(raw.habit.template) ? raw.habit.template : null;
+    st.habits.push({ id: uid("habit-"), name: raw.habit.name ?? "Habit", template,
+      config: { ...(template ? TEMPLATE_DEFAULTS[template].config : {}), ...(raw.habit.config ?? {}) },
+      days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
     habitCreated = true; }
   let notesCreated = 0;
-  for (const n of plan?.notes ?? []) if (!st.notes.some((x) => x.title === n.title)) {
+  for (const n of raw.notes ?? []) if (!st.notes.some((x) => x.title === n.title)) {
     st.notes.push({ id: uid("note-"), title: n.title, path: `notes/${slugify(n.title)}.md`, content: n.content ?? `# ${n.title}\n`, updatedAt: new Date().toISOString() }); notesCreated++; }
   save();
   return { result: { project: proj.slug, projectCreated: true, tasksCreated: freshTasks.length, tasksSkippedDuplicates: tasks.length - freshTasks.length,
-    bookedStartsSet: booked, bookedStartsSkippedPast: 0, habitCreated, weeklyGoal: plan?.weeklyGoal ?? null,
-    notesCreated, notesSkippedExisting: (plan?.notes?.length ?? 0) - notesCreated } };
+    bookedStartsSet: booked, bookedStartsSkippedPast: bookedPast, habitCreated, weeklyGoal: raw.weeklyGoal ?? null,
+    notesCreated, notesSkippedExisting: (raw.notes?.length ?? 0) - notesCreated } };
 }

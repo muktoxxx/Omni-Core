@@ -111,3 +111,237 @@ describe("standalone local engine", () => {
     expect(again.result.tasksCreated).toBe(0);
   });
 });
+
+describe("standalone engine/sync hardening", () => {
+  const reset = () => { (globalThis as any).localStorage._m.clear(); engine.reloadState(); };
+  const sha = async (s: string) => (await import("node:crypto")).createHash("sha256").update(s).digest("hex");
+
+  it("sha256Hex matches node:crypto (server vault-sync hashes), incl. unicode", async () => {
+    expect(engine.sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    expect(engine.sha256Hex("")).toBe(await sha(""));
+    expect(engine.sha256Hex("# مشروع 📅 2026-12-20\n- [ ] مهمة")).toBe(await sha("# مشروع 📅 2026-12-20\n- [ ] مهمة"));
+    expect(engine.checksum("x")).toBe(engine.sha256Hex("x"));
+    expect(engine.isSha256(engine.sha256Hex("x"))).toBe(true);
+    expect(engine.isSha256("deadbeef")).toBe(false);
+  });
+
+  it("corrupt state is quarantined raw, not silently overwritten", () => {
+    reset();
+    (globalThis as any).localStorage.setItem("oc-local-v1", "{broken json!!");
+    const st = engine.reloadState();
+    expect(st.tasks).toEqual([]);
+    expect((globalThis as any).localStorage.getItem(engine.CORRUPT_KEY)).toBe("{broken json!!");
+    (globalThis as any).localStorage.setItem("oc-local-v1", JSON.stringify({ tasks: "nope" }));
+    engine.reloadState();
+    expect((globalThis as any).localStorage.getItem(engine.CORRUPT_KEY)).toContain('"tasks":"nope"');
+    (globalThis as any).localStorage.setItem("oc-local-v1", JSON.stringify({ version: 1, tasks: [], notes: [], projects: [], habits: [] }));
+    const old = engine.reloadState();
+    expect(old.ink).toEqual({}); expect(old.tombstones).toEqual([]); expect(old.ai.apiKey).toBe("");
+  });
+
+  it("snapshot export strips ai.apiKey and import never adopts one", async () => {
+    reset();
+    const st = engine.load(); st.ai = { baseUrl: "http://localhost:11434", model: "m", apiKey: "sk-secret-123" }; engine.save();
+    const json = sync.exportSnapshotJson();
+    expect(json).not.toContain("sk-secret-123");
+    expect(engine.snapshot().ai.apiKey).toBe("");
+    expect(engine.load().ai.apiKey).toBe("sk-secret-123");
+    const parsed = JSON.parse(json); parsed.state.ai.apiKey = "sk-attacker";
+    sync.importSnapshotJson(JSON.stringify(parsed));
+    expect(engine.load().ai.apiKey).toBe("sk-secret-123");
+  });
+
+  it("ink and visit attachments persist in state across reload", async () => {
+    reset();
+    const note = await engine.localReq("POST", "/notes", { title: "Sketch", content: "# Sketch" });
+    const saved = await engine.localReq("POST", `/notes/${note.id}/ink`,
+      { inkId: "ink-test1234", doc: { version: 1, width: 1200, height: 1600, strokes: [{ tool: "pen", color: "#000", size: 2, points: [] }] }, pngBase64: "aGVsbG8=" });
+    expect(saved.pngPath).toBe("assets/ink/ink-test1234.png");
+    const proj = await engine.localReq("POST", "/projects", { name: "Site" });
+    const visit = await engine.localReq("POST", `/projects/${proj.slug}/visits`, { site: "Plant", date: "2026-12-17" });
+    await engine.localReq("POST", `/projects/${proj.slug}/visits/${visit.id}/attachments`, { filename: "photo.jpg", contentBase64: "aGVsbG8=" });
+    engine.reloadState();
+    const ink = await engine.localReq("GET", `/notes/${note.id}/ink/ink-test1234`);
+    expect(ink.doc.strokes).toHaveLength(1); expect(ink.pngBase64).toBe("aGVsbG8=");
+    const detail = await engine.localReq("GET", `/notes/${note.id}`);
+    expect(detail.content).toContain("![[assets/ink/ink-test1234.png]]");
+    const att = Object.values(engine.load().attachments) as any[];
+    expect(att).toHaveLength(1); expect(att[0].contentBase64).toBe("aGVsbG8="); expect(att[0].filename).toBe("photo.jpg");
+    await expect(engine.localReq("POST", `/projects/${proj.slug}/visits/${visit.id}/attachments`, { filename: "x.jpg", contentBase64: "!!!" }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
+  it("AI url normalization, timeout, error mapping and empty answers", async () => {
+    reset();
+    expect(engine.normalizeAiBaseUrl("localhost:11434")).toBe("http://localhost:11434");
+    expect(engine.normalizeAiBaseUrl(" http://192.168.1.10:11434/v1/ ")).toBe("http://192.168.1.10:11434");
+    expect(engine.normalizeAiBaseUrl("https://api.example.com/v1/chat/completions")).toBe("https://api.example.com");
+    expect(() => engine.normalizeAiBaseUrl("ftp://x")).toThrowError(expect.objectContaining({ status: 400, body: expect.objectContaining({ reason: "invalid-url" }) }));
+    expect(() => engine.normalizeAiBaseUrl("")).toThrowError(expect.objectContaining({ status: 400 }));
+    const st = engine.load(); st.ai = { baseUrl: "localhost:11434/v1", model: "llama", apiKey: "" }; engine.save();
+    const realFetch = globalThis.fetch; const seen: string[] = [];
+    const mock = (impl: any) => { globalThis.fetch = async (url: any, init: any) => { seen.push(String(url)); expect(init.signal).toBeTruthy(); return impl(); }; };
+    try {
+      mock(async () => new Response(JSON.stringify({ choices: [{ message: { content: [{ text: "hi " }, { text: "there" }] } }] }), { status: 200 }));
+      expect((await engine.localReq("POST", "/ai/ask", { q: "hello world" })).answer).toBe("hi there");
+      expect(seen[0]).toBe("http://localhost:11434/v1/chat/completions");
+      for (const [status, reason] of [[401, "auth"], [404, "not-found"], [429, "rate-limited"], [500, "upstream"]] as const) {
+        mock(async () => new Response("nope", { status }));
+        await expect(engine.localReq("POST", "/ai/ask", { q: "hello world" })).rejects.toMatchObject({ body: { reason } });
+      }
+      mock(async () => new Response(JSON.stringify({ choices: [{ message: { content: "  " } }] }), { status: 200 }));
+      await expect(engine.localReq("POST", "/ai/ask", { q: "hello world" })).rejects.toMatchObject({ status: 502, body: { reason: "empty" } });
+      mock(async () => new Response("<html>not json", { status: 200 }));
+      await expect(engine.localReq("POST", "/ai/ask", { q: "hello world" })).rejects.toMatchObject({ body: { reason: "invalid-response" } });
+      mock(async () => { throw Object.assign(new Error("t"), { name: "TimeoutError" }); });
+      await expect(engine.localReq("POST", "/ai/ask", { q: "hello world" })).rejects.toMatchObject({ body: { reason: "timeout" } });
+      mock(async () => { throw new TypeError("fetch failed"); });
+      await expect(engine.localReq("POST", "/ai/ask", { q: "hello world" })).rejects.toMatchObject({ body: { reason: "network" } });
+    } finally { globalThis.fetch = realFetch; }
+  });
+
+  it("PATCH whitelists reject unknown/invalid fields (task, idea, visit, plan)", async () => {
+    reset();
+    const t = await engine.localReq("POST", "/tasks", { text: "Patch me" });
+    for (const patch of [{ id: "hacked" }, { anchor: "oc-x" }, { progress: 50 }, { remarks: [] }, {}, { priority: 9 }, { priority: 1.5 },
+      { status: "nope" }, { title: "  " }, { dueDate: "2026-02-30" }, { dueTime: "25:00" }, { pinned: "yes" }])
+      await expect(engine.localReq("PATCH", `/tasks/${t.id}`, patch)).rejects.toMatchObject({ status: 400 });
+    const ok = await engine.localReq("PATCH", `/tasks/${t.id}`, { title: "Patched", priority: 1, dueDate: "2026-12-20", dueTime: "09:30", pinned: true, status: "in_progress" });
+    expect(ok.title).toBe("Patched"); expect(ok.id).toBe(t.id); expect(ok.priority).toBe(1);
+    const proj = await engine.localReq("POST", "/projects", { name: "P" });
+    const idea = await engine.localReq("POST", `/projects/${proj.slug}/ideas`, { text: "Idea" });
+    await expect(engine.localReq("PATCH", `/projects/${proj.slug}/ideas/${idea.id}`, { id: "x" })).rejects.toMatchObject({ status: 400 });
+    expect((await engine.localReq("PATCH", `/projects/${proj.slug}/ideas/${idea.id}`, { pinned: true })).pinned).toBe(true);
+    const visit = await engine.localReq("POST", `/projects/${proj.slug}/visits`, { site: "S", date: "2026-12-17" });
+    await expect(engine.localReq("PATCH", `/projects/${proj.slug}/visits/${visit.id}`, { attachments: [] })).rejects.toMatchObject({ status: 400 });
+    await expect(engine.localReq("PATCH", `/projects/${proj.slug}/visits/${visit.id}`, { date: "2026-13-01" })).rejects.toMatchObject({ status: 400 });
+    await expect(engine.localReq("POST", `/tasks/${t.id}/plan`, { snoozeCount: 99 })).rejects.toMatchObject({ status: 400 });
+    expect((await engine.localReq("POST", `/tasks/${t.id}/plan`, { sessionMinutes: 50 })).plan.sessionMinutes).toBe(50);
+  });
+
+  it("deletion tombstones stop resurrection via vault import and snapshot merge; undo clears", async () => {
+    reset();
+    const t = await engine.localReq("POST", "/tasks", { text: "Delete me @proj" });
+    const note = await engine.localReq("POST", "/notes", { title: "Gone", content: "# Gone" });
+    const del = await engine.localReq("DELETE", `/tasks/${t.id}`);
+    await engine.localReq("DELETE", `/notes/${note.id}`);
+    expect(engine.load().tombstones.map((x: any) => x.kind).sort()).toEqual(["note", "task"]);
+    engine.importVaultFiles([
+      { path: "projects/proj.md", content: `# Proj\n\n- [ ] Delete me ^${t.anchor}\n` },
+      { path: note.path, content: "# Gone\nback from the server" },
+    ]);
+    expect(engine.load().tasks.some((x: any) => x.anchor === t.anchor)).toBe(false);
+    expect(engine.load().notes.some((n: any) => n.path === note.path)).toBe(false);
+    const stale = engine.snapshot(); stale.tasks.push(t); stale.notes.push(note); stale.tombstones = [];
+    sync.mergeSnapshot(stale);
+    expect(engine.load().tasks.some((x: any) => x.id === t.id)).toBe(false);
+    const keep = await engine.localReq("POST", "/notes", { title: "Keep?", content: "# Keep" });
+    const remote = engine.snapshot();
+    remote.tombstones = [{ kind: "note", id: keep.id, path: keep.path, deletedAt: new Date(Date.now() + 1000).toISOString() }];
+    sync.mergeSnapshot(remote);
+    expect(engine.load().notes.some((n: any) => n.id === keep.id)).toBe(false);
+    await engine.localReq("POST", "/undo", { token: del.undo });
+    expect(engine.load().tasks.some((x: any) => x.id === t.id)).toBe(true);
+    expect(engine.tombstoneFor("task", { id: t.id })).toBeUndefined();
+  });
+
+  it("snapshot merge keeps the losing version as a conflict note", async () => {
+    reset();
+    const note = await engine.localReq("POST", "/notes", { title: "Doc", content: "# Doc\nlocal version" });
+    const remote = engine.snapshot();
+    remote.notes[0].content = "# Doc\nremote version";
+    remote.notes[0].updatedAt = new Date(Date.now() + 60000).toISOString();
+    const { conflicts } = sync.mergeSnapshot(remote);
+    expect(conflicts.length).toBeGreaterThan(0);
+    const notes = engine.load().notes;
+    expect(notes.find((n: any) => n.id === note.id).content).toContain("remote version");
+    const copy = notes.find((n: any) => n.path.startsWith("notes/conflicts/"));
+    expect(copy?.content).toContain("local version");
+    sync.mergeSnapshot(remote);
+    expect(engine.load().notes.filter((n: any) => n.path.startsWith("notes/conflicts/"))).toHaveLength(1);
+  });
+
+  it("server sync: sha256 bases, conflict copy as note (no project merge), legacy base", async () => {
+    reset();
+    await engine.localReq("POST", "/tasks", { text: "Local task @alpha" });
+    const localFile = engine.vaultFiles().find((f: any) => f.path === "projects/alpha.md");
+    const remoteContent = "# Alpha\n\n- [ ] Remote task ^oc-remote99\n";
+    const remoteHash = await sha(remoteContent);
+    const realFetch = globalThis.fetch; const puts: any[] = [];
+    const server = (files: { path: string; hash: string }[], contents: Record<string, string>) => {
+      globalThis.fetch = async (url: any, init: any = {}) => {
+        const u = String(url);
+        if (u.includes("/vault-sync/list")) return Response.json({ files });
+        if (init.method === "PUT") { puts.push(JSON.parse(init.body)); return Response.json({ ok: true }); }
+        const path = decodeURIComponent(u.split("path=")[1]);
+        return Response.json({ contentBase64: Buffer.from(contents[path]).toString("base64") });
+      };
+    };
+    try {
+      engine.load().sync.server.hashes = { "projects/alpha.md": "legacy-djb2" }; engine.save();
+      server([{ path: "projects/alpha.md", hash: await sha(localFile.content) }], {});
+      let r = await sync.syncServer({ url: "http://srv", token: "t" });
+      expect(r).toMatchObject({ pushed: 0, pulled: 0, conflicts: [] });
+      expect(engine.load().sync.server.hashes["projects/alpha.md"]).toBe(await sha(localFile.content));
+      engine.load().sync.server.hashes = { "projects/alpha.md": await sha("# Alpha\nold base\n") }; engine.save();
+      server([{ path: "projects/alpha.md", hash: remoteHash }], { "projects/alpha.md": remoteContent });
+      r = await sync.syncServer({ url: "http://srv", token: "t" });
+      expect(r.conflicts).toEqual(["projects/alpha.md"]); expect(r.pushed).toBe(1);
+      expect(puts.at(-1).baseHash).toBe(remoteHash);
+      expect(engine.load().tasks.some((t: any) => t.title === "Remote task")).toBe(false);
+      expect(engine.load().projects.some((p: any) => p.slug.includes("conflict"))).toBe(false);
+      const copy = engine.load().notes.find((n: any) => n.path.startsWith("notes/conflicts/"));
+      expect(copy?.content).toContain("Remote task");
+      expect(engine.load().sync.server.hashes["projects/alpha.md"]).toBe(await sha(localFile.content));
+      const gone = await engine.localReq("POST", "/notes", { title: "Gone", content: "# Gone" });
+      await engine.localReq("DELETE", `/notes/${gone.id}`);
+      server([{ path: gone.path, hash: await sha("# Gone") }], { [gone.path]: "# Gone" });
+      r = await sync.syncServer({ url: "http://srv", token: "t" });
+      expect(engine.load().notes.some((n: any) => n.path === gone.path)).toBe(false);
+    } finally { globalThis.fetch = realFetch; }
+  });
+
+  it("importVaultFiles treats conflict copies as notes only", () => {
+    reset();
+    const r = engine.importVaultFiles([{ path: "projects/alpha.conflict-dev1.md", content: "# Alpha\n\n- [ ] Sneaky ^oc-sneak123\n" }]);
+    expect(r.projects).toBe(0); expect(r.tasks).toBe(0); expect(r.notes).toBe(1);
+    expect(engine.load().projects).toHaveLength(0);
+    expect(engine.load().notes[0].path).toBe("projects/alpha.conflict-dev1.md");
+  });
+
+  it("plan import accepts the server format (kind, project object, bookedStart)", async () => {
+    reset();
+    const future = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const plan = { kind: "omnicore-plan", version: 1, name: "CCNA", timezone: "Asia/Riyadh", project: { name: "CCNA Study" },
+      weeklyGoal: { label: "Lessons", target: 12, unit: "lessons/week" },
+      habit: { name: "Study habit", template: "coding", config: { dailyTarget: 90 } },
+      tasks: [
+        { title: "Day 1 lesson", dueDate: future, dueTime: "21:30", priority: 2, tags: ["lesson"], note: "Learned:",
+          bookedStart: { date: future, time: "19:00", timezone: "Asia/Riyadh", sessionMinutes: 50, trigger: "After dinner", firstStep: "Open video" } },
+        { title: "Other project task", project: "Side", bookedStart: { date: "2020-01-01", time: "09:00" } },
+      ],
+      notes: [{ title: "Plan note", content: "# Plan note\nhello" }] };
+    const preview = await engine.localReq("POST", "/plan/preview", plan);
+    expect(preview.preview.project).toBe("CCNA Study");
+    expect(preview.preview.tasks.bookedStarts).toBe(2);
+    const applied = await engine.localReq("POST", "/plan/import", plan);
+    expect(applied.result.tasksCreated).toBe(2);
+    expect(applied.result.bookedStartsSet).toBe(1);
+    expect(applied.result.bookedStartsSkippedPast).toBe(1);
+    const task = engine.load().tasks.find((t: any) => t.title === "Day 1 lesson");
+    expect(task.projectSlug).toBe("ccna-study"); expect(task.tags).toEqual(["lesson"]);
+    expect(task.remarks[0].text).toBe("Learned:");
+    expect(engine.load().plans[task.id].startAt).toBe(`${future}T16:00:00.000Z`);
+    expect(engine.load().plans[task.id].triggerText).toBe("After dinner");
+    expect(engine.load().habits[0].config.dailyTarget).toBe(90);
+    const again = await engine.localReq("POST", "/plan/import", plan);
+    expect(again.result.tasksCreated).toBe(0);
+    await expect(engine.localReq("POST", "/plan/import", { ...plan, kind: "other" })).rejects.toMatchObject({ status: 400 });
+    await expect(engine.localReq("POST", "/plan/import", { kind: "omnicore-plan", version: 1, name: "X", project: { name: "X" },
+      tasks: [{ title: "Bad", bookedStart: { date: "2026-02-30", time: "09:00" } }] })).rejects.toMatchObject({ status: 400 });
+    const format = await engine.localReq("GET", "/plan/format");
+    expect(format.example.kind).toBe("omnicore-plan");
+    expect(format.example.project).toEqual({ name: "My project" });
+    expect(format.example.tasks[0].bookedStart.time).toBe("19:00");
+  });
+});

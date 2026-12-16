@@ -28,6 +28,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
   const navigate = useNavigate();
   const { open: openTask } = useOpenTask();
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const ai = useQuery({ queryKey: ["ai"], queryFn: api.ai, staleTime: 60_000, refetchInterval: 120_000 });
   const canAsk = !!ai.data?.features.ask;
   const results = useQuery({ queryKey: ["search", q], queryFn: () => api.search(q), enabled: open && mode === "search" && q.trim().length >= 2 });
@@ -82,6 +83,11 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
     return [...tasks, ...notes, ...rel, ...pages];
   }, [q, dq, mode, results.data, related.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Arrow-key selection must stay visible inside the scrolling list.
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [sel, items.length]);
+
   if (!open) return null;
   const pick = (i: number) => {
     items[i]?.run();
@@ -98,8 +104,8 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
   };
 
   return (
-    <div className={inline ? "px-4 pt-4" : "fixed inset-0 z-50 flex items-start justify-center bg-[var(--tg-overlay)] px-4 pt-[12vh]"} onMouseDown={(e) => !inline && e.target === e.currentTarget && onClose()}>
-      <div role={inline ? "search" : "dialog"} aria-modal={inline ? undefined : true} aria-label="Search and ask" className={`anim-in w-full overflow-hidden rounded-[18px] bg-panel ${inline ? "" : "max-w-xl shadow-2xl"}`} style={{ boxShadow: "var(--tg-ring)" }}>
+    <div className={inline ? "px-4 pt-4" : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-[var(--tg-overlay)] px-4 pb-4 pt-[min(12vh,48px)]"} onMouseDown={(e) => !inline && e.target === e.currentTarget && onClose()}>
+      <div role={inline ? "search" : "dialog"} aria-modal={inline ? undefined : true} aria-label="Search and ask" className={`anim-in flex max-h-[calc(100dvh-64px)] w-full flex-col overflow-hidden rounded-[18px] bg-panel ${inline ? "" : "max-w-xl shadow-2xl"}`} style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
           {mode === "ask" ? <Sparkles size={16} className="text-accent" aria-hidden /> : <Search size={16} className="text-muted" aria-hidden />}
           <label htmlFor="palette" className="sr-only">{mode === "ask" ? "Ask a question about your notes" : "Search tasks, notes and pages"}</label>
@@ -127,7 +133,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
               if (e.key === "Enter") pick(sel);
             }}
             placeholder={mode === "ask" ? "Ask your notes… e.g. why did we replace the core switch?" : "Search tasks and notes, or jump to a page…"}
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-faint"
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
@@ -146,7 +152,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
         {mode === "ask" ? (
           <AskPanel q={q} state={asking} onSubmit={submitAsk} onOpen={openSource} />
         ) : (
-          <ul id="palette-list" role="listbox" className="m-0 max-h-[50vh] list-none overflow-y-auto p-1.5">
+          <ul ref={list} id="palette-list" role="listbox" className="m-0 min-h-0 max-h-[50vh] flex-1 list-none overflow-y-auto overscroll-contain p-1.5">
             {items.map((it, i) => (
               <Fragment key={it.key}>
                 {it.group && items[i - 1]?.group !== it.group && (
@@ -211,7 +217,7 @@ function AskPanel({ q, state, onSubmit, onOpen }: { q: string; state: UseMutatio
         <p className="m-0">Answers come only from your notes and tasks, with links to the sources.</p>
         <p className="m-0 mt-2 text-xs text-faint">Try “what's blocking the VLAN migration?” or “switch tasks from last quarter”.</p>
         {q.trim().length >= 3 && (
-          <button type="button" onClick={onSubmit} className="mt-3 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
+          <button type="button" onClick={onSubmit} className="mt-3 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg">
             Ask ↵
           </button>
         )}
@@ -224,7 +230,7 @@ function AskPanel({ q, state, onSubmit, onOpen }: { q: string; state: UseMutatio
   const shown = r.sources.filter((s) => r.cited.includes(s.n));
   const list = shown.length ? shown : r.sources.slice(0, 3);
   return (
-    <div className="max-h-[56vh] overflow-y-auto px-5 py-4" aria-live="polite">
+    <div className="min-h-0 max-h-[56vh] flex-1 overflow-y-auto overscroll-contain px-5 py-4" aria-live="polite">
       <p className="m-0 whitespace-pre-wrap text-[14px] leading-relaxed text-fg">
         {parts.map((p, i) => {
           const m = p.match(/^\[(\d{1,2})\]$/);

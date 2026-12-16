@@ -66,7 +66,7 @@ export function Breakdown({ task, compact = false }: { task: TaskDetail; compact
       ))}
       {add.isError && <p className="m-0 text-xs text-warn" role="alert">{aiErrorText(add.error)}</p>}
       <div className="flex flex-wrap gap-2 pt-1">
-        <button type="button" disabled={!chosen.length || add.isPending} onClick={() => add.mutate(chosen)} className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-50">
+        <button type="button" disabled={!chosen.length || add.isPending} onClick={() => add.mutate(chosen)} className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-fg disabled:opacity-50">
           {add.isPending ? "Adding…" : `Add ${chosen.length} subtask${chosen.length === 1 ? "" : "s"}`}
         </button>
         <button type="button" disabled={suggest.isPending} onClick={() => suggest.mutate()} className="rounded-lg border border-line-strong px-3 py-1.5 text-[13px] text-fg-2 hover:text-fg">

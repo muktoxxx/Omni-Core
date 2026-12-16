@@ -126,3 +126,109 @@ describe("custom pickers (v0.8.41)", () => {
     expect(ui).toContain("Math.min(Math.max(r.width, 220), 420,");
   });
 });
+
+describe("sheet / explain / time-column classes", () => {
+  const ui = read("../../web/src/app/ui.tsx");
+  it("Sheet focuses once on mount, not on every inline-onClose render", () => {
+    expect(ui).toContain("const closeRef = useRef(onClose)");
+    expect(ui).toMatch(/Mount\/unmount only[\s\S]{0,200}\}, \[\]\);/);
+    expect(ui).not.toContain("}, [onClose]);");
+  });
+  it("only the top Sheet answers Escape and traps Tab", () => {
+    expect(ui).toContain("sheetStack[sheetStack.length - 1] !== id");
+    expect(ui).toContain('e.key === "Tab"');
+    expect(ui).toContain("sheetStack.splice(i, 1)");
+    // Select's Escape closes the listbox only, not the Sheet under it.
+    expect(ui).toContain('e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }');
+  });
+  it("TimeColumns centre once on mount, container-local, no scrollIntoView/refocus", () => {
+    const time = ui.slice(ui.indexOf("function TimeColumn"), ui.indexOf("interface FieldProps"));
+    expect(time).not.toContain(".scrollIntoView(");
+    expect(time).not.toContain(".focus(");
+    expect(time).toContain("el.scrollTop +=");
+    expect(time).toMatch(/Mount only[\s\S]{0,200}\}, \[\]\);/);
+  });
+  it("Explain clamps into the viewport and closes on outside/Escape/resize", () => {
+    const ex = ui.slice(ui.indexOf("export function Explain"), ui.indexOf("/** Round check box"));
+    expect(ex).toContain("window.innerWidth - pop.offsetWidth - 8");
+    expect(ex).toContain("max-w-[calc(100vw-16px)]");
+    expect(ex).toContain('"pointerdown"');
+    expect(ex).toContain('window.addEventListener("keydown", onKey, true)');
+    expect(ex).toContain("e.stopPropagation()");
+  });
+  it("z scale: sheet (40+depth) < palette (50) < select (60) < toast (70)", () => {
+    expect(ui).toContain("zIndex: 40 + Math.min(depth, 9)");
+    expect(read("../../web/src/web/CommandPalette.tsx")).toContain("z-50");
+    expect(ui).toContain("z-[60]");
+    expect(ui).toContain("z-[70]");
+  });
+});
+
+describe("accent contrast + 16px inputs", () => {
+  const css = read("../../web/src/styles.css");
+  const block = (sel: string) => {
+    const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " \\{([^}]*)\\}"));
+    const out: Record<string, string> = {};
+    for (const d of m?.[1].matchAll(/(--tg-[a-z-]+):\s*(#[0-9a-fA-F]{6})/g) ?? []) out[d[1]!] = d[2]!;
+    return out;
+  };
+  const lum = (hex: string) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+  };
+  const ratio = (a: string, b: string) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+  it("every theme x accent combo passes 4.5:1 for its text pairs", () => {
+    for (const dark of [false, true]) {
+      for (const accent of [null, "blue", "teal", "violet", "pink"]) {
+        const t = {
+          ...block(":root"),
+          ...(dark ? block(':root[data-theme="dark"]') : {}),
+          ...(accent ? block(`:root[data-accent="${accent}"]`) : {}),
+          ...(dark && accent ? block(`:root[data-theme="dark"][data-accent="${accent}"]`) : {}),
+        };
+        const where = `${dark ? "dark" : "light"}/${accent ?? "default"}`;
+        // Each accent names its own foreground (no inherited ivory/white).
+        if (accent) expect(block(`:root[data-accent="${accent}"]`)["--tg-accent-fg"], where).toBeTruthy();
+        expect(ratio(t["--tg-accent-fg"]!, t["--tg-accent"]!), `${where} accent-fg/accent`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t["--tg-link"]!, t["--tg-accent-soft"]!), `${where} link/soft`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t["--tg-link"]!, t["--tg-section"]!), `${where} link/section`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t["--tg-hint"]!, t["--tg-section"]!), `${where} hint/section`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(t["--tg-fg"]!, t["--tg-bg"]!), `${where} fg/bg`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+  it("no text-white on accent anywhere; accent-fg token is mapped", () => {
+    expect(css).toContain("--color-accent-fg: var(--tg-accent-fg);");
+    for (const f of ["../../web/src/web/CommandPalette.tsx", "../../web/src/web/Breakdown.tsx"])
+      expect(read(f), f).not.toContain("text-white");
+  });
+  it("shared 16px form controls on touch (no focus zoom)", () => {
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^}]*font-size: 16px;/s);
+    expect(css).toContain("textarea, select");
+  });
+});
+
+describe("standalone attrs + palette overflow", () => {
+  it("standalone inputs carry name/keyboard/no-mangle attrs and 16px text", () => {
+    const s = read("../../web/src/app/StandaloneSection.tsx");
+    expect(s).toContain("text-[16px]");
+    for (const id of ["sync-server", "sync-token", "drive-client", "ai-url", "ai-model", "ai-key"]) {
+      const line = s.split("\n").find((l) => l.includes(`id="${id}"`))!;
+      expect(line, id).toContain(`name="${id}"`);
+      expect(line, id).toContain("{...noMangle}");
+    }
+    expect(s.match(/inputMode="url"/g)).toHaveLength(2);
+    expect(s).toContain('autoCapitalize: "none"');
+  });
+  it("palette panel is viewport-capped with internal scroll; selection stays visible", () => {
+    const s = read("../../web/src/web/CommandPalette.tsx");
+    expect(s).toContain("max-h-[calc(100dvh-64px)]");
+    expect(s).toContain("overscroll-contain");
+    expect(s).toContain("list.current?.querySelector('[aria-selected=\"true\"]')?.scrollIntoView");
+    expect(s).toContain("text-[16px]");
+  });
+});

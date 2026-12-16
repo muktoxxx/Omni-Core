@@ -17,6 +17,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -24,6 +26,7 @@ import androidx.core.content.FileProvider;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -77,6 +80,11 @@ public class OmniNativePlugin extends Plugin {
     public static final String LAUNCH_PREFS = "omnicore_launch";
     public static final String CONNECTION_PREFS = "omnicore_connection";
 
+    /** getLongVersionCode() is API 28+; minSdk is 26, so guard it. */
+    static long versionCodeOf(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
     /** Installed APK version, so Settings can compare app vs latest release. */
     @PluginMethod
     public void getAppInfo(PluginCall call) {
@@ -85,7 +93,7 @@ public class OmniNativePlugin extends Plugin {
             android.content.pm.PackageInfo info = getContext().getPackageManager()
                 .getPackageInfo(getContext().getPackageName(), 0);
             ret.put("version", info.versionName);
-            ret.put("versionCode", info.getLongVersionCode());
+            ret.put("versionCode", versionCodeOf(info));
         } catch (Exception e) {
             ret.put("version", "");
         }
@@ -237,6 +245,43 @@ public class OmniNativePlugin extends Plugin {
         else call.reject("Microphone permission was not granted.");
     }
 
+    // Active speech session, touched only on the UI thread (recognizer
+    // callbacks, cancelSpeech and the timeout all run there).
+    private SpeechRecognizer activeRecognizer;
+    private PluginCall activeSpeechCall;
+    private final Handler speechHandler = new Handler(Looper.getMainLooper());
+    private Runnable speechTimeout;
+
+    /** Stop listening now; the pending startSpeech call rejects as cancelled. */
+    @PluginMethod
+    public void cancelSpeech(PluginCall call) {
+        if (getActivity() == null) {
+            JSObject ret = new JSObject(); ret.put("cancelled", false); call.resolve(ret); return;
+        }
+        getActivity().runOnUiThread(() -> {
+            boolean cancelled = activeSpeechCall != null;
+            if (cancelled) {
+                PluginCall pending = activeSpeechCall;
+                SpeechRecognizer recognizer = detachSpeech();
+                if (recognizer != null) {
+                    try { recognizer.cancel(); } catch (Exception ignored) {}
+                    try { recognizer.destroy(); } catch (Exception ignored) {}
+                }
+                pending.reject("Speech recognition was cancelled.", "speech_cancelled");
+            }
+            JSObject ret = new JSObject(); ret.put("cancelled", cancelled); call.resolve(ret);
+        });
+    }
+
+    /** Clear the active session + timeout; returns the recognizer to tear down. UI thread only. */
+    private SpeechRecognizer detachSpeech() {
+        SpeechRecognizer recognizer = activeRecognizer;
+        activeRecognizer = null;
+        activeSpeechCall = null;
+        if (speechTimeout != null) { speechHandler.removeCallbacks(speechTimeout); speechTimeout = null; }
+        return recognizer;
+    }
+
     private void listen(final PluginCall call) {
         final Context ctx = getContext();
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
@@ -244,46 +289,85 @@ public class OmniNativePlugin extends Plugin {
             return;
         }
         final String language = call.getString("language", Locale.getDefault().toLanguageTag());
+        // Some recognizers never call back (no onError, no onResults), which
+        // would hang the caller's promise forever; bound the wait.
+        Integer timeoutOpt = call.getInt("timeoutMs", 30_000);
+        final long timeoutMs = Math.max(5_000L, Math.min(120_000L, timeoutOpt == null ? 30_000L : timeoutOpt.longValue()));
         if (getActivity() == null) { call.reject("Speech recognition is not available right now."); return; }
-        final java.util.concurrent.atomic.AtomicBoolean settled = new java.util.concurrent.atomic.AtomicBoolean(false);
         getActivity().runOnUiThread(() -> {
+          // A second start supersedes the first instead of leaking it.
+          if (activeSpeechCall != null) {
+              PluginCall pending = activeSpeechCall;
+              SpeechRecognizer old = detachSpeech();
+              if (old != null) {
+                  try { old.cancel(); } catch (Exception ignored) {}
+                  try { old.destroy(); } catch (Exception ignored) {}
+              }
+              pending.reject("Speech recognition was cancelled.", "speech_cancelled");
+          }
+          final SpeechRecognizer recognizer;
           try {
-            final SpeechRecognizer recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onResults(Bundle results) {
-                    if (!settled.compareAndSet(false, true)) return;
-                    ArrayList<String> heard = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    recognizer.destroy();
-                    if (heard != null && !heard.isEmpty() && !heard.get(0).trim().isEmpty()) {
-                        JSObject ret = new JSObject();
-                        ret.put("transcript", heard.get(0).trim());
-                        call.resolve(ret);
-                    } else {
-                        call.reject("I didn't catch that — try again.");
-                    }
-                }
-                @Override public void onError(int error) {
-                    if (!settled.compareAndSet(false, true)) return;
-                    recognizer.destroy();
-                    call.reject("Speech recognition failed (error " + error + ").");
-                }
-                @Override public void onReadyForSpeech(Bundle params) {}
-                @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float rmsdB) {}
-                @Override public void onBufferReceived(byte[] buffer) {}
-                @Override public void onEndOfSpeech() {}
-                @Override public void onPartialResults(Bundle partialResults) {}
-                @Override public void onEvent(int eventType, Bundle params) {}
-            });
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            recognizer.startListening(intent);
+            recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
           } catch (Exception e) {
-            if (settled.compareAndSet(false, true)) call.reject("Speech recognition failed to start.");
+            call.reject("Speech recognition failed to start.");
+            return;
+          }
+          activeRecognizer = recognizer;
+          activeSpeechCall = call;
+          speechTimeout = () -> {
+              if (activeSpeechCall != call) return;
+              SpeechRecognizer r = detachSpeech();
+              if (r != null) {
+                  try { r.cancel(); } catch (Exception ignored) {}
+                  try { r.destroy(); } catch (Exception ignored) {}
+              }
+              call.reject("Speech recognition timed out.", "speech_timeout");
+          };
+          speechHandler.postDelayed(speechTimeout, timeoutMs);
+          recognizer.setRecognitionListener(new RecognitionListener() {
+              @Override public void onResults(Bundle results) {
+                  if (activeSpeechCall != call) return;
+                  SpeechRecognizer r = detachSpeech();
+                  if (r != null) { try { r.destroy(); } catch (Exception ignored) {} }
+                  ArrayList<String> heard = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                  if (heard != null && !heard.isEmpty() && !heard.get(0).trim().isEmpty()) {
+                      JSObject ret = new JSObject();
+                      ret.put("transcript", heard.get(0).trim());
+                      call.resolve(ret);
+                  } else {
+                      call.reject("I didn't catch that — try again.");
+                  }
+              }
+              @Override public void onError(int error) {
+                  if (activeSpeechCall != call) return;
+                  SpeechRecognizer r = detachSpeech();
+                  if (r != null) { try { r.destroy(); } catch (Exception ignored) {} }
+                  // ERROR_CLIENT (5) is what our own cancel() reports; the
+                  // cancel path already settled, so this is a real failure.
+                  call.reject("Speech recognition failed (error " + error + ").");
+              }
+              @Override public void onReadyForSpeech(Bundle params) {}
+              @Override public void onBeginningOfSpeech() {}
+              @Override public void onRmsChanged(float rmsdB) {}
+              @Override public void onBufferReceived(byte[] buffer) {}
+              @Override public void onEndOfSpeech() {}
+              @Override public void onPartialResults(Bundle partialResults) {}
+              @Override public void onEvent(int eventType, Bundle params) {}
+          });
+          try {
+              Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+              intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+              intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+              intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+              recognizer.startListening(intent);
+          } catch (Exception e) {
+              if (activeSpeechCall == call) {
+                  SpeechRecognizer r = detachSpeech();
+                  if (r != null) { try { r.destroy(); } catch (Exception ignored) {} }
+                  call.reject("Speech recognition failed to start.");
+              }
           }
         });
     }
@@ -406,18 +490,125 @@ public class OmniNativePlugin extends Plugin {
     // ---- In-app APK update: download in background, install without a browser ----
     private File updateDir() { File d = new File(getContext().getCacheDir(), "updates"); d.mkdirs(); return d; }
 
+    /** A rejected update, with a stable code the UI can branch on. */
+    private static final class UpdateException extends Exception {
+        final String code;
+        UpdateException(String code, String message) { super(message); this.code = code; }
+    }
+
+    /** JSON numbers arrive as Integer or Long depending on magnitude. */
+    private static long optLong(PluginCall call, String... names) {
+        for (String name : names) {
+            Long l = call.getLong(name);
+            if (l != null) return l;
+            Integer i = call.getInt(name);
+            if (i != null) return i.longValue();
+            Double d = call.getDouble(name);
+            if (d != null) return d.longValue();
+        }
+        return 0L;
+    }
+
+    /**
+     * Verify a downloaded APK before it is offered for install: it must parse,
+     * be this app's package, and be newer than the installed build. A file
+     * that fails any of those is damaged/wrong and rejects with its own code
+     * — it must never be reported as a signature mismatch, which sends the
+     * user down the uninstall/reinstall path for a merely corrupt download.
+     * Only a parseable, same-package, newer APK signed with a different key
+     * resolves with signatureMatch=false (the guided-reinstall case).
+     */
+    private JSObject verifyUpdate(File apk) throws UpdateException {
+        if (apk == null || !apk.isFile() || apk.length() == 0) {
+            throw new UpdateException("update_corrupt",
+                "The downloaded update is damaged. Download it again.");
+        }
+        PackageManager pm = getContext().getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (archive == null || archive.packageName == null) {
+            throw new UpdateException("update_corrupt",
+                "The downloaded update is damaged. Download it again.");
+        }
+        if (!getContext().getPackageName().equals(archive.packageName)) {
+            throw new UpdateException("update_wrong_package",
+                "That download is not an OmniCore update.");
+        }
+        PackageInfo installed;
+        try {
+            installed = pm.getPackageInfo(getContext().getPackageName(), flags);
+        } catch (Exception e) {
+            throw new UpdateException("update_unverifiable",
+                "Could not verify the downloaded update.");
+        }
+        long archiveCode = versionCodeOf(archive);
+        long installedCode = versionCodeOf(installed);
+        if (archiveCode <= installedCode) {
+            throw new UpdateException("update_not_newer",
+                "That download is not newer than the installed app.");
+        }
+        Set<String> archiveCerts = certs(archive);
+        if (archiveCerts.isEmpty()) {
+            throw new UpdateException("update_corrupt",
+                "The downloaded update is damaged. Download it again.");
+        }
+        JSObject ret = new JSObject();
+        ret.put("path", apk.getAbsolutePath());
+        ret.put("version", archive.versionName == null ? "" : archive.versionName);
+        ret.put("versionCode", archiveCode);
+        ret.put("currentVersionCode", installedCode);
+        ret.put("packageName", archive.packageName);
+        ret.put("size", apk.length());
+        ret.put("signatureMatch", archiveCerts.equals(certs(installed)));
+        ret.put("canInstall", Build.VERSION.SDK_INT < 26 || pm.canRequestPackageInstalls());
+        return ret;
+    }
+
+    /**
+     * The only installable path is an .apk directly inside the update cache
+     * dir — never an arbitrary path the web layer hands us (canonical
+     * comparison, so ".." and symlinks pointing out are rejected too).
+     */
+    private File confinedUpdateFile(String path) throws UpdateException {
+        try {
+            if (path == null || path.isEmpty()) {
+                throw new UpdateException("update_missing",
+                    "The downloaded update is gone. Download it again.");
+            }
+            File dir = updateDir().getCanonicalFile();
+            File apk = new File(path).getCanonicalFile();
+            if (!dir.equals(apk.getParentFile()) || !apk.getName().endsWith(".apk")) {
+                throw new UpdateException("update_path_invalid",
+                    "That file is not a downloaded OmniCore update.");
+            }
+            if (!apk.isFile()) {
+                throw new UpdateException("update_missing",
+                    "The downloaded update is gone. Download it again.");
+            }
+            return apk;
+        } catch (UpdateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new UpdateException("update_path_invalid",
+                "That file is not a downloaded OmniCore update.");
+        }
+    }
+
     @PluginMethod
     public void downloadUpdate(PluginCall call) {
         final String url = call.getString("url", "");
         String name = call.getString("name", "omnicore-update.apk");
         if (!name.endsWith(".apk")) name = "omnicore-update.apk";
         final String fileName = new File(name).getName();
+        final long expectedSize = optLong(call, "expectedSize", "size");
         new Thread(() -> {
             HttpURLConnection conn = null;
+            File part = null;
             try {
                 URL u = new URL(url);
                 String host = u.getHost();
-                if (!"https".equals(u.getProtocol()) || !(host.equals("github.com") || host.endsWith(".githubusercontent.com")))
+                if (!"https".equals(u.getProtocol()) || host == null
+                        || !(host.equals("github.com") || host.endsWith(".githubusercontent.com")))
                     { call.reject("Update download must come from GitHub over https."); return; }
                 conn = (HttpURLConnection) u.openConnection();
                 conn.setInstanceFollowRedirects(true);
@@ -425,47 +616,59 @@ public class OmniNativePlugin extends Plugin {
                 conn.setRequestProperty("User-Agent", "OmniCore-Android");
                 if (conn.getResponseCode() != 200) { call.reject("Download failed (HTTP " + conn.getResponseCode() + ")."); return; }
                 long total = conn.getContentLengthLong();
-                File part = new File(updateDir(), fileName + ".part");
+                if (expectedSize > 0 && total > 0 && expectedSize != total) {
+                    call.reject("The update download size does not match the release. Try again.",
+                        "update_size_mismatch");
+                    return;
+                }
+                long limit = Math.max(expectedSize, total);
+                part = new File(updateDir(), fileName + ".part");
                 File dest = new File(updateDir(), fileName);
                 long done = 0; int lastPct = -1;
                 try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(part)) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) > 0) {
                         out.write(buf, 0, n); done += n;
+                        if (limit > 0 && done > limit) {
+                            throw new UpdateException("update_size_mismatch",
+                                "The update download size does not match the release. Try again.");
+                        }
                         int pct = total > 0 ? (int) (done * 100 / total) : -1;
                         if (pct != lastPct) { lastPct = pct;
                             JSObject ev = new JSObject(); ev.put("percent", pct); ev.put("downloaded", done); ev.put("total", total);
                             notifyListeners("updateProgress", ev);
                         }
                     }
+                    out.flush();
                 }
-                if (dest.exists()) dest.delete();
-                if (!part.renameTo(dest)) { call.reject("Could not save the downloaded update."); return; }
-                call.resolve(apkInfo(dest));
-            } catch (Exception e) { call.reject("Download failed. Check your connection and try again."); }
-            finally { if (conn != null) conn.disconnect(); }
+                // Truncated/overlong body: not an installable update, and not
+                // a signature problem either.
+                if (done == 0 || part.length() != done
+                        || (total > 0 && done != total)
+                        || (expectedSize > 0 && done != expectedSize)) {
+                    throw new UpdateException("update_size_mismatch",
+                        "The update download was incomplete. Download it again.");
+                }
+                // Verify the .part before it becomes the installable file, so
+                // a corrupt/wrong/downgrade download never replaces a good one.
+                JSObject info = verifyUpdate(part);
+                if (!part.renameTo(dest)) {
+                    throw new UpdateException("update_unverifiable",
+                        "Could not save the downloaded update.");
+                }
+                part = null; // renamed; nothing to clean up
+                info.put("path", dest.getAbsolutePath());
+                call.resolve(info);
+            } catch (UpdateException e) {
+                if (part != null) part.delete();
+                call.reject(e.getMessage(), e.code);
+            } catch (Exception e) {
+                if (part != null) part.delete();
+                call.reject("Download failed. Check your connection and try again.");
+            } finally { if (conn != null) conn.disconnect(); }
         }).start();
     }
 
-    private JSObject apkInfo(File apk) {
-        JSObject ret = new JSObject();
-        ret.put("path", apk.getAbsolutePath());
-        PackageManager pm = getContext().getPackageManager();
-        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-        PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
-        boolean match = false; String version = "";
-        if (archive != null) {
-            version = archive.versionName == null ? "" : archive.versionName;
-            try {
-                PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(), flags);
-                match = certs(archive).equals(certs(installed)) && !certs(archive).isEmpty();
-            } catch (Exception ignored) {}
-        }
-        ret.put("version", version);
-        ret.put("signatureMatch", match);
-        ret.put("canInstall", Build.VERSION.SDK_INT < 26 || getContext().getPackageManager().canRequestPackageInstalls());
-        return ret;
-    }
     private Set<String> certs(PackageInfo info) {
         Set<String> out = new HashSet<>();
         Signature[] sigs = null;
@@ -483,8 +686,21 @@ public class OmniNativePlugin extends Plugin {
 
     @PluginMethod
     public void installUpdate(PluginCall call) {
-        File apk = new File(call.getString("path", ""));
-        if (!apk.exists()) { call.reject("The downloaded update is gone. Download it again."); return; }
+        final File apk;
+        try {
+            apk = confinedUpdateFile(call.getString("path", ""));
+            JSObject info = verifyUpdate(apk);
+            if (!Boolean.TRUE.equals(info.getBoolean("signatureMatch"))) {
+                // Different signing key: the guided reinstall path owns this,
+                // the system installer would only fail over the top.
+                call.reject("This update is signed with a different key than the installed app.",
+                    "update_signature_mismatch");
+                return;
+            }
+        } catch (UpdateException e) {
+            call.reject(e.getMessage(), e.code);
+            return;
+        }
         Context ctx = getContext();
         JSObject ret = new JSObject();
         if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
@@ -505,17 +721,19 @@ public class OmniNativePlugin extends Plugin {
     /** Signature changed: copy APK + connection file to Downloads so they survive uninstall. */
     @PluginMethod
     public void prepareReinstall(PluginCall call) {
-        final File apk = new File(call.getString("path", ""));
+        final String requestedPath = call.getString("path", "");
         new Thread(() -> {
             try {
-                if (!apk.exists()) { call.reject("The downloaded update is gone. Download it again."); return; }
+                File apk = confinedUpdateFile(requestedPath);
+                verifyUpdate(apk); // parseable, same package, newer; key may differ
                 String where = copyToDownloads(apk);
                 SharedPreferences p = getContext().getSharedPreferences(CONNECTION_PREFS, Context.MODE_PRIVATE);
                 JSONObject json = new JSONObject();
                 json.put("server", p.getString("server", "")); json.put("token", p.getString("token", ""));
                 writeToDownloads("omnicore-connection.json", "application/json", json.toString().getBytes("UTF-8"));
                 JSObject ret = new JSObject(); ret.put("where", where); ret.put("apkName", apk.getName()); call.resolve(ret);
-            } catch (Exception e) { call.reject("Could not copy the update to Downloads."); }
+            } catch (UpdateException e) { call.reject(e.getMessage(), e.code); }
+            catch (Exception e) { call.reject("Could not copy the update to Downloads."); }
         }).start();
     }
     /**
@@ -573,39 +791,99 @@ public class OmniNativePlugin extends Plugin {
     }
 
     private String writeToDownloads(String name, String mime, byte[] bytes) throws Exception {
+        return writeToDownloads(name, mime, new ByteArrayInputStream(bytes));
+    }
+
+    /**
+     * Write to Downloads without ever destroying the previous copy first:
+     * the new file is written complete (IS_PENDING on API 29+, a temp file
+     * before that) and only then replaces the old one, so a failed or
+     * interrupted write leaves the last good copy — e.g. the connection
+     * backup a reinstall restore depends on — intact and readable.
+     */
+    private String writeToDownloads(String name, String mime, InputStream source) throws Exception {
         Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver resolver = ctx.getContentResolver();
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, name);
             values.put(MediaStore.Downloads.MIME_TYPE, mime);
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-            ContentResolver resolver = ctx.getContentResolver();
-            // Replace our previous copy instead of piling up
-            // "omnicore-connection (1).json" duplicates that a later restore
-            // might read stale. Only rows this install owns are visible.
+            // Pending: invisible to other apps (and to our own restore
+            // lookup by name) until the write has fully landed.
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("insert failed");
+            try {
+                try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+                    if (out == null) throw new Exception("no output stream");
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = source.read(buf)) > 0) out.write(buf, 0, n);
+                    out.flush();
+                }
+                ContentValues publish = new ContentValues();
+                publish.put(MediaStore.Downloads.IS_PENDING, 0);
+                if (resolver.update(uri, publish, null, null) < 1) throw new Exception("publish failed");
+            } catch (Exception e) {
+                // Roll back only the new partial row; the old copy stays.
+                try { resolver.delete(uri, null, null); } catch (Exception ignored) {}
+                throw e;
+            }
+            // New copy is complete and published: now drop older duplicates
+            // (only rows this install owns are visible) so a later restore
+            // cannot read a stale one, then reclaim the exact display name
+            // if MediaStore uniquified ours to "name (1).ext" on insert.
+            String newId = uri.getLastPathSegment();
             try (android.database.Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     new String[] { MediaStore.Downloads._ID },
                     MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { name }, null)) {
-                while (c != null && c.moveToNext())
-                    resolver.delete(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                        String.valueOf(c.getLong(0))), null, null);
+                while (c != null && c.moveToNext()) {
+                    String id = String.valueOf(c.getLong(0));
+                    if (!id.equals(newId)) {
+                        resolver.delete(Uri.withAppendedPath(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, id), null, null);
+                    }
+                }
             } catch (Exception ignored) {}
-            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (uri == null) throw new Exception("insert failed");
-            try (OutputStream out = resolver.openOutputStream(uri)) { out.write(bytes); }
-            return "Downloads/" + name;
+            try {
+                ContentValues rename = new ContentValues();
+                rename.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                resolver.update(uri, rename, null, null);
+            } catch (Exception ignored) { /* published copy still exists */ }
+            // Report the name MediaStore actually kept, not the one we asked for.
+            String actual = name;
+            try (android.database.Cursor c = resolver.query(uri,
+                    new String[] { MediaStore.Downloads.DISPLAY_NAME }, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) actual = c.getString(0);
+            } catch (Exception ignored) {}
+            return "Downloads/" + actual;
         }
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        dir.mkdirs(); File f = new File(dir, name);
-        try (OutputStream out = new FileOutputStream(f)) { out.write(bytes); }
-        return f.getAbsolutePath();
+        dir.mkdirs();
+        File dest = new File(dir, name);
+        File temp = new File(dir, name + ".tmp-" + System.currentTimeMillis());
+        try {
+            try (OutputStream out = new FileOutputStream(temp)) {
+                byte[] buf = new byte[65536]; int n;
+                while ((n = source.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+            }
+            File backup = new File(dir, name + ".bak-" + System.currentTimeMillis());
+            boolean movedOld = dest.exists() && dest.renameTo(backup);
+            if (!temp.renameTo(dest)) {
+                if (movedOld) backup.renameTo(dest); // restore the last good copy
+                throw new Exception("could not move the file into Downloads");
+            }
+            if (movedOld) backup.delete();
+            return dest.getAbsolutePath();
+        } finally {
+            if (temp.exists()) temp.delete();
+        }
     }
     private String copyToDownloads(File apk) throws Exception {
+        // Streamed: an APK must not be loaded whole into memory.
         try (InputStream in = new FileInputStream(apk)) {
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[65536]; int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return writeToDownloads(apk.getName(), "application/vnd.android.package-archive", bos.toByteArray());
+            return writeToDownloads(apk.getName(), "application/vnd.android.package-archive", in);
         }
     }
     private String readFromDownloads(String name) throws Exception {

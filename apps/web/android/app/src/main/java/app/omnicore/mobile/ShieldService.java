@@ -67,17 +67,22 @@ public class ShieldService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // startForegroundService() obliges us to call startForeground()
+        // promptly on EVERY start — including a stop request and a restart
+        // with no live session. Stopping first is what throws
+        // ForegroundServiceDidNotStartInTimeException, so promote first,
+        // then decide whether there is anything to guard.
+        startForegroundWithNotification();
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             ShieldStore.endSession(this);
-            stopSelf();
+            stopGuarding();
             return START_NOT_STICKY;
         }
         if (!ShieldStore.sessionActive(this)) {
             // Started (or restarted by the system) with no live session: nothing to guard.
-            stopSelf();
+            stopGuarding();
             return START_NOT_STICKY;
         }
-        startForegroundWithNotification();
         if (!polling) {
             polling = true;
             handler.post(poll);
@@ -116,7 +121,7 @@ public class ShieldService extends Service {
     private void tick() {
         if (!ShieldStore.sessionActive(this)) {
             ShieldStore.endSession(this);
-            stopSelf();
+            stopGuarding();
             return;
         }
         long now = System.currentTimeMillis();
@@ -174,6 +179,14 @@ public class ShieldService extends Service {
         if (!ShieldStore.hasOverlay(this)) notifyPauseFallback(packageName, intent);
     }
 
+    /** Leave the foreground (removing the notification) and stop. */
+    private void stopGuarding() {
+        polling = false;
+        handler.removeCallbacks(poll);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
     // ------------------------------------------------------------- notification
 
     private void startForegroundWithNotification() {
@@ -187,6 +200,7 @@ public class ShieldService extends Service {
             manager.createNotificationChannel(channel);
         }
         String task = ShieldStore.taskTitle(this);
+        boolean active = ShieldStore.sessionActive(this);
         String ends = DateFormat.getTimeInstance(DateFormat.SHORT)
             .format(new Date(ShieldStore.sessionEndsAt(this)));
         Intent openApp = new Intent(this, MainActivity.class)
@@ -196,9 +210,11 @@ public class ShieldService extends Service {
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_omnicore)
             .setContentTitle(getString(R.string.shield_notification_title))
-            .setContentText(task.isEmpty()
-                ? getString(R.string.shield_notification_text_no_task, ends)
-                : getString(R.string.shield_notification_text, task, ends))
+            .setContentText(!active
+                ? getString(R.string.shield_channel_desc)
+                : task.isEmpty()
+                    ? getString(R.string.shield_notification_text_no_task, ends)
+                    : getString(R.string.shield_notification_text, task, ends))
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -1,5 +1,5 @@
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HelpCircle, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
@@ -66,16 +66,54 @@ export function Group({ title, children, warn, help }: { title: string; children
   );
 }
 
-/** A small (?) that explains something in a sentence, on tap. */
+/** A small (?) that explains something in a sentence, on tap. The note is
+ * clamped inside the viewport (a trigger near the right/bottom edge used to
+ * push it off-screen) and closes on outside tap, Escape or resize — Escape
+ * is captured so it closes the note, not a Sheet underneath it. */
 export function Explain({ text, label = "What's this?" }: { text: string; label?: string }) {
   const [open, setOpen] = useState(false);
+  const [shift, setShift] = useState(0);
+  const [above, setAbove] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    if (!open) return;
+    const root = rootRef.current, pop = popRef.current;
+    if (!root || !pop) return;
+    const r = root.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - pop.offsetWidth - 8));
+    setShift(left - r.left);
+    setAbove(r.bottom + 6 + pop.offsetHeight > window.innerHeight - 8 && r.top > pop.offsetHeight + 14);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      btnRef.current?.focus({ preventScroll: true });
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
   return (
-    <span className="relative inline-flex">
-      <button type="button" aria-label={label} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }} className="inline-flex" style={hint}>
+    <span ref={rootRef} className="relative inline-flex">
+      <button ref={btnRef} type="button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }} className="inline-flex" style={hint}>
         <HelpCircle size={15} aria-hidden />
       </button>
       {open && (
-        <span role="note" className="anim-in absolute left-0 top-6 z-20 w-64 max-w-[80vw] rounded-[12px] px-3 py-2.5 text-[13px] font-normal leading-snug" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
+        <span ref={popRef} id={id} role="note" className={`anim-in absolute z-30 max-h-[60dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto break-words rounded-[12px] px-3 py-2.5 text-[13px] font-normal leading-snug shadow-lg ${above ? "bottom-6" : "top-6"}`} style={{ left: shift, background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
           {text}
         </span>
       )}
@@ -195,25 +233,67 @@ export function Empty({ title, text, children }: { title: string; text: string; 
   );
 }
 
+/** Open Sheets, bottom first. Only the top one answers Escape / traps Tab,
+ * so one Escape closes one layer (a Confirm over a form, a picker over
+ * AddSheet) instead of every Sheet at once. */
+const sheetStack: symbol[] = [];
+let overflowBeforeSheets: string | null = null;
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /** Bottom sheet (phones / Telegram) that becomes a centred dialog on wide screens. */
 export function Sheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: ReactNode }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  // Callers pass inline onClose arrows; depending on its identity re-ran the
+  // mount effect on every render, yanking focus back to the first field
+  // while typing. Keep the latest callback in a ref, focus once on mount.
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; });
+  const [depth] = useState(() => sheetStack.length);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const id = Symbol("sheet");
+    sheetStack.push(id);
+    if (sheetStack.length === 1) {
+      overflowBeforeSheets = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
     const opener = document.activeElement as HTMLElement | null;
-    boxRef.current?.querySelector<HTMLElement>("input, textarea, select, button:not([aria-label='Close'])")?.focus();
-    return () => {
-      window.removeEventListener("keydown", k);
-      document.body.style.overflow = prevOverflow;
-      opener?.focus?.();
+    const box = boxRef.current;
+    (box?.querySelector<HTMLElement>("input:not([disabled]):not([type='hidden']), textarea:not([disabled]), select:not([disabled]), button:not([disabled]):not([aria-label='Close'])") ?? box)?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (sheetStack[sheetStack.length - 1] !== id) return; // not the top sheet
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+      } else if (e.key === "Tab" && box) {
+        const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+        if (!items.length) { e.preventDefault(); box.focus({ preventScroll: true }); return; }
+        const first = items[0]!, last = items[items.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !box.contains(active))) { e.preventDefault(); last.focus({ preventScroll: true }); }
+        else if (!e.shiftKey && (active === last || !box.contains(active))) { e.preventDefault(); first.focus({ preventScroll: true }); }
+      }
     };
-  }, [onClose]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const i = sheetStack.indexOf(id);
+      if (i >= 0) sheetStack.splice(i, 1);
+      if (sheetStack.length === 0 && overflowBeforeSheets !== null) {
+        document.body.style.overflow = overflowBeforeSheets;
+        overflowBeforeSheets = null;
+      }
+      // Hand focus back to the opener, unless focus already moved elsewhere
+      // on purpose (e.g. a toast Undo) or the opener went away with us.
+      const active = document.activeElement as HTMLElement | null;
+      if (opener?.isConnected && !box?.contains(opener) && (!active || active === document.body || box?.contains(active)))
+        opener.focus?.({ preventScroll: true });
+    };
+    // Mount/unmount only: see closeRef note above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <div className="fixed inset-0 z-40 flex flex-col justify-end md:items-center md:justify-center" style={{ background: "var(--tg-overlay)" }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
+    <div className="fixed inset-0 flex flex-col justify-end md:items-center md:justify-center" style={{ background: "var(--tg-overlay)", zIndex: 40 + Math.min(depth, 9) }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 outline-none md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
         <div className="mx-auto h-1 w-10 rounded-full md:hidden" style={{ background: "var(--tg-check)" }} aria-hidden />
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="m-0 min-w-0 flex-1 truncate font-display text-[19px] font-extrabold tracking-tight">{title}</h2>
@@ -276,7 +356,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={{ show }}>
       {children}
       {t && (
-        <div role="status" className="anim-in fixed inset-x-0 z-50 mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(90px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
+        <div role="status" className="anim-in fixed inset-x-0 z-[70] mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(90px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
           <span className="line-clamp-3 min-w-0 flex-1">{t.text}</span>
           {t.undo && (
             <button
@@ -401,7 +481,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
     } else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(shown.length - 1); }
     else if (e.key === "Enter" || (!searchable && e.key === " ")) { e.preventDefault(); pick(shown[active]); }
-    else if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === "Tab") close(false);
     else if (!searchable && e.key.length === 1) {
       const now = Date.now();
@@ -432,7 +512,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
       {open && pos && createPortal(
         <div
           ref={popRef}
-          className="anim-in fixed z-50 flex flex-col overflow-hidden rounded-[14px] p-1.5"
+          className="anim-in fixed z-[60] flex flex-col overflow-hidden rounded-[14px] p-1.5"
           style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "var(--tg-ring), 0 12px 32px rgba(0,0,0,.18)" }}
         >
           {searchable && (
@@ -550,13 +630,25 @@ function Calendar({ value, min, onPick }: { value: string; min?: string; onPick:
   );
 }
 
-function TimeColumns({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [hh, mm] = (value || "09:00").split(":").map(Number);
-  const col = (label: string, count: number, cur: number, pick: (n: number) => void) => (
+function TimeColumn({ label, count, cur, pick }: { label: string; count: number; cur: number; pick: (n: number) => void }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // Centre the selected value once, on mount, by scrolling only this column.
+  // The old inline ref callback re-ran on every render (new identity each
+  // time) and scrollIntoView also scrolled the Sheet/page, so every tap
+  // yanked both columns — and the sheet — back to centre.
+  useEffect(() => {
+    const el = listRef.current;
+    const sel = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !sel) return;
+    const er = el.getBoundingClientRect(), sr = sel.getBoundingClientRect();
+    el.scrollTop += sr.top - er.top - (el.clientHeight - sr.height) / 2;
+    // Mount only: picking a value must not re-scroll or refocus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="text-center text-[12px] font-semibold uppercase tracking-wide" style={hint}>{label}</span>
-      <div className="h-52 overflow-y-auto overscroll-contain rounded-[14px] p-1.5" style={{ background: "var(--tg-secondary)" }} role="listbox" aria-label={label}
-        ref={(el) => { el?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center" }); }}>
+      <div ref={listRef} className="h-52 overflow-y-auto overscroll-contain rounded-[14px] p-1.5" style={{ background: "var(--tg-secondary)" }} role="listbox" aria-label={label}>
         {Array.from({ length: count }, (_, n) => (
           <button key={n} type="button" role="option" aria-selected={n === cur} onClick={() => pick(n)}
             className="flex min-h-11 w-full items-center justify-center rounded-[10px] text-[16px] tabular-nums"
@@ -567,10 +659,14 @@ function TimeColumns({ value, onChange }: { value: string; onChange: (v: string)
       </div>
     </div>
   );
+}
+
+function TimeColumns({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [hh, mm] = (value || "09:00").split(":").map(Number);
   return (
     <div className="mx-auto flex w-full max-w-[320px] gap-3">
-      {col("Hour", 24, hh ?? 9, (n) => onChange(`${pad2(n)}:${pad2(mm ?? 0)}`))}
-      {col("Minute", 60, mm ?? 0, (n) => onChange(`${pad2(hh ?? 9)}:${pad2(n)}`))}
+      <TimeColumn label="Hour" count={24} cur={hh ?? 9} pick={(n) => onChange(`${pad2(n)}:${pad2(mm ?? 0)}`)} />
+      <TimeColumn label="Minute" count={60} cur={mm ?? 0} pick={(n) => onChange(`${pad2(hh ?? 9)}:${pad2(n)}`)} />
     </div>
   );
 }

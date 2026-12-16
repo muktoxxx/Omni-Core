@@ -24,6 +24,7 @@
   --color-muted: var(--tg-hint);
   --color-faint: var(--tg-hint);
   --color-accent: var(--tg-accent);
+  --color-accent-fg: var(--tg-accent-fg);
   --color-accent-soft: var(--tg-link);
   --color-warn: var(--tg-warn);
   --color-warn-line: var(--tg-note-line);
@@ -43,7 +44,7 @@
   --tg-accent: #16233F;
   --tg-accent-fg: #F2EAD8;
   --tg-accent-soft: #e7eaf1;
-  --tg-link: #8a6d2f;
+  --tg-link: #7d6228;
   --tg-danger: #b91c1c;
   --tg-warn: #c2410c;
   --tg-warn-dot: #ea580c;
@@ -86,10 +87,10 @@
   color-scheme: dark;
 }
 :root[data-accent="blue"] { --tg-accent: #2f6feb; --tg-accent-fg: #ffffff; --tg-accent-soft: #e8f0fe; --tg-link: #1f5fd6; }
-:root[data-accent="teal"] { --tg-accent: #0f766e; --tg-accent-soft: #e0f2f1; --tg-link: #0f766e; }
-:root[data-accent="violet"] { --tg-accent: #16233F; --tg-accent-fg: #F2EAD8; --tg-accent-soft: #e7eaf1; --tg-link: #8a6d2f; }
-:root[data-accent="pink"] { --tg-accent: #db2777; --tg-accent-soft: #fde8f1; --tg-link: #be185d; }
-:root[data-theme="dark"][data-accent="blue"] { --tg-accent: #5b8def; --tg-accent-fg: #ffffff; --tg-accent-soft: #233150; --tg-link: #8ab0f5; }
+:root[data-accent="teal"] { --tg-accent: #0f766e; --tg-accent-fg: #ffffff; --tg-accent-soft: #e0f2f1; --tg-link: #0f766e; }
+:root[data-accent="violet"] { --tg-accent: #16233F; --tg-accent-fg: #F2EAD8; --tg-accent-soft: #e7eaf1; --tg-link: #7d6228; }
+:root[data-accent="pink"] { --tg-accent: #db2777; --tg-accent-fg: #ffffff; --tg-accent-soft: #fde8f1; --tg-link: #be185d; }
+:root[data-theme="dark"][data-accent="blue"] { --tg-accent: #5b8def; --tg-accent-fg: #16233F; --tg-accent-soft: #233150; --tg-link: #8ab0f5; }
 :root[data-theme="dark"][data-accent="teal"] { --tg-accent: #2dd4bf; --tg-accent-fg: #0b2a27; --tg-accent-soft: #123532; --tg-link: #5eead4; }
 :root[data-theme="dark"][data-accent="violet"] { --tg-accent: #C6A15B; --tg-accent-fg: #16233F; --tg-accent-soft: #262d42; --tg-link: #d8bc82; }
 :root[data-theme="dark"][data-accent="pink"] { --tg-accent: #f472b6; --tg-accent-fg: #3a0d22; --tg-accent-soft: #3b1a2b; --tg-link: #f9a8d4; }
@@ -136,6 +137,10 @@ input, textarea, select, pre, code, .selectable,
   padding-right: env(safe-area-inset-right, 0px);
 }
 textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 0.8; }
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  textarea, select, [contenteditable]:not([contenteditable="false"]) { font-size: 16px; }
+}
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 

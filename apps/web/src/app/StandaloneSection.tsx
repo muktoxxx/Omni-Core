@@ -5,7 +5,8 @@ import { connectDrive, exportSnapshotJson, importFromServer, importSnapshotJson,
 import { useToast } from "./ui";
 import { Button, Card } from "./ui";
 
-const input = "min-h-11 w-full rounded-[12px] border border-line bg-raised px-3 py-2 text-[15px] text-fg outline-none focus:border-accent";
+const input = "min-h-11 w-full rounded-[12px] border border-line bg-raised px-3 py-2 text-[16px] text-fg outline-none focus:border-accent";
+const noMangle = { autoComplete: "off", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } as const;
 const label = "text-[14px] font-semibold";
 const hint = "m-0 text-[13.5px] leading-snug text-muted";
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "never");
@@ -48,9 +49,9 @@ export function StandaloneSection() {
           <h3 className={label}>Import / sync with your Omni server</h3>
           <p className={hint}>Migration pulls your whole server vault (projects, tasks, notes) onto this device. Sync is two-way Markdown; if both sides changed the same file, the server copy is kept as a visible conflict copy — nothing is silently lost. Last server sync: {when(st.sync.server.lastSyncAt)}{st.sync.server.lastError ? ` · last error: ${st.sync.server.lastError}` : ""}</p>
           <label className={label} htmlFor="sync-server">Server address</label>
-          <input id="sync-server" className={input} placeholder="https://workspace.example.org" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} />
+          <input id="sync-server" name="sync-server" type="text" inputMode="url" {...noMangle} className={input} placeholder="https://workspace.example.org" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} />
           <label className={label} htmlFor="sync-token">API token</label>
-          <input id="sync-token" className={input} type="password" autoComplete="off" placeholder="Token from your server" value={serverToken} onChange={(e) => setServerToken(e.target.value)} />
+          <input id="sync-token" name="sync-token" className={input} type="password" {...noMangle} placeholder="Token from your server" value={serverToken} onChange={(e) => setServerToken(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <Button disabled={!!busy || !serverUrl || !serverToken} onClick={() => void run("import", async () => {
               const r = await importFromServer(cfg());
@@ -65,7 +66,7 @@ export function StandaloneSection() {
           <h3 className={label}>Google Drive sync</h3>
           <p className={hint}>Stores one snapshot in Drive's private app folder (only OmniCore can see it) and merges it on each sync — newest wins per item, conflicts are reported. Needs your Google OAuth web client ID (the one from your Drive backup setup). Last Drive sync: {when(st.sync.drive.lastSyncAt)}{st.sync.drive.lastError ? ` · last error: ${st.sync.drive.lastError}` : ""}</p>
           <label className={label} htmlFor="drive-client">Google OAuth web client ID</label>
-          <input id="drive-client" className={input} placeholder="…apps.googleusercontent.com" value={driveClientId} onChange={(e) => setDriveClientId(e.target.value)} />
+          <input id="drive-client" name="drive-client" type="text" {...noMangle} className={input} placeholder="…apps.googleusercontent.com" value={driveClientId} onChange={(e) => setDriveClientId(e.target.value)} />
           <Button disabled={!!busy || !driveClientId} onClick={() => void run("drive", async () => {
             localStorage.setItem("oc-drive-client", driveClientId.trim());
             await connectDrive(driveClientId.trim());
@@ -86,11 +87,11 @@ export function StandaloneSection() {
           <h3 className={label}>AI (optional)</h3>
           <p className={hint}>Point this at any Ollama-compatible endpoint — Ollama, LM Studio or llama.cpp server on your home network or server (they all speak the same /v1 API). Quick-add parsing works without AI. On-device model: a native llama.cpp build with a downloadable Qwen2.5-1.5B model (~1.1 GB, Apache-2.0) is the planned next phase; it will be slower and hotter than a server model and is not bundled yet — no model download is faked here.</p>
           <label className={label} htmlFor="ai-url">Endpoint address</label>
-          <input id="ai-url" className={input} placeholder="http://192.168.1.10:11434" value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} />
+          <input id="ai-url" name="ai-url" type="text" inputMode="url" {...noMangle} className={input} placeholder="http://192.168.1.10:11434" value={aiUrl} onChange={(e) => setAiUrl(e.target.value)} />
           <label className={label} htmlFor="ai-model">Model</label>
-          <input id="ai-model" className={input} placeholder="llama3.2:3b" value={aiModel} onChange={(e) => setAiModel(e.target.value)} />
+          <input id="ai-model" name="ai-model" type="text" {...noMangle} className={input} placeholder="llama3.2:3b" value={aiModel} onChange={(e) => setAiModel(e.target.value)} />
           <label className={label} htmlFor="ai-key">API key (only if your endpoint needs one)</label>
-          <input id="ai-key" className={input} type="password" autoComplete="off" value={aiKey} onChange={(e) => setAiKey(e.target.value)} />
+          <input id="ai-key" name="ai-key" className={input} type="password" {...noMangle} value={aiKey} onChange={(e) => setAiKey(e.target.value)} />
           <Button onClick={() => { const s = load(); s.ai = { baseUrl: aiUrl.trim(), model: aiModel.trim(), apiKey: aiKey.trim() }; save(); toast.show({ text: aiUrl && aiModel ? "AI endpoint saved on this device." : "AI endpoint cleared. Built-in parser still works." }); void refreshAll(); }}>Save AI endpoint</Button>
         </div>
       </Card>

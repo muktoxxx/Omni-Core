@@ -3,6 +3,17 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.1] — 2026-12-17 · Standalone hardening
+- Standalone sync is safer: edits sync correctly both ways, conflicting
+  copies are kept as notes, deletions stay deleted, and a damaged local
+  store is preserved for recovery instead of being wiped.
+- Ink drawings and visit attachments are kept on the device and in
+  backups. AI endpoint errors now say what actually went wrong.
+- Dialogs no longer steal focus while typing, Escape closes only the
+  top dialog, and colours meet contrast standards in every theme.
+- App updates verify the download before installing, downloads never
+  overwrite your last good copy, and Focus Shield survives a restart.
+
 ## [0.9.0] — 2026-12-17 · Standalone mode
 - OmniCore can now run fully on your device, no server needed: tap
   "Use standalone on this device" on the sign-in screen. Tasks, notes,
