@@ -3,6 +3,19 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.0] — 2026-12-17 · Standalone mode
+- OmniCore can now run fully on your device, no server needed: tap
+  "Use standalone on this device" on the sign-in screen. Tasks, notes,
+  projects, habits (including prayer times), reminders, health, focus
+  and capture all work offline.
+- Import your existing server vault onto the device, then keep both in
+  sync two ways — or sync through Google Drive's private app folder.
+  If both sides changed the same thing, the other copy is kept and
+  reported, never silently lost.
+- Optional AI: point the app at any Ollama-compatible endpoint
+  (Ollama, LM Studio, llama.cpp server). Quick-add works without AI.
+  The server remains available for Telegram control whenever you want it.
+
 ## [0.8.41] — 2026-12-17 · Date, time and dropdown pickers
 - Date and time fields now open a clean in-app calendar and time
   picker on every device, including tablets — no more distorted

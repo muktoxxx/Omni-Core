@@ -160,3 +160,13 @@ user-run `s3d` gateway (usually LAN): private endpoints are allowed with
 a UI warning, cloud-metadata addresses are always blocked, redirects
 refused. Restore stages + applies on restart rather than swapping the
 live DB under a running server.
+
+## Standalone local-first mode (0.9.0)
+The web app gained a local engine (`apps/web/src/lib/local/`) answering the
+same API surface on-device; `oc-mode=standalone` routes `req()` to it.
+State is one JSON document in localStorage; notes/projects render to
+Obsidian Markdown for vault sync. Sync: Google Drive appData snapshot
+(merge, newest-wins, conflicts reported) and Omni server vault-sync
+(two-way, conflict copies). Server stays optional for Telegram control.
+AI is an Ollama-compatible endpoint config; native llama.cpp with a
+downloadable Qwen2.5-1.5B GGUF is a later phase (not bundled/faked).

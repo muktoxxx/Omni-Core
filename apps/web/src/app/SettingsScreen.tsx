@@ -8,6 +8,7 @@ import type { SettingItem, SettingsPage } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
 import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, healthConnectStatus, requestHealthConnect, syncHealthConnect, type DownloadedUpdate } from "./native";
+import { StandaloneSection } from "./StandaloneSection";
 import { Button, Card, Confirm, Explain, hint, PageTitle, Select, TimeField, useToast } from "./ui";
 import { clearVaultFolder, onVaultSyncStatus, pickVaultFolder, refreshVaultFolder, syncVaultNow, type VaultSyncStatus } from "./vaultSync";
 import { howRemindersWork } from "./words";
@@ -104,7 +105,7 @@ export function SettingsScreen() {
       )}
 
       <nav aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["health", "Health"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
+        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["standalone", "Standalone"] as const, ["health", "Health"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className="min-h-11 flex-none rounded-full px-4 text-[14px] font-medium"
             style={tab === id ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>
@@ -136,6 +137,7 @@ export function SettingsScreen() {
 
       {tab === "account" && <AccountSection />}
       {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /><OpenQuranImportSection /></>)}
+      {tab === "standalone" && <StandaloneSection />}
       {tab === "health" && <HealthSection />}
       {tab === "updates" && <SystemSection />}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, errorText, refreshAll, savedServer } from "../lib/api";
 import { classifyLoginFailure, loginFailureMessage, normalizeServerUrl } from "../app/connection";
 import { Logo } from "../app/ui";
+import { setStandaloneMode } from "../lib/local/engine";
 import { importNativeConnection, isNative, nativeConnectionBackup, offerSaveCredential, pickNativeConnection, saveNativeConnection, savedPasswordCredential } from "../app/native";
 
 type Mode = "password" | "token" | "setup";
@@ -191,6 +192,11 @@ export function Login({ onDone }: { onDone: () => void }) {
             </p>
           </>
         )}
+        <button type="button" className="h-12 rounded-[14px] text-[15px] font-semibold" style={{ background: "var(--tg-chip)" }}
+          onClick={async () => { setStandaloneMode(true); await refreshAll(); onDone(); }}>
+          Use standalone on this device (no server)
+        </button>
+        <p className="m-0 text-[13.5px] leading-snug text-muted">Everything stays on this device and works offline. You can import from your server and sync with Google Drive or your server later in Settings → Standalone.</p>
         {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}
         {isNative() && mode === "password" && (
           <button type="button" className="h-11 rounded-[14px] text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}

@@ -1,0 +1,652 @@
+/**
+ * Standalone (local-first) engine: the whole OmniCore API surface answered
+ * on-device from a local vault + state store, no server required.
+ *
+ * Storage: one JSON document in localStorage (`oc-local-v1`) holding tasks,
+ * notes (Markdown), projects, habits, plans, health, settings and sync
+ * metadata. Notes/projects also render to Obsidian-compatible Markdown files
+ * (see vaultFiles()) which is what server/Drive sync exchanges, so the vault
+ * stays portable. A native SQLite/filesystem store can replace the
+ * localStorage backing later without changing this API.
+ */
+import { ApiError } from "../errors";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
+import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
+
+export const MODE_KEY = "oc-mode";
+export const standaloneMode = () => { try { return localStorage.getItem(MODE_KEY) === "standalone"; } catch { return false; } };
+export const setStandaloneMode = (on: boolean) => { try { on ? localStorage.setItem(MODE_KEY, "standalone") : localStorage.removeItem(MODE_KEY); } catch { /* no storage */ } };
+
+const KEY = "oc-local-v1";
+const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9؀-ۿ]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+const todayStr = (tz?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+export const checksum = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(16); };
+
+export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "nag" | "sub"> {
+  remarks: { at: string; text: string; source: string }[];
+  createdAt: string; updatedAt: string;
+}
+export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
+export interface LocalProject { id: string; title: string; slug: string; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
+export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
+export interface LocalState {
+  version: 1; deviceId: string; updatedAt: string;
+  tasks: LocalTask[]; notes: LocalNote[]; projects: LocalProject[]; habits: LocalHabit[];
+  prefs: Prefs; settings: Record<string, string>;
+  plans: Record<string, { startAt: string | null; sessionMinutes: number; triggerText: string | null; firstStep: string | null; stopNote: string | null; snoozeCount: number; parkedUntil: string | null; parkReason: string | null; updatedAt: string }>;
+  snoozeHistory: { taskId: string; reason: string; choice: string; newStartAt: string | null; createdAt: string }[];
+  focus: { day: string; minutes: number; sessions: { id: string; title: string; minutes: number; endsAt: string; taskId?: string }[] };
+  health: { day: string; source: string; updatedAt: string; [k: string]: unknown }[];
+  shield: { scrollBalance: number; attempts: { packageName: string; label: string | null; action: string; taskTitle: string | null; earnedSpent: number; attemptedAt: string }[] };
+  trash: { kind: string; path: string; payload: unknown; at: string }[];
+  captures: Record<string, CaptureAction[]>;
+  sync: { drive: { lastSyncAt: string | null; lastError: string | null; fileId: string | null; remoteUpdatedAt: string | null };
+          server: { lastSyncAt: string | null; lastError: string | null; hashes: Record<string, string> } };
+  ai: { baseUrl: string; model: string; apiKey: string };
+}
+
+const TEMPLATE_DEFAULTS: Record<HabitTemplate, { name: string; config: HabitConfig }> = {
+  prayer: { name: "Prayer", config: { unit: "prayers", dailyTarget: 5, method: "umm-al-qura", asrSchool: "shafii", adhanTone: true } },
+  reading: { name: "Reading", config: { unit: "pages", dailyTarget: 10 } },
+  exercise: { name: "Exercise", config: { unit: "minutes", dailyTarget: 30, exerciseType: "Workout" } },
+  language: { name: "Language", config: { unit: "minutes", dailyTarget: 15 } },
+  quran: { name: "Quran", config: { unit: "pages", dailyTarget: 2, quranUnit: "pages" } },
+  water: { name: "Water", config: { unit: "glasses", dailyTarget: 8 } },
+  sleep: { name: "Sleep", config: { unit: "hours", dailyTarget: 8, bedtime: "23:00" } },
+  coding: { name: "Coding / study", config: { unit: "minutes", dailyTarget: 60 } },
+};
+export const HABIT_TEMPLATES = Object.keys(TEMPLATE_DEFAULTS) as HabitTemplate[];
+
+function fresh(): LocalState {
+  return {
+    version: 1, deviceId: uid("dev-"), updatedAt: new Date().toISOString(),
+    tasks: [], notes: [], projects: [], habits: [],
+    prefs: { name: "", theme: "auto", accent: "blue", startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null },
+    settings: { TIMEZONE: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Riyadh", QUIET_HOURS: "23:00-07:00" },
+    plans: {}, snoozeHistory: [], focus: { day: todayStr(), minutes: 0, sessions: [] },
+    health: [], shield: { scrollBalance: 0, attempts: [] }, trash: [], captures: {},
+    sync: { drive: { lastSyncAt: null, lastError: null, fileId: null, remoteUpdatedAt: null }, server: { lastSyncAt: null, lastError: null, hashes: {} } },
+    ai: { baseUrl: "", model: "", apiKey: "" },
+  };
+}
+let cache: LocalState | null = null;
+export function load(): LocalState {
+  if (cache) return cache;
+  try { const raw = localStorage.getItem(KEY); if (raw) { cache = { ...fresh(), ...(JSON.parse(raw) as LocalState) }; return cache; } } catch { /* corrupt: start fresh below */ }
+  cache = fresh(); save(); return cache;
+}
+export function save() {
+  if (!cache) return;
+  cache.updatedAt = new Date().toISOString();
+  try { localStorage.setItem(KEY, JSON.stringify(cache)); }
+  catch { throw new ApiError(507, { message: "This device's local storage is full. Export a backup from Settings → Standalone, then remove large notes/ink." }); }
+}
+export function replaceState(s: LocalState) { cache = { ...fresh(), ...s }; save(); }
+export const snapshot = (): LocalState => JSON.parse(JSON.stringify(load())) as LocalState;
+const tz = () => load().settings.TIMEZONE || undefined;
+const today = () => todayStr(tz());
+
+/* ---------------- tasks ---------------- */
+function card(t: LocalTask): TaskCard {
+  const kids = load().tasks.filter((x) => x.parentTaskId === t.id);
+  return { ...t, sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
+    lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
+}
+const open = (t: LocalTask) => t.status !== "done" && t.status !== "cancelled";
+const byDue = (a: LocalTask, b: LocalTask) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority;
+
+export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
+  let s = " " + text.trim() + " ";
+  const tags = [...s.matchAll(/#([\w/-]+)/g)].map((m) => m[1]!);
+  s = s.replace(/#[\w/-]+/g, " ");
+  let priority: number | null = null;
+  const pm = s.match(/!p([1-4])\b/i); if (pm) { priority = Number(pm[1]); s = s.replace(pm[0], " "); }
+  let project: string | null = null;
+  const pr = s.match(/\B@([\w-]+)/); if (pr) { project = pr[1] ?? null; s = s.replace(pr[0], " "); }
+  let dueDate: string | null = null, dueTime: string | null = null, recurrence: string | null = null;
+  const iso = s.match(/\b(20\d\d-\d\d-\d\d)(?:[T ](\d{1,2}:\d{2}))?\b/);
+  if (iso) { dueDate = iso[1] ?? null; dueTime = iso[2] ?? null; s = s.replace(iso[0], " "); }
+  if (/\btomorrow\b/i.test(s)) { dueDate = addDays(today(), 1); s = s.replace(/\btomorrow\b/i, " "); }
+  else if (/\btoday\b/i.test(s)) { dueDate = today(); s = s.replace(/\btoday\b/i, " "); }
+  const tm = s.match(/\b(?:at\s*)?(\d{1,2}):(\d{2})\s*(am|pm)?\b/i);
+  if (tm && !dueTime) { let h = Number(tm[1]); if (tm[3]?.toLowerCase() === "pm" && h < 12) h += 12; if (tm[3]?.toLowerCase() === "am" && h === 12) h = 0; dueTime = `${String(h).padStart(2, "0")}:${tm[2]}`; dueDate ??= today(); s = s.replace(tm[0], " "); }
+  const rec = s.match(/\bevery\s+(day|weekday|week|month)\b/i);
+  if (rec) { recurrence = `every ${rec[1]!.toLowerCase()}`; s = s.replace(rec[0], " "); }
+  const cleanTitle = s.replace(/\s+/g, " ").trim();
+  return { title: cleanTitle, cleanTitle, priority, dueDate, dueTime, recurrence, project, tags };
+}
+
+function ensureProject(titleOrSlug: string): LocalProject {
+  const st = load(); const slug = slugify(titleOrSlug);
+  let p = st.projects.find((x) => x.slug === slug);
+  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  return p;
+}
+function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask> = {}): LocalTask {
+  const st = load(); const parsed = parseTaskText(text);
+  if (!parsed.cleanTitle) throw new ApiError(400, { message: "Add a task title — a project or tag alone isn't a task." });
+  const proj = projectSlug ? ensureProject(projectSlug) : parsed.project ? ensureProject(parsed.project) : null;
+  const t: LocalTask = {
+    id: uid("task-"), title: parsed.cleanTitle, status: "ready", priority: parsed.priority ?? 3,
+    dueDate: parsed.dueDate, dueTime: parsed.dueTime, tags: parsed.tags, rolloverCount: 0, remarks: [],
+    pinned: false, progress: 0, snoozedUntil: null, recurrence: parsed.recurrence,
+    anchor: "oc-" + uid().slice(0, 8), noteId: null, projectId: proj?.id ?? null, parentTaskId: null,
+    completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
+  };
+  st.tasks.push(t); save(); return t;
+}
+const findTask = (id: string) => { const t = load().tasks.find((x) => x.id === id || x.anchor === id); if (!t) throw new ApiError(404, { message: "That task no longer exists on this device." }); return t; };
+const mini = (t: LocalTask): MiniTask => ({ id: t.id, title: t.title, dueDate: t.dueDate, dueTime: t.dueTime, priority: t.priority, tags: t.tags, rolloverCount: t.rolloverCount, status: t.status, pinned: t.pinned });
+
+/* ---------------- notes / vault ---------------- */
+const noteItem = (n: LocalNote) => ({ id: n.id, title: n.title, path: n.path, updatedAt: n.updatedAt });
+function noteDetail(n: LocalNote) {
+  const st = load();
+  const outgoing = [...n.content.matchAll(/\[\[([^\]|#]+)(?:#([^\]|]+))?\]\]/g)].map((m) => {
+    const target = st.notes.find((x) => x.title.toLowerCase() === m[1]!.trim().toLowerCase());
+    return { title: m[1]!.trim(), heading: m[2] ?? null, targetId: target?.id ?? null };
+  });
+  const backlinks = st.notes.filter((x) => x.id !== n.id && x.content.toLowerCase().includes(`[[${n.title.toLowerCase()}`)).map(noteItem);
+  return { ...noteItem(n), content: n.content, checksum: checksum(n.content), frontmatter: {}, backlinks, outgoing,
+    tasks: st.tasks.filter((t) => t.noteId === n.id).map(card) };
+}
+export function taskLine(t: LocalTask): string {
+  const box = t.status === "done" ? "x" : " ";
+  const bits = [`- [${box}] ${t.title}`];
+  if (t.priority) bits.push(`!p${t.priority}`);
+  if (t.dueDate) bits.push(`📅 ${t.dueDate}${t.dueTime ? " " + t.dueTime : ""}`);
+  if (t.recurrence) bits.push(`🔁 ${t.recurrence}`);
+  for (const tag of t.tags) bits.push(`#${tag}`);
+  if (t.completedAt) bits.push(`✅ ${t.completedAt.slice(0, 10)}`);
+  bits.push(`^${t.anchor}`);
+  return bits.join(" ");
+}
+/** Obsidian-compatible Markdown files for the whole local vault. */
+export function vaultFiles(): { path: string; content: string }[] {
+  const st = load(); const files: { path: string; content: string }[] = [];
+  for (const p of st.projects) {
+    const tasks = st.tasks.filter((t) => t.projectId === p.id);
+    let c = `# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
+    if (p.ideas.length) c += `\n## Ideas\n${p.ideas.map((i) => `- ${i.topic ? `[${i.topic}] ` : ""}${i.text}${i.pinned ? " 📌" : ""}`).join("\n")}\n`;
+    if (p.visits.length) c += `\n## Visit reports\n${p.visits.map((v) => `- ${v.date} · ${v.site}${v.comments ? " — " + v.comments : ""}${v.followUp ? ` (follow-up: ${v.followUp}${v.followUpDue ? " by " + v.followUpDue : ""})` : ""}`).join("\n")}\n`;
+    files.push({ path: `projects/${p.slug}.md`, content: c });
+  }
+  const inbox = st.tasks.filter((t) => !t.projectId);
+  if (inbox.length) files.push({ path: "inbox.md", content: `# Inbox\n\n${inbox.map(taskLine).join("\n")}\n` });
+  for (const n of st.notes) files.push({ path: n.path, content: n.content });
+  return files;
+}
+/** Import Markdown vault files (server migration / sync pull). Merges by anchor/path. */
+export function importVaultFiles(files: { path: string; content: string }[]): { tasks: number; notes: number; projects: number; conflicts: string[] } {
+  const st = load(); let tasks = 0, notes = 0, projects = 0; const conflicts: string[] = [];
+  for (const f of files) {
+    const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
+    const proj = projMatch ? ensureProject(projMatch[1]!) : null;
+    if (projMatch) projects++;
+    for (const line of f.content.split("\n")) {
+      const m = line.match(/^\s*- \[([ xX])\]\s+(.*)$/);
+      if (!m) continue;
+      const anchor = line.match(/\^(oc-[\w-]+)/)?.[1] ?? null;
+      const existing = anchor ? st.tasks.find((t) => t.anchor === anchor) : null;
+      const parsed = parseTaskText(m[2]!.replace(/\^oc-[\w-]+/, "").replace(/📅\s*/g, "").replace(/🔁\s*/g, "every ").replace(/✅\s*\d{4}-\d\d-\d\d/, ""));
+      if (!parsed.cleanTitle) continue;
+      if (existing) {
+        if (existing.title !== parsed.cleanTitle || (existing.status === "done") !== (m[1]!.toLowerCase() === "x")) conflicts.push(existing.title);
+        existing.title = parsed.cleanTitle; existing.dueDate = parsed.dueDate ?? existing.dueDate;
+        existing.status = m[1]!.toLowerCase() === "x" ? "done" : existing.status === "done" ? "ready" : existing.status;
+        existing.updatedAt = new Date().toISOString();
+      } else {
+        const t = createTask(m[2]!.replace(/\^oc-[\w-]+/, "").replace(/📅\s*/g, "").replace(/🔁\s*/g, "every ").replace(/✅\s*\d{4}-\d\d-\d\d/, ""), proj?.slug);
+        if (anchor) t.anchor = anchor;
+        if (m[1]!.toLowerCase() === "x") { t.status = "done"; t.progress = 100; t.completedAt = new Date().toISOString(); }
+        tasks++;
+      }
+    }
+    if (!projMatch && f.path.endsWith(".md")) {
+      const title = f.content.match(/^#\s+(.+)$/m)?.[1]?.trim() || f.path.split("/").pop()!.replace(/\.md$/, "");
+      const existing = st.notes.find((n) => n.path === f.path);
+      if (existing) { if (existing.content !== f.content) conflicts.push(f.path); existing.content = f.content; existing.title = title; existing.updatedAt = new Date().toISOString(); }
+      else { st.notes.push({ id: uid("note-"), title, path: f.path, content: f.content, updatedAt: new Date().toISOString() }); notes++; }
+    }
+  }
+  save(); return { tasks, notes, projects, conflicts };
+}
+
+/* ---------------- habits ---------------- */
+function habitView(h: LocalHabit): Habit {
+  const t = today(); const target = h.config.dailyTarget ?? (h.template ? TEMPLATE_DEFAULTS[h.template].config.dailyTarget ?? 1 : 1);
+  const last7 = Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); const v = h.days[d] ?? 0; return { date: d, done: v >= target, value: v }; });
+  let streak = 0; for (let i = 0; ; i++) { const d = addDays(t, -i); if ((h.days[d] ?? 0) >= target) streak++; else if (i > 0) break; else if ((h.days[d] ?? 0) < target) continue; if (i > 365) break; }
+  const todayValue = h.days[t] ?? 0;
+  const view: Habit = { id: h.id, name: h.name, doneToday: todayValue >= target, streak, totalDays: Object.values(h.days).filter((v) => v >= target).length,
+    last7, template: h.template, config: h.config, unit: h.config.unit ?? null, dailyTarget: target, todayValue,
+    totalValue: Object.values(h.days).reduce((a, b) => a + b, 0),
+    progressPct: h.config.totalPages ? Math.min(100, Math.round((Object.values(h.days).reduce((a, b) => a + b, 0) / h.config.totalPages) * 100)) : null, prayer: null };
+  if (h.template === "prayer") view.prayer = prayerState(h);
+  return view;
+}
+function prayerState(h: LocalHabit) {
+  const t = today(); const { lat, lng } = h.config;
+  const isFriday = new Date(t + "T12:00:00").getDay() === 5;
+  if (lat == null || lng == null) return { needsLocation: true, date: t, isFriday, locationLabel: h.config.locationLabel ?? null, method: h.config.method ?? "umm-al-qura", asrSchool: h.config.asrSchool ?? "shafii", sunrise: null, times: [], nextPrayer: null, unmarkedAfterIsha: false, unmarked: [], qada: [], qadaTotal: 0 };
+  const times = prayerTimes(t, lat, lng, tzOffsetHours(tz() || "Asia/Riyadh", t), (h.config.method as never) ?? "umm-al-qura", h.config.asrSchool ?? "shafii");
+  const prayed = h.prayers[t] ?? {};
+  const now = new Date(); const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const list = PRAYER_KEYS.map((k) => ({ key: k, label: k === "dhuhr" && isFriday ? "Jumu'ah" : PRAYER_LABELS[k], time: times[k], at: times[k] ? `${t}T${times[k]}:00` : null,
+    prayed: !!prayed[k], reminder: h.config.reminders?.[k] !== false, silent: !!h.config.silent?.[k] }));
+  const next = list.find((x) => x.time && x.time > nowHM);
+  const isha = times.isha; const afterIsha = !!isha && nowHM > isha;
+  const unmarked = afterIsha ? PRAYER_KEYS.filter((k) => !prayed[k]) : [];
+  const qada = PRAYER_KEYS.map((k) => {
+    let missed = 0;
+    for (const [d, p] of Object.entries(h.prayers)) if (d < t && !p[k]) missed++;
+    return { key: k, label: PRAYER_LABELS[k], count: Math.max(0, missed - (h.qadaCleared[k] ?? 0)) };
+  }).filter((q) => q.count > 0);
+  return { needsLocation: false, date: t, isFriday, locationLabel: h.config.locationLabel ?? null, method: h.config.method ?? "umm-al-qura",
+    asrSchool: h.config.asrSchool ?? "shafii", sunrise: times.sunrise, times: list,
+    nextPrayer: next ? { key: next.key, label: next.label, time: next.time! } : null,
+    unmarkedAfterIsha: afterIsha && unmarked.length > 0, unmarked, qada, qadaTotal: qada.reduce((a, q) => a + q.count, 0) };
+}
+const habitsPayload = () => ({ habits: load().habits.map(habitView), templates: HABIT_TEMPLATES, cities: PRESET_CITIES });
+
+/* ---------------- settings / prefs ---------------- */
+const SETTING_DEFS: { key: string; label: string; help: string; type: SettingsPage["groups"][0]["items"][0]["type"]; def: string; options?: { value: string; label: string }[] }[] = [
+  { key: "NAME", label: "Your name", help: "Used to greet you in the app.", type: "text", def: "" },
+  { key: "TIMEZONE", label: "Time zone", help: "Decides what “today” is on this device.", type: "timezone", def: "Asia/Riyadh" },
+  { key: "QUIET_HOURS", label: "Quiet hours", help: "No reminders in this window; they wait until it ends.", type: "quiet-hours", def: "23:00-07:00" },
+  { key: "NAG_INTERVAL_MINUTES", label: "Remind me every", help: "How often an overdue task nags again.", type: "minutes", def: "30" },
+];
+function settingsPage(): SettingsPage {
+  const st = load();
+  return { groups: [{ id: "standalone", title: "On this device", items: SETTING_DEFS.map((d) => ({ key: d.key, label: d.label, help: d.help, type: d.type, options: d.options, value: st.settings[d.key] ?? d.def, source: "app" as const, restart: false, pending: false })) }],
+    timezones: typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["Asia/Riyadh", "UTC"], canRestart: false };
+}
+
+/* ---------------- AI (Ollama-compatible endpoint, optional) ---------------- */
+async function aiChat(prompt: string): Promise<string> {
+  const { baseUrl, model, apiKey } = load().ai;
+  if (!baseUrl || !model) throw new ApiError(503, { reason: "disabled", message: "No AI endpoint set. Add an Ollama/LM Studio address in Settings → Standalone → AI, or keep using the built-in quick-add parser (no AI needed)." });
+  const base = baseUrl.replace(/\/+$/, "");
+  let res: Response;
+  try {
+    res = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], stream: false }) });
+  } catch { throw new ApiError(503, { message: `Couldn't reach the AI endpoint at ${base}. Is Ollama/LM Studio running and reachable from this device?` }); }
+  if (!res.ok) throw new ApiError(503, { message: `The AI endpoint answered ${res.status}. Check the model name “${model}” is pulled/loaded there.` });
+  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  return j.choices?.[0]?.message?.content ?? "";
+}
+
+/* ---------------- router ---------------- */
+type Body = Record<string, unknown> | undefined;
+export async function localReq<T>(method: string, rawPath: string, body?: unknown): Promise<T> {
+  const st = load(); const b = (body ?? {}) as Body;
+  const [path = "", qs] = rawPath.split("?"); const q = new URLSearchParams(qs ?? "");
+  const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const t = today();
+  const done = <X,>(v: X): X => v;
+
+  if (path === "/me") return done({ authenticated: true, mode: "standalone", username: st.prefs.name || null, hasUser: true }) as T;
+  if (path === "/logout") { setStandaloneMode(false); return done({ ok: true }) as T; }
+  if (path === "/prefs") return done(st.prefs) as T;
+  if (path === "/settings" && method === "GET") return done(settingsPage()) as T;
+  if (path === "/settings" && method === "PUT") {
+    for (const [k, v] of Object.entries((b?.values ?? {}) as Record<string, string | null>)) { if (v == null) delete st.settings[k]; else st.settings[k] = v; }
+    if (st.settings.NAME != null) st.prefs.name = st.settings.NAME;
+    save(); return done({ ...settingsPage(), restart: [] }) as T;
+  }
+  if (path === "/reminders/pause") { const m = Number(b?.minutes ?? 0); st.prefs.pausedUntil = m > 0 ? new Date(Date.now() + m * 60000).toISOString() : null; save(); return done({ pausedUntil: st.prefs.pausedUntil }) as T; }
+  if (path === "/version" || path === "/version/check") return done({ version: "standalone", sha: null, builtAt: null, latest: null, updateAvailable: false, updateCommand: "" }) as T;
+  if (path === "/system") return done({ version: { version: "standalone", sha: null, builtAt: null, latest: null, updateAvailable: false, updateCommand: "" }, updateCommand: "",
+    telegram: { status: "optional-server", miniApp: false }, ai: { ask: !!(st.ai.baseUrl && st.ai.model), model: st.ai.model || null },
+    counts: { tasks: st.tasks.filter(open).length, done: st.tasks.filter((x) => x.status === "done").length, notes: st.notes.length, projects: st.projects.length },
+    backups: [], docker: false, updater: { available: false, busy: false, state: "idle", kind: null, startedAt: null, finishedAt: null, error: null, log: [] } }) as T;
+  if (path === "/account") return done({ username: st.prefs.name || "On this device", hasUser: true, mainTokenSource: "none", tokens: [] }) as T;
+
+  /* views */
+  const openTasks = () => st.tasks.filter(open).sort(byDue);
+  if (path === "/today/board") {
+    const due = openTasks().filter((x) => x.dueDate && x.dueDate <= t);
+    return done({ date: t, dailyNotePath: `daily/${t}.md`, attention: due.map(card),
+      later: openTasks().filter((x) => !due.includes(x)).slice(0, 20).map(card),
+      pinned: openTasks().filter((x) => x.pinned).map(card),
+      done: st.tasks.filter((x) => x.status === "done" && x.completedAt?.slice(0, 10) === t).map(card),
+      counts: { open: openTasks().length, done: st.tasks.filter((x) => x.status === "done").length } }) as T;
+  }
+  if (path === "/upcoming") { const days = Number(q.get("days") ?? 14);
+    return done(Array.from({ length: days }, (_, i) => { const d = addDays(t, i); return { date: d, tasks: openTasks().filter((x) => x.dueDate === d).map(card) }; })) as T; }
+  if (path === "/inbox") return done({ tasks: openTasks().filter((x) => !x.projectId).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
+  if (path === "/board") { const cols = ["backlog", "ready", "in_progress", "blocked", "done"] as const;
+    return done(Object.fromEntries(cols.map((c) => [c, st.tasks.filter((x) => x.status === c).sort(byDue).map(card)]))) as T; }
+  if (path === "/agenda") { const days = Number(q.get("days") ?? 7);
+    return done({ today: t, overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map(mini),
+      days: Array.from({ length: days }, (_, i) => { const d = addDays(t, i); const ts = openTasks().filter((x) => x.dueDate === d);
+        return { date: d, timed: ts.filter((x) => x.dueTime).map(mini), untimed: ts.filter((x) => !x.dueTime).map(mini) }; }) }) as T; }
+  if (path === "/focus") { if (st.focus.day !== t) { st.focus = { day: t, minutes: 0, sessions: [] }; save(); }
+    const top = openTasks().slice(0, 3).map((x) => ({ ...mini(x), why: x.dueDate && x.dueDate <= t ? "Due now" : x.pinned ? "Pinned" : "Next up" }));
+    return done({ today: t, top, next: openTasks().slice(3, 8).map(mini), focusMinutesToday: st.focus.minutes }) as T; }
+  if (path === "/focus/session") { const mins = Number(b?.minutes ?? 0); if (b?.completed) st.focus.minutes += mins; save(); return done({ focusMinutesToday: st.focus.minutes }) as T; }
+  if (path === "/triage") { const stale = openTasks().filter((x) => x.dueDate && x.dueDate < addDays(t, -7));
+    const older = openTasks().filter((x) => x.dueDate && x.dueDate >= addDays(t, -7) && x.dueDate < t);
+    const age = (x: LocalTask) => ({ ...mini(x), ageDays: Math.max(0, Math.round((Date.parse(t) - Date.parse(x.dueDate ?? t)) / 86400000)) });
+    return done({ total: stale.length + older.length, stale: stale.map(age), older: older.map(age), thisWeek: [], suggestions: [] }) as T; }
+  if (path === "/review") return done({ date: t, doneToday: st.tasks.filter((x) => x.completedAt?.slice(0, 10) === t).map(mini),
+    stillOpen: openTasks().filter((x) => x.dueDate && x.dueDate <= t).map(mini),
+    tomorrow: openTasks().filter((x) => x.dueDate === addDays(t, 1)).map(mini), habits: st.habits.map(habitView),
+    focusMinutesToday: st.focus.day === t ? st.focus.minutes : 0, prompt: "What got done today, and what's the first step tomorrow?" }) as T;
+  if (path === "/tomorrow") { const tm = addDays(t, 1);
+    return done({ today: t, tomorrow: tm,
+      bookedStarts: Object.entries(st.plans).filter(([, p]) => p.startAt?.slice(0, 10) === tm).map(([taskId, p]) => ({ taskId, title: st.tasks.find((x) => x.id === taskId)?.title ?? "", startAt: p.startAt!, sessionMinutes: p.sessionMinutes, triggerText: p.triggerText })),
+      snoozeDebt: Object.entries(st.plans).filter(([, p]) => p.snoozeCount > 0).map(([taskId, p]) => ({ taskId, title: st.tasks.find((x) => x.id === taskId)?.title ?? "", snoozeCount: p.snoozeCount, decisionDue: p.snoozeCount >= 3 })),
+      parkedDue: Object.entries(st.plans).filter(([, p]) => p.parkedUntil && p.parkedUntil <= tm).map(([taskId, p]) => ({ taskId, title: st.tasks.find((x) => x.id === taskId)?.title ?? "", parkedUntil: p.parkedUntil! })),
+      overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map((x) => ({ id: x.id, title: x.title, dueDate: x.dueDate })),
+      dueTomorrow: openTasks().filter((x) => x.dueDate === tm).map((x) => ({ id: x.id, title: x.title, dueTime: x.dueTime })),
+      shield: shieldStatus(), scrollBalance: st.shield.scrollBalance }) as T; }
+  if (path === "/suggest") return done({ projects: st.projects.map((p) => ({ slug: p.slug, title: p.title })), tags: [...new Set(st.tasks.flatMap((x) => x.tags))] }) as T;
+  if (path === "/search") { const needle = (q.get("q") ?? "").toLowerCase();
+    return done({ tasks: st.tasks.filter((x) => x.title.toLowerCase().includes(needle)).map(card),
+      notes: st.notes.filter((n) => (n.title + n.content).toLowerCase().includes(needle)).map((n) => ({ ...noteItem(n), snippet: n.content.slice(0, 160) })) }) as T; }
+  if (path === "/graph") { const nodes = st.notes.map((n) => ({ id: n.id, title: n.title, path: n.path, orphan: true }));
+    const edges: { source: string; target: string }[] = []; const dangling: { source: string; targetTitle: string }[] = [];
+    for (const n of st.notes) for (const m of n.content.matchAll(/\[\[([^\]|#]+)/g)) { const target = st.notes.find((x) => x.title.toLowerCase() === m[1]!.trim().toLowerCase());
+      if (target) { edges.push({ source: n.id, target: target.id }); nodes.find((x) => x.id === n.id)!.orphan = false; nodes.find((x) => x.id === target.id)!.orphan = false; }
+      else dangling.push({ source: n.id, targetTitle: m[1]!.trim() }); }
+    return done({ nodes, edges, dangling }) as T; }
+  if (path === "/log") { const p = `daily/${t}.md`; let n = st.notes.find((x) => x.path === p);
+    if (!n) { n = { id: uid("note-"), title: t, path: p, content: `# ${t}\n`, updatedAt: new Date().toISOString() }; st.notes.push(n); }
+    n.content += `\n- ${new Date().toTimeString().slice(0, 5)} ${String(b?.text ?? "")}`; n.updatedAt = new Date().toISOString(); save();
+    return done({ path: p }) as T; }
+  if (path === "/parse") return done(parseTaskText(String(b?.text ?? ""))) as T;
+
+  /* tasks */
+  if (path === "/tasks" && method === "POST") return done(card(createTask(String(b?.text ?? ""), b?.projectSlug as string | undefined))) as T;
+  if (path === "/tasks/many") { const lines = String(b?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    return done({ tasks: lines.map((l) => card(createTask(l, b?.projectSlug as string | undefined))) }) as T; }
+  if (seg[0] === "tasks" && seg[1]) {
+    const task = findTask(seg[1]);
+    if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
+    if (method === "PATCH") { Object.assign(task, b); task.updatedAt = new Date().toISOString();
+      if (task.status === "done" && !task.completedAt) { task.completedAt = new Date().toISOString(); task.progress = 100; }
+      save(); return done(card(task)) as T; }
+    if (method === "DELETE") { st.tasks = st.tasks.filter((x) => x.id !== task.id);
+      const token = uid("undo-"); st.trash.push({ kind: "task", path: task.title, payload: task, at: token }); save();
+      return done({ title: task.title, removed: 1, undo: token }) as T; }
+    if (seg[2] === "actions") { const a = seg[3] ?? "";
+      if (a === "done") { task.status = "done"; task.progress = 100; task.completedAt = new Date().toISOString();
+        if (task.recurrence) { const next = task.recurrence.includes("week") && !task.recurrence.includes("weekday") ? 7 : task.recurrence.includes("month") ? 30 : 1;
+          const copy = { ...task, id: uid("task-"), anchor: "oc-" + uid().slice(0, 8), status: "ready" as const, progress: 0, completedAt: null, dueDate: addDays(task.dueDate ?? t, next), remarks: [] };
+          st.tasks.push(copy); } }
+      else if (a === "reopen") { task.status = "ready"; task.completedAt = null; task.progress = 0; }
+      else if (a === "start") task.status = "in_progress";
+      else if (a.startsWith("p")) { task.progress = Number(a.slice(1)); task.status = "in_progress"; }
+      else if (a === "snooze1h") task.snoozedUntil = new Date(Date.now() + 3600000).toISOString();
+      else if (a === "tomorrow") task.dueDate = addDays(t, 1);
+      else if (a === "mute") task.snoozedUntil = addDays(t, 7) + "T00:00:00";
+      task.updatedAt = new Date().toISOString(); save(); return done({ summary: `${task.title}: ${a}` }) as T; }
+    if (seg[2] === "remarks") { task.remarks.push({ at: new Date().toISOString(), text: String(b?.text ?? ""), source: "app" }); save(); return done({ ok: true }) as T; }
+    if (seg[2] === "subtasks") { const titles = (b?.titles ?? []) as string[];
+      return done(titles.map((title) => card(createTask(title, task.projectSlug ?? undefined, { parentTaskId: task.id })))) as T; }
+    if (seg[2] === "breakdown") { const text = await aiChat(`Break this task into at most 6 concrete subtasks, one per line, no numbering: ${task.title}${b?.hint ? "\nHint: " + String(b.hint) : ""}`);
+      return done({ subtasks: text.split("\n").map((l) => l.replace(/^[-*\d.\s]+/, "").trim()).filter(Boolean).slice(0, 6), provider: "endpoint", model: st.ai.model }) as T; }
+    if (seg[2] === "plan" && method === "GET") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: new Date().toISOString() };
+      return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 }, history: st.snoozeHistory.filter((h) => h.taskId === task.id) }) as T; }
+    if (seg[2] === "plan") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: "" };
+      Object.assign(p, b); p.updatedAt = new Date().toISOString(); st.plans[task.id] = p; save();
+      return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 } }) as T; }
+    if (seg[2] === "later") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: "" };
+      p.snoozeCount++; if (b?.choice === "reschedule" && b?.newStartAt) p.startAt = String(b.newStartAt);
+      if (b?.choice === "park") p.parkedUntil = String(b?.reviewDate ?? addDays(t, 7));
+      if (b?.choice === "drop") task.status = "cancelled";
+      if (b?.sessionMinutes) p.sessionMinutes = Number(b.sessionMinutes);
+      p.updatedAt = new Date().toISOString(); st.plans[task.id] = p;
+      st.snoozeHistory.push({ taskId: task.id, reason: String(b?.reason ?? ""), choice: String(b?.choice ?? ""), newStartAt: (b?.newStartAt as string) ?? null, createdAt: new Date().toISOString() });
+      save(); return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 }, decisionDue: p.snoozeCount >= 3 }) as T; }
+    if (seg[2] === "start-now") { const minutes = Number(b?.minutes ?? st.plans[task.id]?.sessionMinutes ?? 25);
+      const session = { id: uid("sess-"), title: task.title, minutes, endsAt: new Date(Date.now() + minutes * 60000).toISOString(), taskId: task.id };
+      st.focus.sessions.push(session); task.status = "in_progress"; save();
+      return done({ firstStep: st.plans[task.id]?.firstStep ?? task.title, stopNote: st.plans[task.id]?.stopNote ?? null, session }) as T; }
+    if (seg[2] === "ink") return inkSave(task.noteId, b, task);
+  }
+  if (seg[0] === "focus" && seg[1] === "session" && seg[3] === "checkin") {
+    const s = st.focus.sessions.find((x) => x.id === seg[2]); const earned = s && b?.outcome !== "stuck" ? s.minutes : 0;
+    if (st.focus.day !== t) st.focus = { day: t, minutes: 0, sessions: st.focus.sessions };
+    st.focus.minutes += earned; st.shield.scrollBalance += earned; save();
+    return done({ earnedMinutes: earned, scrollBalance: st.shield.scrollBalance }) as T; }
+  if (path === "/undo") { const i = st.trash.findIndex((x) => x.at === b?.token); if (i < 0) throw new ApiError(404, { message: "Nothing to undo." });
+    const item = st.trash.splice(i, 1)[0]!;
+    if (item.kind === "task") st.tasks.push(item.payload as LocalTask);
+    if (item.kind === "note") st.notes.push(item.payload as LocalNote);
+    save(); return done({ kind: item.kind, path: item.path }) as T; }
+
+  /* projects / ideas / visits */
+  const projView = (p: LocalProject): Project => { const ts = st.tasks.filter((x) => x.projectId === p.id);
+    return { id: p.id, title: p.title, slug: p.slug, total: ts.length, done: ts.filter((x) => x.status === "done").length,
+      blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
+      dueToday: ts.filter((x) => open(x) && x.dueDate === t).length, percent: ts.length ? Math.round((ts.filter((x) => x.status === "done").length / ts.length) * 100) : 0 }; };
+  if (path === "/projects" && method === "GET") return done(st.projects.map(projView)) as T;
+  if (path === "/projects" && method === "POST") { const existed = st.projects.some((p) => p.slug === slugify(String(b?.name ?? "")));
+    const p = ensureProject(String(b?.name ?? "")); save(); return done({ ...projView(p), path: `projects/${p.slug}.md`, created: !existed }) as T; }
+  if (seg[0] === "projects" && seg[1]) {
+    const p = st.projects.find((x) => x.slug === seg[1]); if (!p) throw new ApiError(404, { message: "That project isn't on this device." });
+    if (method === "DELETE" && !seg[2]) { const ts = st.tasks.filter((x) => x.projectId === p.id);
+      if (q.get("keepTasks") === "true") ts.forEach((x) => { x.projectId = null; x.projectSlug = null; x.projectTitle = null; });
+      else st.tasks = st.tasks.filter((x) => x.projectId !== p.id);
+      st.projects = st.projects.filter((x) => x.id !== p.id); save();
+      return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.status === "done").map(card) }) as T;
+    if (seg[2] === "ideas" && method === "GET") { const needle = (q.get("q") ?? "").toLowerCase();
+      return done({ ideas: p.ideas.filter((i) => !needle || (i.text + (i.topic ?? "")).toLowerCase().includes(needle)) }) as T; }
+    if (seg[2] === "ideas" && method === "POST") { const idea: ProjectIdea = { id: uid("idea-"), text: String(b?.text ?? ""), topic: (b?.topic as string) ?? null, pinned: false, created: t };
+      p.ideas.push(idea); save(); return done(idea) as T; }
+    if (seg[2] === "ideas" && seg[3]) { const idea = p.ideas.find((i) => i.id === seg[3]); if (!idea) throw new ApiError(404, { message: "Idea not found." });
+      if (seg[4] === "convert") { const task = createTask(idea.text, p.slug); p.ideas = p.ideas.filter((i) => i.id !== idea.id); save(); return done({ idea, task: card(task) }) as T; }
+      if (method === "DELETE") { p.ideas = p.ideas.filter((i) => i.id !== idea.id); save(); return done({ text: idea.text }) as T; }
+      Object.assign(idea, b); save(); return done(idea) as T; }
+    if (seg[2] === "visits") {
+      const summary = () => ({ total: p.visits.length, sites: [...new Set(p.visits.map((v) => v.site))],
+        openFollowUps: p.visits.filter((v) => v.followUpOpen).length, lastVisit: p.visits.map((v) => v.date).sort().pop() ?? null });
+      if (method === "GET" && !seg[3]) { const site = q.get("site") ?? "";
+        return done({ visits: p.visits.filter((v) => !site || v.site === site), summary: summary() }) as T; }
+      if (method === "POST" && !seg[3]) { const v: ProjectVisit = { id: uid("visit-"), date: String(b?.date ?? t), site: String(b?.site ?? ""), who: (b?.who as string) ?? null,
+          purpose: (b?.purpose as string) ?? null, comments: (b?.comments as string) ?? null, followUp: (b?.followUp as string) ?? null,
+          followUpDue: (b?.followUpDue as string) ?? null, followUpTaskAnchor: null, attachments: [], followUpOpen: !!b?.followUp, followUpTaskId: null };
+        if (v.followUp) { const task = createTask(`${v.followUp} (${v.site})${v.followUpDue ? " " + v.followUpDue : ""}`, p.slug); v.followUpTaskId = task.id; v.followUpTaskAnchor = task.anchor; }
+        p.visits.push(v); save(); return done(v) as T; }
+      const v = p.visits.find((x) => x.id === seg[3]); if (!v) throw new ApiError(404, { message: "Visit not found." });
+      if (seg[4] === "attachments") { v.attachments.push(String(b?.filename ?? "file")); save(); return done(v) as T; }
+      if (method === "DELETE") { p.visits = p.visits.filter((x) => x.id !== v.id); save(); return done({ site: v.site, date: v.date }) as T; }
+      Object.assign(v, b); v.followUpOpen = !!v.followUp && !(v.followUpTaskId && st.tasks.find((x) => x.id === v.followUpTaskId)?.status === "done"); save(); return done(v) as T; }
+  }
+
+  /* notes */
+  if (path === "/notes" && method === "GET") return done(st.notes.map(noteItem)) as T;
+  if (path === "/notes" && method === "POST") { const title = String(b?.title ?? "Untitled");
+    const n: LocalNote = { id: uid("note-"), title, path: `notes/${slugify(title)}-${uid().slice(0, 4)}.md`, content: String(b?.content ?? `# ${title}\n`), updatedAt: new Date().toISOString() };
+    st.notes.push(n); save(); return done(noteDetail(n)) as T; }
+  if (path === "/notes/by-path") { const n = st.notes.find((x) => x.path === q.get("path")); if (!n) throw new ApiError(404, { message: "That note isn't on this device yet." }); return done(noteDetail(n)) as T; }
+  if (seg[0] === "notes" && seg[1]) {
+    const n = st.notes.find((x) => x.id === seg[1]); if (!n) throw new ApiError(404, { message: "That note isn't on this device." });
+    if (seg[2] === "ink" && method === "POST") return inkSave(n.id, b);
+    if (seg[2] === "ink" && seg[3]) { const doc = inkDocs[seg[3]]; if (!doc) throw new ApiError(404, { message: "Ink drawing not found on this device." }); return done({ inkId: seg[3], doc }) as T; }
+    if (method === "PUT") { if (b?.checksum && b.checksum !== checksum(n.content)) throw new ApiError(409, { message: "This note changed since you opened it. Reopen it to see the latest." });
+      n.content = String(b?.content ?? ""); n.title = n.content.match(/^#\s+(.+)$/m)?.[1]?.trim() || n.title; n.updatedAt = new Date().toISOString(); save(); return done(noteDetail(n)) as T; }
+    if (method === "DELETE") { st.notes = st.notes.filter((x) => x.id !== n.id); const token = uid("undo-");
+      st.trash.push({ kind: "note", path: n.path, payload: n, at: token }); save(); return done({ trash: n.path, undo: token }) as T; }
+    return done(noteDetail(n)) as T;
+  }
+
+  /* habits / health / shield */
+  if (path === "/habits" && method === "GET") return done(habitsPayload()) as T;
+  if (path === "/habits" && method === "POST") { const template = (b?.template as HabitTemplate) ?? null;
+    const def = template ? TEMPLATE_DEFAULTS[template] : null;
+    st.habits.push({ id: uid("habit-"), name: String(b?.name ?? def?.name ?? "Habit"), template, config: { ...(def?.config ?? {}), ...((b?.config as HabitConfig) ?? {}) }, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
+    save(); return done({ habits: st.habits.map(habitView) }) as T; }
+  if (seg[0] === "habits" && seg[1]) { const h = st.habits.find((x) => x.id === seg[1]); if (!h) throw new ApiError(404, { message: "Habit not found." });
+    if (seg[2] === "tick") { const target = h.config.dailyTarget ?? 1; h.days[t] = (h.days[t] ?? 0) >= target ? 0 : target; }
+    else if (seg[2] === "log") { const amt = Number(b?.amount ?? 0); h.days[t] = b?.mode === "set" ? amt : (h.days[t] ?? 0) + amt; }
+    else if (seg[2] === "prayer") { h.prayers[t] = { ...(h.prayers[t] ?? {}), [String(b?.prayer)]: !!b?.prayed };
+      h.days[t] = PRAYER_KEYS.filter((k) => h.prayers[t]![k]).length; }
+    else if (seg[2] === "qada") { const k = seg[3] === "clear" ? String(b?.prayer) as PrayerKey : seg[3] as PrayerKey;
+      h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; }
+    else if (method === "DELETE") st.habits = st.habits.filter((x) => x.id !== h.id);
+    else if (method === "PUT") { if (b?.name) h.name = String(b.name); if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) }; }
+    save(); return done({ habits: st.habits.map(habitView) }) as T; }
+  if (path === "/health") return done({ health: { days: st.health, lastSync: st.health.map((d) => d.updatedAt).sort().pop() ?? null } }) as T;
+  if (path === "/health/sync" || path === "/health/import-huawei") {
+    const days = (path.endsWith("sync") ? (b?.days ?? []) : []) as Record<string, unknown>[];
+    const applied: { habit: string; day: string; value: number }[] = [];
+    for (const d of days) { const day = String(d.day); const existing = st.health.find((x) => x.day === day);
+      const rec = { ...d, day, source: String(b?.source ?? "health-connect"), updatedAt: new Date().toISOString() };
+      if (existing) Object.assign(existing, rec); else st.health.push(rec as never);
+      const raise = (template: HabitTemplate, value: number | undefined) => { const h = st.habits.find((x) => x.template === template);
+        if (h && value != null && value > (h.days[day] ?? 0)) { h.days[day] = value; applied.push({ habit: h.name, day, value }); } };
+      raise("exercise", (d.workoutMinutes as number) ?? undefined);
+      raise("sleep", d.sleepHours as number | undefined);
+      raise("water", d.waterLiters != null ? Math.round((d.waterLiters as number) * 4) : undefined);
+    }
+    save(); return done({ stored: days.length, applied, health: { days: st.health, lastSync: new Date().toISOString() }, habits: st.habits.map(habitView) }) as T; }
+  function shieldStatus() { const todays = st.shield.attempts.filter((a) => a.attemptedAt.slice(0, 10) === t);
+    const byApp = [...new Set(todays.map((a) => a.packageName))].map((pkg) => ({ packageName: pkg, label: todays.find((a) => a.packageName === pkg)?.label ?? pkg,
+      attempts: todays.filter((a) => a.packageName === pkg).length, opened: todays.filter((a) => a.packageName === pkg && a.action === "opened").length }));
+    return { enabled: true, hardMode: false, scrollBalance: st.shield.scrollBalance, attemptsToday: todays.length, byApp, recent: st.shield.attempts.slice(-20).reverse() }; }
+  if (path === "/shield/status") return done(shieldStatus()) as T;
+  if (path === "/shield/attempts") { for (const a of (b?.attempts ?? []) as Record<string, unknown>[])
+      st.shield.attempts.push({ packageName: String(a.packageName), label: (a.label as string) ?? null, action: String(a.action), taskTitle: (a.taskTitle as string) ?? null, earnedSpent: Number(a.earnedSpent ?? 0), attemptedAt: String(a.at ?? new Date().toISOString()) });
+    save(); return done(shieldStatus()) as T; }
+
+  /* notifications (local schedule drives Android local notifications) */
+  if (path === "/notifications/schedule") { const schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string; silent?: boolean }[] = [];
+    let id = 1; const paused = st.prefs.pausedUntil && st.prefs.pausedUntil > new Date().toISOString();
+    if (!paused) for (const task of openTasks()) { if (!task.dueDate) continue;
+      const at = new Date(`${task.dueDate}T${task.dueTime ?? "09:00"}:00`);
+      if (at.getTime() > Date.now()) schedule.push({ id: id++, taskId: task.id, title: task.title, body: task.projectTitle ?? "OmniCore reminder", at: at.toISOString(), url: `/task/${task.id}` }); }
+    for (const h of st.habits.filter((x) => x.template === "prayer")) { const ps = prayerState(h);
+      for (const p of ps.times) if (p.reminder && p.at && new Date(p.at).getTime() > Date.now())
+        schedule.push({ id: id++, taskId: h.id, title: `${p.label} prayer`, body: p.time ?? "", at: new Date(p.at).toISOString(), url: "/habits", silent: p.silent }); }
+    return done({ schedule: schedule.slice(0, 60) }) as T; }
+  if (path === "/notifications") return done({ prefs: { leadMinutes: 0, quietHours: st.settings.QUIET_HOURS ?? "", pausedUntil: st.prefs.pausedUntil, webPushConfigured: false, subscriptions: 0, notifyChannels: "android" },
+    quietNow: false, overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map(mini),
+    dueToday: openTasks().filter((x) => x.dueDate === t).map(mini),
+    upcoming: openTasks().filter((x) => x.dueDate && x.dueDate > t).slice(0, 10).map(mini), history: [], telegramHistory: [] }) as T;
+  if (path === "/notifications/vapid") return done({ publicKey: null, configured: false }) as T;
+  if (path === "/notifications/test") return done({ ok: true, webPush: { sent: 0, configured: false }, android: "local", telegram: "optional-server", setup: null }) as T;
+  if (path.startsWith("/notifications/")) return done({ ok: true, subscriptions: 0 }) as T;
+
+  /* capture / AI */
+  if (path === "/capture/status") return done({ clientTranscript: true, whisperApi: false, localCommand: false, model: st.ai.model || null, aiUnderstanding: !!(st.ai.baseUrl && st.ai.model) }) as T;
+  if (path === "/capture/understand") { const text = String(b?.text ?? b?.transcript ?? "").trim();
+    if (!text) throw new ApiError(400, { message: "Nothing to understand yet — type or speak something first." });
+    let actions: CaptureAction[];
+    if (st.ai.baseUrl && st.ai.model) {
+      try { const raw = await aiChat(`Extract actions from this note as a JSON array only. Each item: {"kind":"task|note|log|project","title":"...","dueDate":"YYYY-MM-DD or null","dueTime":"HH:MM or null","tags":[]}. Today is ${t}. Note: ${text}`);
+        const parsed = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1)) as Record<string, unknown>[];
+        actions = parsed.map((a) => ({ kind: (a.kind as CaptureAction["kind"]) ?? "task", title: String(a.title ?? text), dueDate: (a.dueDate as string) ?? undefined, dueTime: (a.dueTime as string) ?? undefined, tags: (a.tags as string[]) ?? [], confidence: 0.8, source: "ai-endpoint" }));
+      } catch { actions = [deterministicAction(text)]; }
+    } else actions = text.split(/\n|;/).map((l) => l.trim()).filter(Boolean).map(deterministicAction);
+    const id = uid("cap-"); st.captures[id] = actions; save();
+    return done({ id, transcript: text, audioPath: null, transcribedBy: b?.transcript ? "device" : null, understoodBy: st.ai.model || "built-in parser", summary: `${actions.length} action(s) found`, actions }) as T; }
+  if (path === "/capture/apply") { const actions = (b?.actions ?? st.captures[String(b?.captureId)] ?? []) as CaptureAction[];
+    const applied: { kind: string; title: string; ref: string }[] = [];
+    for (const a of actions) { if (a.kind === "note" || a.kind === "log") { const n: LocalNote = { id: uid("note-"), title: a.title, path: `notes/${slugify(a.title)}-${uid().slice(0, 4)}.md`, content: `# ${a.title}\n\n${a.body ?? ""}`, updatedAt: new Date().toISOString() }; st.notes.push(n); applied.push({ kind: a.kind, title: a.title, ref: n.id }); }
+      else if (a.kind === "project") { const p = ensureProject(a.projectName ?? a.title); applied.push({ kind: a.kind, title: p.title, ref: p.slug }); }
+      else { const task = createTask(`${a.title}${a.dueDate ? " " + a.dueDate : ""}${a.dueTime ? " " + a.dueTime : ""}`, a.projectSlug); applied.push({ kind: a.kind, title: task.title, ref: task.id }); } }
+    save(); return done({ applied, notePath: `daily/${t}.md` }) as T; }
+  if (path === "/ai/status") return done({ enabled: !!(st.ai.baseUrl && st.ai.model), local: st.ai.model ? { provider: "ollama-compatible", chatModel: st.ai.model, embedModel: "" } : undefined,
+    speechToText: false, vision: false, index: null,
+    features: { ask: !!(st.ai.baseUrl && st.ai.model), breakdown: !!(st.ai.baseUrl && st.ai.model), summaries: !!(st.ai.baseUrl && st.ai.model), voice: true, photos: false, localReachable: null } }) as T;
+  if (path === "/ai/ask") { const needle = String(b?.q ?? "").toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+    const hits = st.notes.filter((n) => needle.some((w) => (n.title + n.content).toLowerCase().includes(w))).slice(0, 5);
+    const context = hits.map((n, i) => `[${i + 1}] ${n.title}\n${n.content.slice(0, 800)}`).join("\n\n");
+    const answer = await aiChat(`Answer using only these notes, cite [n]. If not covered, say so.\n\n${context}\n\nQuestion: ${String(b?.q ?? "")}`);
+    return done({ answer, sources: hits.map((n, i) => ({ n: i + 1, kind: "note", title: n.title, path: n.path, noteId: n.id, taskId: null, heading: null, day: null, snippet: n.content.slice(0, 160) })),
+      cited: hits.map((_, i) => i + 1), provider: "endpoint", model: st.ai.model, timeRange: null }) as T; }
+  if (path === "/ai/digest") { const kind = String(b?.kind ?? "standup");
+    const lines = [`# ${kind === "retro" ? "Retro" : "Standup"} ${t}`, "", "Done:", ...st.tasks.filter((x) => x.completedAt?.slice(0, 10) === t).map((x) => `- ${x.title}`),
+      "", "Open:", ...openTasks().filter((x) => x.dueDate && x.dueDate <= t).map((x) => `- ${x.title}`)];
+    let text = lines.join("\n"); let ai = false;
+    if (st.ai.baseUrl && st.ai.model) { try { text = await aiChat(`Write a short ${kind} from this data:\n${text}`); ai = true; } catch { /* deterministic fallback */ } }
+    const p = `daily/${t}.md`; let n = st.notes.find((x) => x.path === p);
+    if (!n) { n = { id: uid("note-"), title: t, path: p, content: `# ${t}\n`, updatedAt: new Date().toISOString() }; st.notes.push(n); }
+    n.content += `\n\n${text}`; save();
+    return done({ text, ai, path: p, model: ai ? st.ai.model : undefined }) as T; }
+  if (path === "/search/semantic") { const needle = (q.get("q") ?? "").toLowerCase();
+    return done({ timeRange: null, hits: st.notes.filter((n) => (n.title + n.content).toLowerCase().includes(needle)).slice(0, 6)
+      .map((n, i) => ({ n: i + 1, kind: "note", title: n.title, path: n.path, noteId: n.id, taskId: null, heading: null, day: null, snippet: n.content.slice(0, 160), score: 1 })) }) as T; }
+
+  /* plan import */
+  if (path === "/plan/format") return done(planFormat()) as T;
+  if (path === "/plan/preview" || path === "/plan/import") return done(planImport(b as never, path.endsWith("import"))) as T;
+
+  /* integrations / backup stubs with honest wording */
+  if (path === "/integrations/openquran/reading-events") {
+    const events = ((b?.events ?? []) as Record<string, unknown>[]);
+    let h = st.habits.find((x) => x.template === "quran");
+    if (!h) { h = { id: uid("habit-"), name: "Quran", template: "quran", config: { ...TEMPLATE_DEFAULTS.quran.config }, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() }; st.habits.push(h); }
+    const acked: string[] = [];
+    for (const e of events) { const day = String(e.date ?? t); const value = Number(e.pages ?? e.ayahs ?? e.minutes ?? 0);
+      if (value > (h.days[day] ?? 0)) h.days[day] = value; if (e.id) acked.push(String(e.id)); }
+    save(); return done({ accepted_ids: acked, acked_ids: acked, habitId: h.id, unit: h.config.quranUnit ?? "pages", imported: events.length, duplicates: 0, skipped: [] }) as T; }
+  if (path === "/backup") return done({ name: `omnicore-local-${t}.json`, bytes: JSON.stringify(st).length }) as T;
+  if (path.startsWith("/backup/")) throw new ApiError(400, { message: "Server backup isn't used in standalone mode. Use Settings → Standalone for Google Drive / server sync and snapshot export." });
+  if (path === "/system/update") throw new ApiError(400, { message: "Standalone mode updates with the app itself (Settings → App update), not a server." });
+  if (path.startsWith("/account/") || path.startsWith("/session") || path.startsWith("/setup/"))
+    throw new ApiError(400, { message: "No account needed in standalone mode — everything is on this device." });
+
+  throw new ApiError(404, { message: `Standalone mode doesn't have ${method} ${path} yet.` });
+}
+
+const inkDocs: Record<string, unknown> = {};
+function inkSave(noteId: string | null, b: Body, task?: LocalTask) {
+  const st = load(); const inkId = String(b?.inkId ?? uid("ink-"));
+  inkDocs[inkId] = b?.doc;
+  let n = noteId ? st.notes.find((x) => x.id === noteId) : undefined;
+  if (!n && task) { n = { id: uid("note-"), title: task.title, path: `notes/${slugify(task.title)}-ink.md`, content: `# ${task.title}\n`, updatedAt: new Date().toISOString() }; st.notes.push(n); task.noteId = n.id; }
+  if (n && !n.content.includes(`ink:${inkId}`)) n.content += `\n\n![ink](assets/ink/${inkId}.png) <!-- ink:${inkId} -->\n`;
+  save();
+  return { inkId, pngPath: `assets/ink/${inkId}.png`, jsonPath: `assets/ink/${inkId}.json`, noteId: n?.id ?? null } as never;
+}
+function deterministicAction(text: string): CaptureAction {
+  const p = parseTaskText(text);
+  return { kind: "task", title: p.cleanTitle || text, dueDate: p.dueDate ?? undefined, dueTime: p.dueTime ?? undefined,
+    priority: p.priority ?? undefined, projectSlug: p.project ?? undefined, tags: p.tags, recurrence: p.recurrence ?? undefined, confidence: 0.7, source: "built-in parser" };
+}
+function planFormat() {
+  const example = { format: "omnicore-plan", version: 1, name: "My plan", project: "My project", timezone: tz() ?? "Asia/Riyadh",
+    tasks: [{ title: "First task", dueDate: today(), priority: 2 }], habit: { name: "Study", template: "coding" }, notes: [] };
+  return { example, schema: { type: "object", properties: { format: { const: "omnicore-plan" }, version: { const: 1 }, name: { type: "string" }, project: { type: "string" }, tasks: { type: "array" }, habit: { type: "object" }, notes: { type: "array" } } },
+    prompt: "Create an omnicore-plan v1 JSON with fields: format, version, name, project, timezone, tasks (title, dueDate, dueTime, priority, startAt, sessionMinutes), habit (name, template), weeklyGoal, notes (title, content)." };
+}
+function planImport(plan: { name?: string; project?: string; tasks?: Record<string, unknown>[]; habit?: { name?: string; template?: HabitTemplate }; notes?: { title: string; content?: string }[]; weeklyGoal?: { label: string; target: number; unit?: string } }, apply: boolean) {
+  const st = load(); const tasks = plan?.tasks ?? [];
+  const existingTitles = new Set(st.tasks.map((x) => x.title.toLowerCase()));
+  const freshTasks = tasks.filter((x) => !existingTitles.has(String(x.title ?? "").toLowerCase()));
+  const preview = { name: plan?.name ?? "Plan", project: plan?.project ?? "Plan", projectExists: st.projects.some((p) => p.slug === slugify(plan?.project ?? "")),
+    timezone: tz() ?? "Asia/Riyadh",
+    tasks: { total: tasks.length, new: freshTasks.length, duplicates: tasks.length - freshTasks.length, duplicateTitles: tasks.filter((x) => !freshTasks.includes(x)).map((x) => String(x.title)),
+      firstDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort()[0] ?? null, lastDate: tasks.map((x) => x.dueDate as string).filter(Boolean).sort().pop() ?? null,
+      bookedStarts: tasks.filter((x) => x.startAt).length },
+    habit: plan?.habit ? { name: plan.habit.name ?? "Habit", template: plan.habit.template ?? null, exists: st.habits.some((h) => h.name === plan.habit!.name) } : null,
+    weeklyGoal: plan?.weeklyGoal ?? null,
+    notes: (plan?.notes ?? []).map((n) => ({ title: n.title, exists: st.notes.some((x) => x.title === n.title) })) };
+  if (!apply) return { preview };
+  const proj = ensureProject(plan?.project ?? plan?.name ?? "Plan");
+  let booked = 0;
+  for (const x of freshTasks) { const task = createTask(`${String(x.title)}${x.dueDate ? " " + String(x.dueDate) : ""}${x.dueTime ? " " + String(x.dueTime) : ""}`, proj.slug);
+    if (x.priority) task.priority = Number(x.priority);
+    if (x.startAt) { st.plans[task.id] = { startAt: String(x.startAt), sessionMinutes: Number(x.sessionMinutes ?? 25), triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: new Date().toISOString() }; booked++; } }
+  let habitCreated = false;
+  if (plan?.habit && !st.habits.some((h) => h.name === plan.habit!.name)) {
+    const template = plan.habit.template ?? null;
+    st.habits.push({ id: uid("habit-"), name: plan.habit.name ?? "Habit", template, config: template ? { ...TEMPLATE_DEFAULTS[template].config } : {}, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
+    habitCreated = true; }
+  let notesCreated = 0;
+  for (const n of plan?.notes ?? []) if (!st.notes.some((x) => x.title === n.title)) {
+    st.notes.push({ id: uid("note-"), title: n.title, path: `notes/${slugify(n.title)}.md`, content: n.content ?? `# ${n.title}\n`, updatedAt: new Date().toISOString() }); notesCreated++; }
+  save();
+  return { result: { project: proj.slug, projectCreated: true, tasksCreated: freshTasks.length, tasksSkippedDuplicates: tasks.length - freshTasks.length,
+    bookedStartsSet: booked, bookedStartsSkippedPast: 0, habitCreated, weeklyGoal: plan?.weeklyGoal ?? null,
+    notesCreated, notesSkippedExisting: (plan?.notes?.length ?? 0) - notesCreated } };
+}

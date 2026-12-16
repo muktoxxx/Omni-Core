@@ -2,6 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
+import { localReq, standaloneMode, load as loadLocal, vaultFiles } from "./local/engine";
+import { exportSnapshotJson } from "./local/sync";
 import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
@@ -38,6 +40,7 @@ export async function flushOfflineQueue(): Promise<number> {
 }
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (standaloneMode()) return localReq<T>(method, path, body);
   const token = store.get("oc-token");
   let res: Response;
   try {
@@ -234,6 +237,12 @@ export const api = {
   logout: async () => { store.set("oc-token", ""); return req("POST", "/logout").catch(() => ({ ok: true })); },
   calendarUrl: () => `${serverUrl()}/api/calendar.ics`,
   downloadCalendar: async () => {
+    if (standaloneMode()) {
+      const events = loadLocal().tasks.filter((t) => t.dueDate && t.status !== "done").map((t) =>
+        ["BEGIN:VEVENT", `UID:${t.anchor}@omnicore`, `SUMMARY:${t.title.replace(/[,;]/g, " ")}`, `DTSTART:${t.dueDate!.replace(/-/g, "")}T${(t.dueTime ?? "09:00").replace(":", "")}00`, "END:VEVENT"].join("\r\n"));
+      await saveBlob(new Blob([["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OmniCore//Standalone//EN", ...events, "END:VCALENDAR"].join("\r\n")], { type: "text/calendar" }), "omnicore-tasks.ics");
+      return;
+    }
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/calendar.ics`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
@@ -298,6 +307,13 @@ export const api = {
   addVisitAttachment: (slug: string, id: string, filename: string, contentBase64: string) =>
     req<ProjectVisit>("POST", `/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(id)}/attachments`, { filename, contentBase64 }),
   visitExport: async (slug: string, format: "xlsx" | "pdf", audience: "boss" | "internal", site = "") => {
+    if (standaloneMode()) {
+      const proj = loadLocal().projects.find((x) => x.slug === slug);
+      const rows = (proj?.visits ?? []).filter((v) => !site || v.site === site)
+        .map((v) => [v.date, v.site, v.who ?? "", v.purpose ?? "", v.comments ?? "", v.followUp ?? "", v.followUpDue ?? ""].map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","));
+      await saveBlob(new Blob([["date,site,who,purpose,comments,follow-up,follow-up due", ...rows].join("\n")], { type: "text/csv" }), `${slug}-visit-reports-${audience}.csv`);
+      return "downloaded" as const;
+    }
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/projects/${encodeURIComponent(slug)}/visits/export?format=${format}&audience=${audience}${site ? `&site=${encodeURIComponent(site)}` : ""}`, {
       credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {},
@@ -329,6 +345,7 @@ export const api = {
     req<{ inkId: string; doc: InkDoc }>("GET", `/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}`),
   /** Ink PNG as an object URL (the endpoint needs the auth header / cookie). Caller revokes. */
   inkPngUrl: async (noteId: string, inkId: string): Promise<string> => {
+    if (standaloneMode()) throw new ApiError(404, { message: "Ink image is stored with the drawing on this device." });
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/notes/${encodeURIComponent(noteId)}/ink/${encodeURIComponent(inkId)}/png`, {
       credentials: "same-origin",
@@ -406,12 +423,14 @@ export const api = {
     req<VaultSyncMeta & { unchanged: boolean }>("PUT", "/vault-sync/file", { path, contentBase64, baseHash }),
   checkVersion: () => req<VersionInfo>("POST", "/version/check"),
   downloadFile: async (path: string, filename: string) => {
+    if (standaloneMode()) { await saveBlob(new Blob([vaultFiles().map((f) => `===== ${f.path} =====\n${f.content}`).join("\n\n")], { type: "text/markdown" }), filename); return; }
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api${path}`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
     await saveBlob(await res.blob(), filename);
   },
   downloadExport: async () => {
+    if (standaloneMode()) { await saveBlob(new Blob([exportSnapshotJson()], { type: "application/json" }), "omnicore-standalone.json"); return; }
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api/export.json`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);
