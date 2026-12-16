@@ -77,10 +77,12 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
   };
 
   const problem = taskInputProblem(text, parsed);
+  const [saving, setSaving] = useState(false);
   const submit = useCallback(async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || saving) return;
     if (problem) { setError(problem); haptic.err(); return; }
     setError("");
+    setSaving(true);
     tg?.MainButton.showProgress();
     try {
       const { tasks } = await api.createMany(text.trim(), project?.slug);
@@ -101,13 +103,14 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
       // Validation says what to fix; only a network failure mentions the connection.
       setError(errorText(e, "Couldn't save that task. Try again."));
     } finally {
+      setSaving(false);
       tg?.MainButton.hideProgress();
     }
-  }, [text, problem, tg, onClose, project, toast]);
+  }, [text, problem, saving, tg, onClose, project, toast]);
 
   const many = parsed?.items && parsed.items.length > 1 ? parsed.items : null;
   const addLabel = many ? `Add ${many.length} tasks${project ? ` to ${project.title}` : ""}` : project ? `Add to ${project.title}` : "Add task";
-  usePrimary({ label: addLabel, onClick: () => void submit(), enabled: !!text.trim() && !problem }, [text, problem, submit, addLabel]);
+  usePrimary({ label: addLabel, onClick: () => void submit(), enabled: !!text.trim() && !problem && !saving }, [text, problem, saving, submit, addLabel]);
   useBack(onClose);
 
   const chips = parsed
@@ -207,7 +210,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
         </div>
         {(error || problem) && <p role="alert" className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error || problem}</p>}
         {!tg && (
-          <button type="button" disabled={!text.trim() || !!problem} onClick={() => void submit()} className="h-[52px] rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+          <button type="button" disabled={!text.trim() || !!problem || saving} onClick={() => void submit()} className="h-[52px] rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
             {addLabel}
           </button>
         )}

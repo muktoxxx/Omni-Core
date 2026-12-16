@@ -3,6 +3,21 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.23] — 2026-12-16 · Project ideas
+- Projects get an Ideas section: capture ideas about the project or its
+  topics (optional topic label), search them, pin the important ones,
+  edit/delete, and convert an idea into a task in the same project.
+- Ideas live as plain bullets under `## Ideas` in the project note, so
+  Obsidian sees and can edit them; plain bullets typed there show up too.
+- Android widgets redesigned in the navy/brass O4 brand: logo header,
+  clear type hierarchy, no emoji, ghost secondary button, larger radii.
+- Quick-add can't double-submit (double-tap duplicates), and the notes
+  list gets a filter box.
+- UX audit fixes: pinned tasks actually show on Today (they were counted
+  but invisible), a "Next up" card surfaces today's next timed task,
+  Upcoming can show 60 days (the whole CCNA plan), Board/Map no longer
+  show two titles.
+
 ## [0.8.22] — 2026-12-16 · Update card shows the real latest version
 - Settings → Server could say "a newer version is ready" and offer
   "Update server to <the version already running>": the updater helper

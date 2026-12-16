@@ -33,7 +33,6 @@ export function Graph() {
   return (
     <div className="flex h-full flex-col gap-3 px-5 py-7 sm:px-9">
       <div className="flex items-end justify-between">
-        <h1 className="m-0 text-[26px] font-semibold tracking-tight">Graph</h1>
         <p className="m-0 text-xs text-muted">{q.data ? `${q.data.nodes.length} notes · ${q.data.edges.length} links · ${q.data.dangling.length} unresolved` : ""}</p>
       </div>
       <div className="min-h-[420px] flex-1 overflow-hidden rounded-xl border border-line bg-panel">

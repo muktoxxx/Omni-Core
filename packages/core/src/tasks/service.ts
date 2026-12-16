@@ -21,6 +21,9 @@ import { anchorId, sha256, slugify } from "../util/hash.js";
 import { isRealDate, isRealTime, localTimeHHMM, todayInTz } from "../util/time.js";
 import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
+import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
+
+export type { ProjectIdea } from "./ideas.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
@@ -297,6 +300,87 @@ export class TaskService {
     await this.withNote(path, today, (raw) => replaceSection(raw, heading, body));
   }
 
+
+  // ---------- project ideas (## Ideas in the project note) ----------
+
+  private async projectNotePath(slug: string): Promise<string> {
+    const p = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
+    if (!p) throw new TaskNotFoundError(`No project ${slug}`);
+    const path = `projects/${slug}.md`;
+    if (!(await this.indexer.vault.exists(path))) await this.createProject(p.title);
+    return path;
+  }
+
+  async listIdeas(slug: string, query = ""): Promise<ProjectIdea[]> {
+    const path = await this.projectNotePath(slug);
+    const ideas = parseIdeas(await this.indexer.vault.read(path));
+    const q = query.trim().toLowerCase();
+    return q ? ideas.filter((i) => `${i.topic ?? ""} ${i.text}`.toLowerCase().includes(q)) : ideas;
+  }
+
+  async addIdea(slug: string, input: { text: string; topic?: string | null; pinned?: boolean }): Promise<ProjectIdea> {
+    const text = cleanIdeaText(input.text);
+    if (!text) throw new ValidationError("Write the idea first, then add it.");
+    const path = await this.projectNotePath(slug);
+    const idea: ProjectIdea = {
+      id: `idea-${randomBytes(5).toString("hex")}`,
+      text: text.slice(0, 2000),
+      topic: cleanIdeaTopic(input.topic),
+      pinned: !!input.pinned,
+      created: todayInTz(this.timeZone),
+    };
+    await this.withNote(path, idea.created!, (raw) => insertUnderHeading(raw, "Ideas", renderIdeaLine(idea)));
+    return idea;
+  }
+
+  async updateIdea(slug: string, id: string, patch: { text?: string; topic?: string | null; pinned?: boolean }): Promise<ProjectIdea> {
+    const path = await this.projectNotePath(slug);
+    let updated: ProjectIdea | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = ideaLines(lines).find((x) => x.idea.id === id);
+      if (!hit) throw new TaskNotFoundError(`No idea ${id} in ${slug}`);
+      const text = patch.text !== undefined ? cleanIdeaText(patch.text) : hit.idea.text;
+      if (!text) throw new ValidationError("An idea can't be empty — delete it instead.");
+      updated = {
+        ...hit.idea,
+        text: text.slice(0, 2000),
+        topic: patch.topic !== undefined ? cleanIdeaTopic(patch.topic) : hit.idea.topic,
+        pinned: patch.pinned !== undefined ? patch.pinned : hit.idea.pinned,
+      };
+      lines[hit.index] = renderIdeaLine(updated);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return updated!;
+  }
+
+  async deleteIdea(slug: string, id: string): Promise<{ text: string }> {
+    const path = await this.projectNotePath(slug);
+    let removed: ProjectIdea | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = ideaLines(lines).find((x) => x.idea.id === id);
+      if (!hit) throw new TaskNotFoundError(`No idea ${id} in ${slug}`);
+      removed = hit.idea;
+      lines.splice(hit.index, 1);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return { text: removed!.text };
+  }
+
+  /** Turn an idea into a task in the same project; the idea leaves the list. */
+  async convertIdea(slug: string, id: string): Promise<{ idea: ProjectIdea; task: Task }> {
+    const idea = (await this.listIdeas(slug)).find((i) => i.id === id);
+    if (!idea) throw new TaskNotFoundError(`No idea ${id} in ${slug}`);
+    const task = await this.create({ text: idea.topic ? `${idea.topic}: ${idea.text}` : idea.text, projectSlug: slug });
+    await this.deleteIdea(slug, id);
+    return { idea, task };
+  }
+
   // ---------- delete & undo ----------
 
   /** Deleted things, kept for Undo (in memory, 15 minutes). */
@@ -435,7 +519,7 @@ export class TaskService {
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Ideas\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);

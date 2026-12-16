@@ -55,3 +55,5 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | GET/POST/DELETE | `/api/habits`, `/api/habits/:id/tick` | habit streaks |
 | GET | `/api/export.json` · `/api/calendar.ics` | one-tap export · calendar file |
 | GET/POST | `/api/version` · `/api/version/check` | current vs latest GitHub release (incl. APK asset) · check now |
+
+Project ideas: `GET/POST /api/projects/:slug/ideas` (`?q=` search), `PATCH/DELETE /api/projects/:slug/ideas/:id`, `POST /api/projects/:slug/ideas/:id/convert` (idea → task). Stored under `## Ideas` in the project note.

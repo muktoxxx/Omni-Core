@@ -3,36 +3,47 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:gravity="center"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="16dp">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView
+            android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/widget_logo"
+            android:contentDescription="OmniCore" />
+        <TextView
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
+            android:text="OMNICORE"
+            android:textColor="#C6A15B" android:textSize="10sp"
+            android:textStyle="bold" android:letterSpacing="0.18" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/widget_quick_counts"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="All clear"
+        android:textColor="#F5F0E6" android:textSize="15sp"
+        android:textStyle="bold" />
     <TextView
         android:id="@+id/widget_quick_voice"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
         android:background="@drawable/widget_btn"
         android:gravity="center"
-        android:padding="10dp"
-        android:text="🎙 Voice capture"
-        android:textColor="#14181F"
-        android:textSize="15sp"
+        android:paddingTop="11dp" android:paddingBottom="11dp"
+        android:text="Voice capture"
+        android:textColor="#16233F" android:textSize="14sp"
         android:textStyle="bold" />
     <TextView
         android:id="@+id/widget_quick_today"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:background="@drawable/widget_btn_ghost"
         android:gravity="center"
-        android:padding="6dp"
-        android:text="Today"
-        android:textColor="#B9B2A4"
-        android:textSize="14sp" />
-    <TextView
-        android:id="@+id/widget_quick_counts"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:text="All clear"
-        android:textColor="#CFC9F5"
-        android:textSize="12sp" />
+        android:paddingTop="10dp" android:paddingBottom="10dp"
+        android:text="Open Today"
+        android:textColor="#F5F0E6" android:textSize="14sp"
+        android:textStyle="bold" />
 </LinearLayout>

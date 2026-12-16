@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, BookOpen, CalendarDays, ChevronRight, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, Mic, MoonStar, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChevronRight, Flame, FolderOpen, HelpCircle, LayoutGrid, Lightbulb, ListChecks, Mic, MoonStar, Network, NotebookPen, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
+import type { ProjectIdea } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -47,6 +48,22 @@ export function TodayScreen() {
           <button type="button" onClick={() => navigate(to("/agenda"))} className="flex-none rounded-[12px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Agenda</button>
         </div>
       </div>
+      {(() => { const next = d.later.find((t) => t.dueTime); return next ? (
+        <div className="px-4">
+          <button type="button" onClick={() => navigate(to(`/task/${next.id}`))} className="flex w-full items-center gap-3 rounded-[14px] px-4 py-3.5 text-left" style={{ background: "var(--tg-accent-soft)", boxShadow: "var(--tg-ring)" }}>
+            <Target size={20} style={{ color: "var(--tg-accent)" }} aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-accent)" }}>Next up · {next.dueTime}</span>
+              <span className="truncate text-[16px] font-semibold">{next.title}</span>
+            </span>
+            <ChevronRight size={16} style={hint} aria-hidden />
+          </button>
+        </div>) : null; })()}
+      {d.pinned.length > 0 && (
+        <Group title="Pinned">
+          <Card>{d.pinned.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
+        </Group>
+      )}
       {d.attention.length > 0 && (
         <Group title="Needs you now" warn help="Tasks whose time has come (or passed), and ones you marked as partly done or waiting. I keep reminding you about these until you act.">
           <Card>{d.attention.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
@@ -79,7 +96,8 @@ export function TodayScreen() {
 
 // ---------------------------------------------------------------- Upcoming
 export function UpcomingScreen() {
-  const q = useQuery({ queryKey: ["upcoming"], queryFn: () => api.upcoming(14) });
+  const [days, setDays] = useState(14);
+  const q = useQuery({ queryKey: ["upcoming", days], queryFn: () => api.upcoming(days) });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox });
   const today = useQuery({ queryKey: ["today"], queryFn: api.today });
   const [adding, setAdding] = useState(false);
@@ -87,7 +105,12 @@ export function UpcomingScreen() {
   const undated = inbox.data?.tasks ?? [];
   return (
     <div className="flex flex-col gap-5 pb-28 pt-2">
-      <PageTitle icon={<CalendarDays size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Upcoming" sub="The next two weeks" />
+      <PageTitle icon={<CalendarDays size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Upcoming" sub={days === 14 ? "The next two weeks" : "The next two months"} />
+      <div className="flex gap-2 px-4">
+        {[14, 60].map((d) => (
+          <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d} className="rounded-full px-3.5 py-2 text-[13.5px] font-semibold" style={{ background: days === d ? "var(--tg-accent)" : "var(--tg-chip)", color: days === d ? "var(--tg-accent-fg)" : "var(--tg-fg)" }}>{d === 14 ? "14 days" : "60 days"}</button>
+        ))}
+      </div>
       {q.data?.length === 0 && <Empty title="Nothing planned" text="Tasks with a date in the next two weeks show up here." />}
       {q.data?.map((g) => (
         <Group key={g.date} title={today.data ? `${dayLabel(g.date, today.data.date)}${dayLabel(g.date, today.data.date).includes(" ") ? "" : ` · ${longDay(g.date)}`}` : g.date}>
@@ -170,6 +193,7 @@ export function ProjectScreen() {
       ) : (
         <Empty title={p.total ? "All done here" : "No tasks yet"} text={p.total ? "Nice. Add the next thing when it comes up." : "Add the first one with the button below."} />
       )}
+      <IdeasSection slug={p.slug} />
       {p.doneTasks.length > 0 && (
         <section className="flex flex-col gap-1 px-4" aria-label="Done">
           <button type="button" onClick={() => setShowDone((v) => !v)} className="self-start px-1.5 font-display text-[14.5px] font-bold" style={hint}>
@@ -210,6 +234,84 @@ export function ProjectScreen() {
         </Confirm>
       )}
     </div>
+  );
+}
+
+
+function IdeasSection({ slug }: { slug: string }) {
+  const toast = useToast();
+  const [search, setSearch] = useState("");
+  const [text, setText] = useState("");
+  const [topic, setTopic] = useState("");
+  const [editing, setEditing] = useState<ProjectIdea | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editTopic, setEditTopic] = useState("");
+  const q = useQuery({ queryKey: ["ideas", slug, search], queryFn: () => api.ideas(slug, search) });
+  const ideas = q.data?.ideas ?? [];
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); await refreshAll(); if (ok) toast.show({ text: ok }); }
+    catch (e) { toast.show({ text: errorText(e, "That didn't work. Try again.") }); }
+  };
+  const add = () => {
+    if (!text.trim()) return;
+    const t = text.trim(), tp = topic.trim();
+    setText(""); setTopic("");
+    void run(() => api.addIdea(slug, t, tp || undefined), "Idea saved");
+  };
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  return (
+    <Group title="Ideas" help="Ideas about this project or its topics. They live under ## Ideas in the project note, so Obsidian sees them too. Convert one to a task when you're ready to do it.">
+      <Card>
+        <div className="flex flex-col gap-2 px-4 py-3.5">
+          <div className="flex gap-2">
+            <label htmlFor="idea-text" className="sr-only">New idea</label>
+            <input id="idea-text" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add an idea…" className="min-w-0 flex-1 rounded-[12px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+            <Button tone="accent" disabled={!text.trim()} onClick={add}><Lightbulb size={16} aria-hidden />Add</Button>
+          </div>
+          <label htmlFor="idea-topic" className="sr-only">Topic (optional)</label>
+          <input id="idea-topic" value={topic} maxLength={60} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Topic (optional) — e.g. Networking" className="rounded-[12px] px-3 py-2.5 text-[14px] outline-none" style={inputStyle} />
+          <div className="flex items-center gap-2 rounded-[12px] px-3 py-2" style={inputStyle}>
+            <Search size={15} style={hint} aria-hidden />
+            <label htmlFor="idea-search" className="sr-only">Search ideas</label>
+            <input id="idea-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ideas" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none" />
+          </div>
+        </div>
+        {ideas.map((idea) => (
+          <div key={idea.id} className="flex items-start gap-2 px-4 py-3">
+            <Lightbulb size={17} className="mt-0.5 flex-none" style={{ color: idea.pinned ? "var(--tg-accent)" : "var(--tg-hint)" }} aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15px] leading-snug">{idea.topic && <strong>{idea.topic}: </strong>}{idea.text}</span>
+              {idea.created && <span className="text-[12px]" style={hint}>{idea.created}{idea.pinned ? " · pinned" : ""}</span>}
+            </span>
+            <button type="button" aria-label={idea.pinned ? "Unpin idea" : "Pin idea"} className="rounded-full p-1.5" style={hint} onClick={() => void run(() => api.updateIdea(slug, idea.id, { pinned: !idea.pinned }))}>
+              {idea.pinned ? <PinOff size={16} /> : <Pin size={16} />}
+            </button>
+            <button type="button" aria-label="Edit idea" className="rounded-full p-1.5" style={hint} onClick={() => { setEditing(idea); setEditText(idea.text); setEditTopic(idea.topic ?? ""); }}>
+              <Pencil size={16} />
+            </button>
+            <button type="button" aria-label="Convert idea to task" title="Convert to task" className="rounded-full p-1.5" style={{ color: "var(--tg-link)" }} onClick={() => void run(() => api.convertIdea(slug, idea.id), "Task created from idea")}>
+              <ListChecks size={17} />
+            </button>
+            <button type="button" aria-label="Delete idea" className="rounded-full p-1.5" style={hint} onClick={() => void run(() => api.deleteIdea(slug, idea.id), "Idea deleted")}>
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
+        {q.isError && <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load ideas.")}</p>}
+        {!q.isError && ideas.length === 0 && (
+          <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{search ? "No ideas match that search." : "No ideas yet. Capture one above — about the project, or a topic in it."}</p>
+        )}
+      </Card>
+      {editing && (
+        <Sheet title="Edit idea" onClose={() => setEditing(null)}>
+          <label htmlFor="idea-edit-text" className="sr-only">Idea</label>
+          <input id="idea-edit-text" autoFocus value={editText} maxLength={2000} onChange={(e) => setEditText(e.target.value)} className="rounded-[14px] px-3.5 py-3 text-[16px] outline-none" style={inputStyle} />
+          <label htmlFor="idea-edit-topic" className="sr-only">Topic (optional)</label>
+          <input id="idea-edit-topic" value={editTopic} maxLength={60} onChange={(e) => setEditTopic(e.target.value)} placeholder="Topic (optional)" className="rounded-[14px] px-3.5 py-3 text-[15px] outline-none" style={inputStyle} />
+          <Button tone="accent" disabled={!editText.trim()} onClick={() => { const id = editing.id; setEditing(null); void run(() => api.updateIdea(slug, id, { text: editText.trim(), topic: editTopic.trim() || null }), "Idea updated"); }}>Save idea</Button>
+        </Sheet>
+      )}
+    </Group>
   );
 }
 

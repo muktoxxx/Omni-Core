@@ -32,14 +32,16 @@ export function Notes() {
 function NoteTree({ notes, activeId }: { notes: NoteListItem[]; activeId?: string }) {
   const navigate = useNavigate();
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState("");
+  const shown = filter.trim() ? notes.filter((n) => `${n.title} ${n.path}`.toLowerCase().includes(filter.trim().toLowerCase())) : notes;
   const groups = useMemo(() => {
     const m = new Map<string, NoteListItem[]>();
-    for (const n of notes) {
+    for (const n of shown) {
       const dir = n.path.includes("/") ? n.path.split("/")[0]! : "";
       m.set(dir, [...(m.get(dir) ?? []), n]);
     }
     return [...m.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
-  }, [notes]);
+  }, [shown]);
   const [draft, setDraft] = useState<string | null>(null);
   const toast = useToast();
   const create = async (e: React.FormEvent) => {
@@ -61,6 +63,11 @@ function NoteTree({ notes, activeId }: { notes: NoteListItem[]; activeId?: strin
       <p className="m-0 px-2 pb-2 text-[12.5px] leading-snug text-muted">
         These are the Markdown files in your server vault. Obsidian notes from your tablet appear here after vault sync (Settings, Notes &amp; sync). Open a note, then Edit to change the text or Draw to sketch with the pen.
       </p>
+      <div className="px-1 pb-2">
+        <label htmlFor="note-filter" className="sr-only">Filter notes</label>
+        <input id="note-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter notes…" className="w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-[13px] text-fg outline-none" />
+      </div>
+      {filter.trim() && shown.length === 0 && <p className="m-0 px-2 pb-2 text-[12.5px] text-muted">No notes match “{filter.trim()}”.</p>}
       {notes.length === 0 && (
         <p className="m-0 px-2 pb-2 text-[12.5px] leading-snug text-muted">
           No notes yet. Create one with the + button, or pick your Obsidian folder in Settings, Notes &amp; sync, and sync.

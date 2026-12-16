@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
-import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -216,6 +216,11 @@ export const api = {
   undo: (token: string) => req<{ kind: string; path: string }>("POST", "/undo", { token }),
   project: (slug: string) => req<ProjectDetail>("GET", `/projects/${encodeURIComponent(slug)}`),
   createProject: (name: string) => req<Project & { path: string; created: boolean }>("POST", "/projects", { name }),
+  ideas: (slug: string, q = "") => req<{ ideas: ProjectIdea[] }>("GET", `/projects/${encodeURIComponent(slug)}/ideas${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  addIdea: (slug: string, text: string, topic?: string) => req<ProjectIdea>("POST", `/projects/${encodeURIComponent(slug)}/ideas`, { text, topic: topic || null }),
+  updateIdea: (slug: string, id: string, patch: Partial<ProjectIdea>) => req<ProjectIdea>("PATCH", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`, patch),
+  deleteIdea: (slug: string, id: string) => req<{ text: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`),
+  convertIdea: (slug: string, id: string) => req<{ idea: ProjectIdea; task: TaskCard }>("POST", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}/convert`),
   suggest: () => req<{ projects: { slug: string; title: string }[]; tags: string[] }>("GET", "/suggest"),
   createMany: (text: string, projectSlug?: string) => req<{ tasks: TaskCard[] }>("POST", "/tasks/many", projectSlug ? { text, projectSlug } : { text }),
   createIn: (text: string, projectSlug?: string) => req<TaskCard>("POST", "/tasks", projectSlug ? { text, projectSlug } : { text }),

@@ -41,7 +41,6 @@ export function Board() {
   return (
     <div className="flex h-full flex-col gap-4 px-5 py-7 sm:px-9">
       <div className="flex items-end justify-between">
-        <h1 className="m-0 text-[26px] font-semibold tracking-tight">Board</h1>
         <p className="m-0 text-xs text-muted">Drag between columns: the checkbox in the note changes with it.</p>
       </div>
       {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}

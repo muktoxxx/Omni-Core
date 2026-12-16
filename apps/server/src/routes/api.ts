@@ -526,6 +526,21 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         doneTasks: cards.filter((t) => t.status === "done").slice(0, 30),
       };
     });
+
+    // --- project ideas (## Ideas in the project note)
+    const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });
+    api.get<{ Params: { slug: string }; Querystring: { q?: string } }>("/projects/:slug/ideas", async (req) =>
+      ({ ideas: await ctx.tasks.listIdeas(req.params.slug, req.query.q ?? "") }));
+    api.post<{ Params: { slug: string } }>("/projects/:slug/ideas", async (req, reply) =>
+      reply.status(201).send(await ctx.tasks.addIdea(req.params.slug, IdeaBody.parse(req.body))));
+    api.patch<{ Params: { slug: string; id: string } }>("/projects/:slug/ideas/:id", async (req) =>
+      ctx.tasks.updateIdea(req.params.slug, req.params.id, IdeaBody.partial().parse(req.body)));
+    api.delete<{ Params: { slug: string; id: string } }>("/projects/:slug/ideas/:id", async (req) =>
+      ctx.tasks.deleteIdea(req.params.slug, req.params.id));
+    api.post<{ Params: { slug: string; id: string } }>("/projects/:slug/ideas/:id/convert", async (req, reply) => {
+      const r = await ctx.tasks.convertIdea(req.params.slug, req.params.id);
+      return reply.status(201).send({ idea: r.idea, task: toCards(db, [r.task], nag())[0] });
+    });
     // What the quick-add box suggests: projects and tags already in use.
     api.get("/suggest", async () => ({
       projects: db.select({ slug: projects.slug, title: projects.title }).from(projects).orderBy(asc(projects.title)).all(),

@@ -21,3 +21,4 @@ export * from "./ai/client.js";
 export * from "./ai/semantic.js";
 export * from "./ai/features.js";
 export * from "./capture/understand.js";
+export * from "./tasks/ideas.js";

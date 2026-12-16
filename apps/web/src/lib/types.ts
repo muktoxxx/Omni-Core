@@ -51,6 +51,7 @@ export interface TodayBoard {
 
 export interface Project { id: string; title: string; slug: string; total: number; done: number; blocked: number; overdue: number; dueToday: number; percent: number }
 export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[] }
+export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
 export interface NoteListItem { id: string; title: string; path: string; updatedAt: string }
 export interface NoteDetail extends NoteListItem {
   content: string;
