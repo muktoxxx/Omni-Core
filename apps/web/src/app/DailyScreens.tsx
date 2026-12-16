@@ -325,7 +325,7 @@ export function NotificationsScreen() {
   return (
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle icon={<Bell size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Notifications"
-        sub={d ? `Alerts ${d.prefs.leadMinutes} min before due, quiet ${d.prefs.quietHours || "off"}${d.quietNow ? " (quiet right now)" : ""}. Telegram nagging is separate and unchanged.` : undefined} />
+        sub={d ? `Alerts ${d.prefs.leadMinutes} min before due, quiet ${d.prefs.quietHours || "off"}${d.quietNow ? " (quiet right now)" : ""}. Telegram nagging is separate; browser alerts follow the channel, quiet-hours and pause settings.` : undefined} />
       <Group title="This device">
         <Card><div className="flex flex-col gap-2 px-4 py-3.5">
           {isNative() ? (
@@ -342,11 +342,11 @@ export function NotificationsScreen() {
               <button type="button" onClick={async () => { try { toast.show({ text: await disableWebPush() }); } catch (e) { toast.show({ text: errorText(e, "Couldn't turn browser notifications off.") }); } }}
                 className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
               <span className="text-[13px] leading-snug" style={hint}>
-                {d?.prefs.webPushConfigured ? `${d.prefs.subscriptions} browser(s) subscribed.` : "Server needs VAPID keys for browser push: run `npx web-push generate-vapid-keys`, put VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in .env, restart."}
+                {d?.prefs.webPushConfigured ? `${d.prefs.subscriptions} browser(s) subscribed.` : "No browser subscribed yet. Tap Enable above and allow permission; nags, booked starts and check-ins then arrive here too."}
               </span>
             </>
           )}
-          <button type="button" disabled={busy} onClick={async () => { let r; try { r = await api.testNotification(); } catch (e) { toast.show({ text: errorText(e, "Couldn't send a test notification.") }); return; } toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test logged. Browser push needs VAPID keys (see above)." }); await refreshAll(); }}
+          <button type="button" disabled={busy} onClick={async () => { let r; try { r = await api.testNotification(); } catch (e) { toast.show({ text: errorText(e, "Couldn't send a test notification.") }); return; } toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test sent to 0 browsers. Enable browser notifications above first." }); await refreshAll(); }}
             className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Send test notification</button>
         </div></Card>
       </Group>

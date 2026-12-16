@@ -15,11 +15,13 @@ import { ensureApiToken } from "./token.js";
 import { withStoredSettings } from "./settings.js";
 import { dueCheckins, dueStartPrompts, markCheckinPrompted, markPrompted } from "./antipro.js";
 import { watchQuickTunnel } from "./quicktunnel.js";
+import { CompositeNotifier, ensureVapidKeys } from "./notify.js";
 
 async function main() {
   // Settings changed in the app are stored in the database and override .env.
   const config = loadConfig(await withStoredSettings(process.env));
   const generated = ensureApiToken(config);
+  const vapid = ensureVapidKeys(config);
   const ctx = createContext(config);
   let telegramStatus: "disabled" | "starting" | "running" | "failed" = "disabled";
   const app = await buildHttp(ctx, { telegramStatus: () => telegramStatus });
@@ -41,6 +43,7 @@ async function main() {
 
   // --- Telegram ---
   let bot: Bot | undefined;
+  let telegramNotifier: TelegramNotifier | undefined;
   const hooks: Hooks = {};
   if (config.TELEGRAM_BOT_TOKEN) {
     if (!config.TELEGRAM_ALLOWED_USER_IDS.length) {
@@ -51,20 +54,24 @@ async function main() {
     bot = createBot(ctx);
     const flavor = config.AI_NAG_VARIATION && ctx.ai.local ? { db: ctx.db, ai: ctx.ai, nag: ctx.nag } : undefined;
     const notifier = new TelegramNotifier(bot, config.TELEGRAM_ALLOWED_USER_IDS, flavor);
-    if (config.TELEGRAM_ALLOWED_USER_IDS.length) hooks.notifier = notifier;
+    if (config.TELEGRAM_ALLOWED_USER_IDS.length) telegramNotifier = notifier;
   } else {
-    app.log.warn("TELEGRAM_BOT_TOKEN not set — Telegram bot and nag reminders are disabled.");
+    app.log.warn("TELEGRAM_BOT_TOKEN not set — Telegram bot is disabled; browser notifications still work.");
   }
 
+  // Nags/booked starts/check-ins go to Telegram (when on) AND subscribed browsers.
+  const notifier = new CompositeNotifier(ctx, telegramNotifier);
+  hooks.notifier = notifier;
+  if (vapid.created) app.log.info("browser notifications: generated VAPID keys in data/vapid.json — enable them per device in Notifications.");
   // Morning standup and evening retro: written into the daily note, and sent when Telegram is on.
   hooks.digest = async () => {
     const d = await runDigest(ctx, "standup");
-    const n = hooks.notifier as TelegramNotifier | undefined;
+    const n = telegramNotifier;
     if (n) await n.sendDigest(ctx.db, config.TIMEZONE, d.empty ? undefined : d.text);
   };
   hooks.retro = async () => {
     const d = await runDigest(ctx, "retro");
-    const n = hooks.notifier as TelegramNotifier | undefined;
+    const n = telegramNotifier;
     if (n && !d.empty) await n.sendRetro(d.text);
   };
   // Opt-in GitHub release check: the web app shows "Update available", Telegram gets one message per release.
@@ -76,7 +83,7 @@ async function main() {
       if (latest && newerThan(latest.version, VERSION.version) && told !== latest.version) {
         told = latest.version;
         app.log.info(`update available: ${VERSION.version} → ${latest.version} (${latest.url}) — run scripts/update.sh`);
-        const n = hooks.notifier as TelegramNotifier | undefined;
+        const n = telegramNotifier;
         await n?.sendText(`⬆️ <b>OmniCore ${latest.version}</b> is available (you have ${VERSION.version}).\nOn the server: <code>scripts/update.sh</code>`).catch(() => {});
       }
     };
@@ -98,12 +105,11 @@ async function main() {
   // Quiet hours and the pack on/off setting are honoured inside antipro.ts.
   let antiProRunning = false;
   const antiProTimer = setInterval(() => {
-    const n = hooks.notifier as TelegramNotifier | undefined;
-    if (!n || antiProRunning) return;
+    if (antiProRunning) return;
     antiProRunning = true;
     void (async () => {
-      for (const p of dueStartPrompts(ctx)) { await n.sendStartPrompt(p); markPrompted(ctx, p.promptId); }
-      for (const c of dueCheckins(ctx)) { await n.sendCheckin(c); markCheckinPrompted(ctx, c.id); }
+      for (const p of dueStartPrompts(ctx)) { if (await notifier.sendStartPrompt(p)) markPrompted(ctx, p.promptId); }
+      for (const c of dueCheckins(ctx)) { if (await notifier.sendCheckin(c)) markCheckinPrompted(ctx, c.id); }
     })().catch((e) => app.log.warn(`anti-procrastination prompts failed: ${e}`))
       .finally(() => { antiProRunning = false; });
   }, 60_000);
@@ -138,7 +144,6 @@ async function main() {
       await registerCommands(bot).catch((e) => app.log.warn(`setMyCommands failed: ${e}`));
     } catch (e) {
       app.log.error(`telegram: failed to start (${e}). The API keeps running; fix the token/network and restart.`);
-      hooks.notifier = undefined;
       telegramStatus = "failed";
     }
   }
@@ -149,7 +154,7 @@ async function main() {
       app.log.info(`quick tunnel: ${url} (a new address each time the tunnel restarts)`);
       setMiniAppUrl(`${url}/tg`);
       if (bot && telegramStatus === "running") await registerCommands(bot).catch((e) => app.log.warn(`setChatMenuButton failed: ${e}`));
-      const n = hooks.notifier as TelegramNotifier | undefined;
+      const n = telegramNotifier;
       await n
         ?.sendText(
           `📱 <b>The app is online</b>\n${url}\n\nOpen it with the <b>Open</b> button next to the message box, or in any browser (password: <code>cat data/api-token</code> on the server).\n<i>This is a temporary address; if it changes I'll send the new one.</i>`,

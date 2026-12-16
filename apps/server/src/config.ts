@@ -166,9 +166,9 @@ const Env = z.object({
   STT_LANGUAGE: optional,
   /** Optional local transcription command, run without a shell; "{file}" is replaced with the audio path and stdout is the transcript. E.g. "whisper-cli -f {file} -nt" or "faster-whisper {file}". */
   STT_COMMAND: optional,
-  /** Web Push (browser notifications) VAPID public key. Generate a pair with: npx web-push generate-vapid-keys */
+  /** Web Push (browser notifications) VAPID public key. Optional: a pair is generated into data/vapid.json on first start when unset. */
   VAPID_PUBLIC_KEY: optional,
-  /** Web Push VAPID private key. Never logged or shown; keep it with your other secrets. */
+  /** Web Push VAPID private key. Optional with the public key; never logged or shown. */
   VAPID_PRIVATE_KEY: optional,
   /** Web Push contact sent to push services: a mailto: or https: URL. */
   VAPID_SUBJECT: z.string().default("mailto:admin@example.com"),

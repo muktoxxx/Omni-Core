@@ -4,9 +4,53 @@
  * browsers/PWA. Telegram nagging stays the aggressive channel; these are the polite ones
  * and share the same quiet-hours + pause settings, so they never fight each other.
  */
-import { addDays, listTasks, localTimeHHMM, todayInTz, zonedToInstant } from "@omnicore/core";
+import { addDays, listTasks, localTimeHHMM, todayInTz, zonedToInstant, type Notifier, type ReminderPayload, type SentRef } from "@omnicore/core";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import * as webpush from "web-push";
+import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
+import type { DuePrompt } from "./antipro.js";
+
+/**
+ * VAPID keys: .env wins when both are set; otherwise a pair is generated once
+ * and kept next to the database (data/vapid.json, 0600), like the API token.
+ * Nobody has to run a generator or edit .env to enable browser notifications.
+ */
+export function ensureVapidKeys(config: Config): { publicKey: string; created: boolean } {
+  if (config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY) return { publicKey: config.VAPID_PUBLIC_KEY, created: false };
+  const path = join(dirname(config.DATABASE_PATH), "vapid.json");
+  if (existsSync(path)) {
+    try {
+      const saved = JSON.parse(readFileSync(path, "utf8")) as { publicKey?: string; privateKey?: string };
+      if (saved.publicKey && saved.privateKey) {
+        config.VAPID_PUBLIC_KEY = saved.publicKey;
+        config.VAPID_PRIVATE_KEY = saved.privateKey;
+        return { publicKey: saved.publicKey, created: false };
+      }
+    } catch { /* corrupt file: regenerate below */ }
+  }
+  const keys = webpush.generateVAPIDKeys();
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(keys) + "\n", { mode: 0o600 });
+  chmodSync(path, 0o600);
+  config.VAPID_PUBLIC_KEY = keys.publicKey;
+  config.VAPID_PRIVATE_KEY = keys.privateKey;
+  return { publicKey: keys.publicKey, created: true };
+}
+
+/** Browser alerts honour the channel setting, pause, and quiet hours. */
+export function browserAlertsEnabled(ctx: AppContext, now = new Date()): boolean {
+  const channels = ctx.settings.get("notifyChannels");
+  if (channels !== "all" && channels !== "browser") return false;
+  if (ctx.settings.pausedUntil()) return false;
+  return !inQuietHours(ctx.settings.get("quietHours"), ctx.config.TIMEZONE, now);
+}
+
+export function phoneAlertsEnabled(ctx: AppContext): boolean {
+  const channels = ctx.settings.get("notifyChannels");
+  return (channels === "all" || channels === "phone") && !ctx.settings.pausedUntil();
+}
 
 export interface NotifyPrefs {
   leadMinutes: number;
@@ -17,6 +61,7 @@ export interface NotifyPrefs {
 }
 
 export function notifyPrefs(ctx: AppContext): NotifyPrefs {
+  ensureVapidKeys(ctx.config);
   const subs = ctx.db.$client.prepare("SELECT count(*) AS n FROM push_subscriptions").get() as { n: number };
   return {
     leadMinutes: Number(ctx.settings.get("notifyLead")) || 15,
@@ -75,6 +120,7 @@ export function notificationCenter(ctx: AppContext) {
  */
 export function notificationSchedule(ctx: AppContext) {
   const prefs = notifyPrefs(ctx);
+  if (!phoneAlertsEnabled(ctx)) return { prefs, schedule: [] };
   const today = todayInTz(ctx.config.TIMEZONE);
   const horizon = addDays(today, 14);
   const out: { id: number; taskId: string; title: string; body: string; at: string; url: string }[] = [];
@@ -116,7 +162,8 @@ export function removeSubscription(ctx: AppContext, endpoint: string) {
 }
 
 /** Send a Web Push to every subscribed browser. Returns how many accepted it. */
-export async function sendWebPush(ctx: AppContext, title: string, body: string, url = "/"): Promise<{ sent: number; configured: boolean }> {
+export async function sendWebPush(ctx: AppContext, title: string, body: string, url = "/", taskId?: string): Promise<{ sent: number; configured: boolean }> {
+  ensureVapidKeys(ctx.config);
   const { VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: priv, VAPID_SUBJECT: subject } = ctx.config;
   if (!pub || !priv) return { sent: 0, configured: false };
   webpush.setVapidDetails(subject, pub, priv);
@@ -136,20 +183,78 @@ export async function sendWebPush(ctx: AppContext, title: string, body: string, 
       if (status === 404 || status === 410) removeSubscription(ctx, row.endpoint); // browser unsubscribed
     }
   }
-  log(ctx, "web-push", title, body, sent > 0);
+  log(ctx, "web-push", title, body, sent > 0, taskId);
   return { sent, configured: true };
 }
 
 export async function testNotification(ctx: AppContext) {
   const prefs = notifyPrefs(ctx);
   const push = await sendWebPush(ctx, "OmniCore test", "Notifications are working on this device.", "/notifications");
-  log(ctx, "test", "OmniCore test", push.configured ? `Web Push sent to ${push.sent} browser(s)` : "Web Push not configured (VAPID keys)", true);
+  log(ctx, "test", "OmniCore test", push.configured ? `Web Push sent to ${push.sent} browser(s)` : "Web Push sent to 0 browsers", true);
   return {
     ok: true,
     webPush: push,
     android: "The Android app schedules local notifications on sync — use “Send test” in the app, or wait for the next due task.",
     telegram: ctx.config.TELEGRAM_BOT_TOKEN ? "Telegram reminders are on and unchanged." : "Telegram is off.",
     prefs,
-    setup: push.configured ? null : "Generate VAPID keys with `npx web-push generate-vapid-keys`, put VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in .env, restart, then enable browser notifications in Settings.",
+    setup: push.sent ? null : "Tap Enable browser notifications on this device and allow permission, then send the test again.",
   };
+}
+
+
+type PushSender = typeof sendWebPush;
+interface TelegramLike extends Notifier {
+  sendStartPrompt(p: DuePrompt): Promise<void>;
+  sendCheckin(s: { id: string; title: string; minutes: number }): Promise<void>;
+}
+
+/**
+ * One notifier for every channel: Telegram keeps nagging as before, and the
+ * same nags, booked starts and check-ins also go to subscribed browsers
+ * (respecting notifyChannels / pause / quiet hours). Works with no Telegram
+ * at all, so browser-only installs still get reminders.
+ */
+export class CompositeNotifier implements Notifier {
+  readonly channel = "telegram";
+  constructor(
+    private ctx: AppContext,
+    private telegram?: TelegramLike,
+    private push: PushSender = sendWebPush,
+  ) {}
+
+  private async browser(title: string, body: string, url: string, taskId?: string): Promise<number> {
+    if (!browserAlertsEnabled(this.ctx)) return 0;
+    try {
+      return (await this.push(this.ctx, title, body, url, taskId)).sent;
+    } catch {
+      return 0; // a dead push service must not block Telegram or the tick
+    }
+  }
+
+  async sendReminder(p: ReminderPayload): Promise<SentRef[]> {
+    const refs: SentRef[] = this.telegram ? await this.telegram.sendReminder(p) : [];
+    const due = p.task.dueDate ? `Due ${p.task.dueDate}${p.task.dueTime ? ` ${p.task.dueTime}` : ""}. Tap to open.` : "Tap to open.";
+    const sent = await this.browser(`Reminder: ${p.task.title}`, due, `/task/${p.task.id}`, p.task.id);
+    if (sent > 0) refs.push({ chatId: "web-push", messageId: 0, channel: "web-push" });
+    return refs;
+  }
+
+  /** Returns true when at least one channel delivered (caller marks prompted). */
+  async sendStartPrompt(p: DuePrompt): Promise<boolean> {
+    let delivered = false;
+    if (this.telegram) { await this.telegram.sendStartPrompt(p); delivered = true; }
+    const sent = await this.browser(
+      `Starting now? ${p.title}`,
+      `First step: ${p.firstStep ?? ""} Booked ${p.sessionMinutes} minutes.`,
+      `/task/${p.taskId}`, p.taskId,
+    );
+    return delivered || sent > 0;
+  }
+
+  async sendCheckin(s: { id: string; title: string; minutes: number }): Promise<boolean> {
+    let delivered = false;
+    if (this.telegram) { await this.telegram.sendCheckin(s); delivered = true; }
+    const sent = await this.browser(`Time up: ${s.title}`, `${s.minutes} min done. How did it go? Tap to check in.`, "/focus");
+    return delivered || sent > 0;
+  }
 }

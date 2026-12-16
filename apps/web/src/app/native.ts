@@ -134,7 +134,7 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 export async function enableWebPush(): Promise<string> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "This browser doesn't support push notifications.";
   const { publicKey, configured } = await api.vapid();
-  if (!configured || !publicKey) return "Server has no VAPID keys yet — see Settings → Notifications for the 2-minute setup.";
+  if (!configured || !publicKey) return "Browser notifications are not ready on the server yet. Update the server, then try again.";
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return "Notification permission was not granted.";
   const reg = await navigator.serviceWorker.ready;

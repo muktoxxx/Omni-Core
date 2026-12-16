@@ -96,7 +96,7 @@ describe("notifications + daily use", () => {
 
     const center = await call("GET", "/api/notifications");
     expect(center.body.overdue).toHaveLength(1);
-    expect(center.body.prefs.webPushConfigured).toBe(false);
+    expect(center.body.prefs.webPushConfigured).toBe(true); // VAPID auto-generated (v0.8.14)
 
     const schedule = await call("GET", "/api/notifications/schedule");
     expect(schedule.body.schedule.length).toBeGreaterThanOrEqual(1);
@@ -104,7 +104,7 @@ describe("notifications + daily use", () => {
 
     const test = await call("POST", "/api/notifications/test");
     expect(test.body.ok).toBe(true);
-    expect(test.body.setup).toContain("VAPID");
+    expect(test.body.setup).toContain("Enable browser notifications");
 
     expect((await call("GET", "/api/agenda?days=7")).body.days).toHaveLength(7);
     expect((await call("GET", "/api/focus")).body.top.length).toBeGreaterThan(0);

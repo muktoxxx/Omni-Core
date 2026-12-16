@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.14] — 2026-12-16 · Browser notifications actually nag
+- Browser notifications now receive the same nags, booked-start prompts and
+  focus check-ins as Telegram (respecting notification channels, quiet hours
+  and pause), instead of only the test button. Works with no Telegram at all.
+- VAPID keys are generated automatically on first start into
+  `data/vapid.json` (0600) — no manual generator or `.env` step. Just tap
+  Enable browser notifications on each device and allow permission.
+  `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` in `.env` still win when set.
+
 ## [0.8.13] — 2026-12-16 · Username/password sign-in and scoped API tokens
 - Sign in as yourself with a username and password (scrypt-hashed, salted,
   constant-time check, same throttling as token guessing). First setup asks

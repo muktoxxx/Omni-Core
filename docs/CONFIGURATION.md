@@ -74,8 +74,8 @@ Invalid values stop the server at startup with a message naming the setting.
 | `STT_MODEL` | `whisper-1` | Speech-to-text model name. |
 | `STT_LANGUAGE` | — | Optional language hint for transcription, e.g. "en" or "ar". |
 | `STT_COMMAND` | — | Optional local transcription command, run without a shell; "{file}" is replaced with the audio path and stdout is the transcript. E.g. "whisper-cli -f {file} -nt" or "faster-whisper {file}". |
-| `VAPID_PUBLIC_KEY` | — | Web Push (browser notifications) VAPID public key. Generate a pair with: npx web-push generate-vapid-keys |
-| `VAPID_PRIVATE_KEY` | — | Web Push VAPID private key. Never logged or shown; keep it with your other secrets. |
+| `VAPID_PUBLIC_KEY` | — | Web Push (browser notifications) VAPID public key. Optional: a pair is generated into data/vapid.json on first start when unset. |
+| `VAPID_PRIVATE_KEY` | — | Web Push VAPID private key. Optional with the public key; never logged or shown. |
 | `VAPID_SUBJECT` | `mailto:admin@example.com` | Web Push contact sent to push services: a mailto: or https: URL. |
 | `AI_TIMEOUT_SECONDS` | `90` | Give up on a model call after this long. |
 | `AI_CONCURRENCY` | `1` | Model calls at once; extra requests queue (max 6) and then get 429. |

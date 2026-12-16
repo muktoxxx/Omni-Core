@@ -73,7 +73,7 @@ import { rotateMainToken } from "../token.js";
 import { aiFeatures, embedHealth, runDigest, runEmbedSync } from "../ai.js";
 import { checkForUpdate, updateInfo } from "../version.js";
 import { applyCapture, CaptureError, listCaptures, transcriptionStatus, understand } from "../capture.js";
-import { notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
+import { ensureVapidKeys, notificationCenter, notificationSchedule, removeSubscription, saveSubscription, testNotification } from "../notify.js";
 import { agenda, createHabit, dailyReview, deleteHabit, exportAll, focusPlan, listHabits, recordFocus, tickHabit, triage } from "../daily.js";
 import { checkIn, getPlan, later, packOverview, recordShieldAttempts, setPlan, shieldStatus, snoozeHistory, spendScroll, startNow, startSession, tomorrowPreview } from "../antipro.js";
 import { requestUpdate, UpdateBusyError, UpdaterMissingError, updaterStatus, updateDir } from "../updater.js";
@@ -710,7 +710,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     // --- notifications: center, Android schedule, Web Push, test
     api.get("/notifications", async () => notificationCenter(ctx));
     api.get("/notifications/schedule", async () => notificationSchedule(ctx));
-    api.get("/notifications/vapid", async () => ({ publicKey: config.VAPID_PUBLIC_KEY ?? null, configured: !!(config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY) }));
+    api.get("/notifications/vapid", async () => { const v = ensureVapidKeys(config); return { publicKey: v.publicKey, configured: true }; });
     api.post("/notifications/subscribe", async (req) => {
       const body = z.object({
         subscription: z.object({ endpoint: z.string().url().max(2000), keys: z.object({ p256dh: z.string().max(500), auth: z.string().max(500) }) }),

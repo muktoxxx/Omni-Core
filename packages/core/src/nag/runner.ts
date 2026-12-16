@@ -22,6 +22,8 @@ export interface ReminderPayload {
 export interface SentRef {
   chatId: string;
   messageId: number;
+  /** Defaults to the notifier's channel; composite notifiers set it per ref. */
+  channel?: string;
 }
 
 export interface Notifier {
@@ -110,12 +112,12 @@ export async function runNagTick(db: DB, notifier: Notifier, cfg: NagConfig, now
         now,
       });
       const sentAt = now.toISOString();
-      for (const ref of refs.length ? refs : [{ chatId: null, messageId: null }]) {
+      for (const ref of refs.length ? refs : [{ chatId: null, messageId: null, channel: undefined }]) {
         db.insert(remindersLog)
           .values({
             id: uuid(),
             taskId: d.task.id,
-            channel: notifier.channel,
+            channel: ref.channel ?? notifier.channel,
             stateSent: d.decision.state,
             sentAt,
             chatId: ref.chatId,
