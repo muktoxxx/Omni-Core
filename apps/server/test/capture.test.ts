@@ -85,7 +85,13 @@ describe("notifications + daily use", () => {
   it("center, schedule, test, agenda, focus, triage, habits, export", async () => {
     const { app, call } = await setup();
     await call("POST", "/api/tasks", { text: "Overdue thing 📅 2020-01-01" });
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    // Tomorrow in the app timezone (Asia/Riyadh), not UTC: between local
+    // midnight and 03:00 the UTC date is still yesterday, so UTC+1 is
+    // actually today and the "future" task lands in triage/review.
+    const todayRiyadh = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const tomorrowDate = new Date(`${todayRiyadh}T12:00:00Z`);
+    tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
+    const tomorrow = tomorrowDate.toISOString().slice(0, 10);
     await call("POST", "/api/tasks", { text: `Future thing 📅 ${tomorrow} 10:00` });
 
     const center = await call("GET", "/api/notifications");

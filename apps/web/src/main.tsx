@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { AppFrame, useSignOut } from "./app/App";
 import { PlatformProvider, usePrefsTheme } from "./app/platform";
 import { api, queryClient } from "./lib/api";
+import { installSelectionGuard } from "./lib/selection";
 import "./styles.css";
 import { MiniApp } from "./tg/MiniApp";
 import { Login } from "./web/Login";
@@ -17,6 +18,10 @@ function WebApp() {
   if (!me.data?.authenticated) return <Login onDone={() => void me.refetch()} />;
   return <AppFrame onSignOut={me.data.mode === "open" ? undefined : () => void signOut()} />;
 }
+
+// No text selection in the app UI (Android long-press selection blobs);
+// fields, code and note bodies stay selectable. See lib/selection.ts.
+installSelectionGuard();
 
 // PWA: offline shell + push + "new version" prompt (web only; Capacitor serves its own files).
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

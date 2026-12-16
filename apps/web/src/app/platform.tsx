@@ -35,11 +35,14 @@ export const useTo = () => {
 };
 
 export function PlatformProvider({ tg, base, children }: { tg: TgWebApp | null; base: string; children: ReactNode }) {
+  // One breakpoint for the sidebar layout (tablet and up). Init and the
+  // change listener must agree, or 768-999px windows flip layout on resize.
   const [wide, setWide] = useState(() => !tg && window.matchMedia("(min-width: 768px)").matches);
   useEffect(() => {
     if (tg) return;
-    const m = window.matchMedia("(min-width: 1000px)");
+    const m = window.matchMedia("(min-width: 768px)");
     const on = () => setWide(m.matches);
+    on();
     m.addEventListener("change", on);
     return () => m.removeEventListener("change", on);
   }, [tg]);

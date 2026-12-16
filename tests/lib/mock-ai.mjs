@@ -49,8 +49,12 @@ const overlap = (a, b) => {
   return tokens(a).filter((t) => B.has(t)).length;
 };
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
+// The prompt carries the user's local date ("Today is Wednesday 2026-12-16");
+// resolve relative dates against that, not UTC. Using UTC made "tomorrow"
+// land a day early between local midnight and the UTC offset (00:00-03:00
+// in Asia/Riyadh) and failed the voice-capture tests every night.
+function today(system = "") {
+  return system.match(/Today is \w+ (\d{4}-\d{2}-\d{2})/)?.[1] ?? new Date().toISOString().slice(0, 10);
 }
 function addDays(iso, n) {
   const d = new Date(`${iso}T12:00:00Z`);
@@ -117,7 +121,7 @@ function reply(system, user, state) {
       let title = m[1].replace(/,?\s*(?:it's|it is)\s+urgent/i, "").replace(/\s+tomorrow\b/i, "").trim();
       title = title.charAt(0).toUpperCase() + title.slice(1);
       const task = { title };
-      if (/tomorrow/i.test(sent)) task.due = addDays(today(), 1);
+      if (/tomorrow/i.test(sent)) task.due = addDays(today(system), 1);
       if (/urgent/i.test(sent)) task.priority = 1;
       if (/psu|switch|vlan|nas/i.test(sent)) task.project = "homelab";
       if (/made-up/i.test(sent)) task.project = "not-a-project";

@@ -103,10 +103,24 @@ button:disabled { cursor: not-allowed; }
    theme and accent, so selected text stays readable in both modes. */
 ::selection { background: var(--tg-accent-soft); color: var(--tg-fg); }
 body { -webkit-tap-highlight-color: transparent; }
-/* Chrome is not text: long-pressing nav/buttons should not start a selection
-   (another route to the WebView selection UI). Content stays selectable. */
-button, nav, aside, [role="tab"], [role="button"] { -webkit-user-select: none; user-select: none; }
-input, textarea, pre, code, [contenteditable] { -webkit-user-select: text; user-select: text; }
+/* App UI is not a document: text selection is OFF everywhere by default.
+   Long-pressing a card otherwise starts Android WebView selection, whose
+   handles/magnifier render as giant blobs covering the screen on some OEM
+   builds (still seen after the v0.8.2 tint fix, which only recoloured the
+   highlight). Selection is re-enabled only where it is needed: form
+   fields, editable areas, code, and `.selectable` note bodies.
+   lib/selection.ts adds a selectstart/contextmenu guard as a second line. */
+html, body, #root {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, select, pre, code, .selectable,
+[contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
 * { scrollbar-width: thin; scrollbar-color: var(--tg-check) transparent; }
 
 .tg {

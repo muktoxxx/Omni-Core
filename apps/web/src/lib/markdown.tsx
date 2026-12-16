@@ -146,5 +146,7 @@ export function Markdown({ source, h }: { source: string; h: MdHandlers }) {
     }
     if (line.trim()) blocks.push(<p key={i} className="my-1.5">{inline(line, h, `p${i}`)}</p>);
   }
-  return <div className="text-[15px] leading-relaxed text-[#d4d7de]">{blocks}</div>;
+  // Note bodies stay selectable (copy text out of a note); the rest of the
+  // app UI has selection off (styles.css + lib/selection.ts).
+  return <div className="selectable text-[15px] leading-relaxed text-fg">{blocks}</div>;
 }

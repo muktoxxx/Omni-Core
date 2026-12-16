@@ -3,6 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.10] — 2026-12-16 · Selection blob root fix, tablet and notes fixes
+- Text selection is now off across the whole app UI, not just nav/buttons.
+  Long-pressing a card still started Android WebView selection, whose
+  handles/magnifier rendered as giant blobs covering the screen (the
+  v0.8.2 fix only recoloured the highlight). Selection stays available in
+  form fields, editable areas, code blocks, and note bodies, with a
+  `selectstart`/`contextmenu` guard as a second line for WebViews that
+  ignore `user-select: none`.
+- Tablet layout no longer flips on resize: the sidebar breakpoint was
+  768px on first render but 1000px in the resize listener, so 768-999px
+  windows (tablets) changed layout when the window moved. One 768px
+  breakpoint now, evaluated on mount.
+- Note bodies are readable in light mode: the markdown renderer used a
+  hard-coded pale colour (1.44:1 on light backgrounds); it uses the
+  theme foreground token now.
+
 ## [0.8.9] — 2026-12-15 · Dependency and platform updates
 - Docker image now builds/runs on Node 26 LTS (`node:26-trixie-slim`;
   Node 25 was end-of-life) and the updater helper on Alpine 3.25
