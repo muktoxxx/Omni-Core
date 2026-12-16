@@ -29,7 +29,16 @@ export async function buildHttp(
   app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
     const text = (body as string).trim();
     if (!text) return done(null, {});
-    try { done(null, JSON.parse(text)); } catch {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      // Prototype-pollution guard for every route: these keys anywhere in a
+      // JSON body (nested objects/arrays included) are never legitimate here.
+      if (hasDangerousKey(parsed)) {
+        const e = new Error("That request body contains a forbidden key.") as Error & { statusCode?: number; code?: string };
+        e.statusCode = 400; e.code = "forbidden_key"; return done(e, undefined);
+      }
+      done(null, parsed);
+    } catch {
       const e = new Error("That request body isn't valid JSON.") as Error & { statusCode?: number; code?: string };
       e.statusCode = 400; e.code = "bad_json"; done(e, undefined);
     }
@@ -68,6 +77,25 @@ export async function buildHttp(
     app.log.warn(`web app not built (${webDist}); run \`npm run build\``);
   }
   return app;
+}
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** True if `__proto__`/`constructor`/`prototype` appears as a key anywhere in
+ *  the parsed JSON value. Iterative so deeply nested bodies can't overflow. */
+export function hasDangerousKey(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (Array.isArray(cur)) { stack.push(...cur); continue; }
+    if (cur !== null && typeof cur === "object") {
+      for (const [k, v] of Object.entries(cur)) {
+        if (DANGEROUS_KEYS.has(k)) return true;
+        stack.push(v);
+      }
+    }
+  }
+  return false;
 }
 
 /** Loopback, RFC 1918, CGNAT, link-local and IPv6 ULA/loopback addresses. */

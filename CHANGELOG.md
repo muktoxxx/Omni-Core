@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.27] — 2026-12-16 · Prototype-pollution guard
+- JSON request bodies containing `__proto__`, `constructor` or `prototype`
+  keys anywhere (nested included) are now rejected with 400 on every route,
+  closing the CI security-suite failure where such payloads returned 201.
+
 ## [0.8.26] — 2026-12-16 · Login anchored above keyboard
 - Sign-in card now sizes to the visible viewport (visualViewport) instead of
   100dvh, which does not shrink in Android WebView: the form no longer jumps

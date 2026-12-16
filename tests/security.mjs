@@ -214,7 +214,7 @@ await c.run("[Med] prototype pollution payloads are rejected", async () => {
   const r = await api.raw("POST", "/api/tasks", '{"text":"x","__proto__":{"polluted":true}}');
   eq(r.status, 400);
   const r2 = await api.raw("POST", "/api/tasks", '{"text":"x","constructor":{"prototype":{"polluted":true}}}');
-  assert(r2.status === 400 || r2.status === 201, String(r2.status));
+  eq(r2.status, 400);
 });
 
 // ---------------------------------------------------------------- DoS-ish

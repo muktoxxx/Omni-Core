@@ -62,3 +62,20 @@ describe("AuthGate", () => {
     expect(gate.bypassesGlobalLock("198.51.100.2", "none", T0)).toBe(true);
   });
 });
+
+import { hasDangerousKey } from "../src/http.js";
+
+describe("hasDangerousKey (prototype pollution guard)", () => {
+  it("rejects dangerous keys at any depth, in objects and arrays", () => {
+    expect(hasDangerousKey(JSON.parse('{"__proto__":{"polluted":true}}'))).toBe(true);
+    expect(hasDangerousKey(JSON.parse('{"a":{"constructor":{"prototype":{}}}}'))).toBe(true);
+    expect(hasDangerousKey({ a: [{ prototype: 1 }] })).toBe(true);
+    expect(hasDangerousKey({ constructor: "x" })).toBe(true);
+  });
+  it("allows ordinary bodies, including the words as values", () => {
+    expect(hasDangerousKey({ text: "__proto__ constructor prototype", nested: { a: [1, "x", null] } })).toBe(false);
+    expect(hasDangerousKey({})).toBe(false);
+    expect(hasDangerousKey("constructor")).toBe(false);
+    expect(hasDangerousKey(null)).toBe(false);
+  });
+});
