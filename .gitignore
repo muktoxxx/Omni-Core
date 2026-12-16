@@ -25,3 +25,9 @@ demo/ui-run/
 
 # archives (e.g. a zipped copy of the project)
 *.zip
+
+# generated at web build (scripts/generate-icons.mjs)
+apps/web/public/icon-192.png
+apps/web/public/icon-512.png
+apps/web/public/icon-maskable-512.png
+apps/web/public/favicon-32.png

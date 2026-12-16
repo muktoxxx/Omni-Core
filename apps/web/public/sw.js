@@ -1,9 +1,10 @@
 /* OmniCore service worker: offline app shell, Web Push display, update prompt.
    API calls are never cached — your data always comes from your server. */
-const CACHE = "omnicore-shell-v1";
+const CACHE = "omnicore-shell-v2";
+const ICON = "/icon-192.png?v=0.8.21";
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg"])).catch(() => undefined));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg", ICON, "/favicon-32.png?v=0.8.21"])).catch(() => undefined));
 });
 
 self.addEventListener("activate", (event) => {
@@ -43,10 +44,11 @@ self.addEventListener("push", (event) => {
   try { data = { ...data, ...event.data.json() }; } catch { /* plain-text push */ }
   // Persistent: stays until dismissed (requireInteraction), same-task nags
   // replace + re-alert instead of stacking silently (tag + renotify).
-  // No SVG icon/badge: Edge/Windows notification rendering rejects SVG
-  // icons, which can suppress the toast entirely; browser uses site icon.
+  // PNG icon/badge, never SVG: Edge/Windows rejects SVG toast icons and
+  // falls back to the cached site favicon (stale logo). Version query
+  // busts that cache.
   event.waitUntil(self.registration.showNotification(data.title, {
-    body: data.body, tag: data.tag || "omnicore", renotify: true,
+    body: data.body, icon: ICON, badge: ICON, tag: data.tag || "omnicore", renotify: true,
     requireInteraction: true, timestamp: Date.now(), data: { url: data.url },
   }));
 });

@@ -28,3 +28,19 @@ describe("mock AI relative dates", () => {
     expect(mock).toMatch(/Today is \\w\+/);
   });
 });
+
+describe("notification icon is PNG", () => {
+  it("service worker passes a PNG icon+badge, never SVG (Edge toast fallback)", () => {
+    const sw = read("../../web/public/sw.js");
+    expect(sw).toContain('icon: ICON, badge: ICON');
+    expect(sw).toMatch(/const ICON = "\/icon-192\.png\?v=/);
+    expect(sw).not.toMatch(/icon:.*\.svg/);
+  });
+  it("manifest and favicon reference generated PNG icons", () => {
+    const manifest = read("../../web/public/manifest.webmanifest");
+    expect(manifest).toContain("/icon-192.png");
+    expect(manifest).toContain("/icon-maskable-512.png");
+    expect(read("../../web/index.html")).toContain("/favicon-32.png");
+    expect(read("../../web/package.json")).toContain("generate-icons.mjs");
+  });
+});

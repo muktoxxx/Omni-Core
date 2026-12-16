@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.21] — 2026-12-16 · Notification toast shows the new logo
+- Browser notification toasts now carry a PNG O4 Check O icon/badge.
+  Edge/Windows rejects SVG toast icons and fell back to the cached site
+  favicon, so toasts still showed the old purple "O".
+- PNG icons (192/512/maskable/favicon) are generated at web build time
+  from the same geometry as icon.svg; manifest, favicon and apple-touch
+  icon use them, with versioned URLs + service-worker cache bump so
+  browsers drop the stale favicon.
+
 ## [0.8.20] — 2026-12-16 · Logo inside the app too
 - The in-app logo (sidebar, login) is now the O4 Check O mark instead of the
   old purple "O" tile; only the launcher/PWA icons had been replaced.
