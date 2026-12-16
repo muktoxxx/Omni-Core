@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.34] — 2026-12-16 · Signed release APK
+- First release signed with the owner's keystore (GitHub Actions secrets
+  OMNICORE_KEYSTORE_*): the tag workflow builds assembleRelease and attaches
+  the signed APK to the release instead of the debug APK. Same shared
+  keystore as OpenQuran. One guided reinstall from the debug-signed build;
+  updates after that install in place and keep login.
+
 ## [0.8.33] — 2026-12-16 · Encrypted Google Drive backup
 - Google Drive backup (Settings → Updates & system → Encrypted backup
   (Google Drive)): server-side OAuth (authorization code + PKCE, offline
