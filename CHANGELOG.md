@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.8.30] — 2026-12-16 · Android compile fix: Jetpack Credential Manager
+- CredentialBridge used framework `android.credentials` password classes
+  that are not public API, so the Android build failed to compile. It now
+  uses Jetpack `androidx.credentials` (+ Play services provider below
+  Android 14): Samsung Pass, Proton Pass, Norton, Google Password Manager
+  and any other Credential Manager provider still show in the system
+  picker, now on older Android too.
+
 ## [0.8.29] — 2026-12-16 · Health sync: Huawei band via Health Connect + Huawei import
 - Settings → Health: connect Android Health Connect (14+) and OmniCore reads
   steps, active/total calories, workouts, sleep, heart rate, weight, water

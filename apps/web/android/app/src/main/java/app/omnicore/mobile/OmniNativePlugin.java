@@ -172,16 +172,16 @@ public class OmniNativePlugin extends Plugin {
     }
 
     /**
-     * Password-manager save prompt via Android Credential Manager (14+).
+     * Password-manager save prompt via Jetpack Credential Manager.
      * The system picker shows the user's own manager (Samsung Pass, Proton
-     * Pass, Norton, Google, …). Older Android / no manager: resolves
+     * Pass, Norton, Google, …). No manager available: resolves
      * saved=false and WebView autofill hints are the fallback.
      */
     @PluginMethod
     public void savePasswordCredential(PluginCall call) {
         String username = call.getString("username", "");
         String password = call.getString("password", "");
-        if (Build.VERSION.SDK_INT < 34 || username == null || username.isEmpty()
+        if (username == null || username.isEmpty()
                 || password == null || password.isEmpty()) {
             JSObject ret = new JSObject(); ret.put("saved", false); call.resolve(ret); return;
         }
@@ -195,7 +195,6 @@ public class OmniNativePlugin extends Plugin {
     /** Saved-password picker via Credential Manager; resolves {} if none. */
     @PluginMethod
     public void getPasswordCredential(PluginCall call) {
-        if (Build.VERSION.SDK_INT < 34) { call.resolve(new JSObject()); return; }
         getActivity().runOnUiThread(() ->
             CredentialBridge.get(getActivity(), cred ->
                 getActivity().runOnUiThread(() -> {

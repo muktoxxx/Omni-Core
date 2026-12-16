@@ -14,8 +14,8 @@ android {
         applicationId "app.omnicore.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 829
-        versionName "0.8.29"
+        versionCode 830
+        versionName "0.8.30"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -54,6 +54,12 @@ dependencies {
     implementation "androidx.activity:activity:$rootProject.ext.androidxActivityVersion"
     implementation "androidx.core:core:$rootProject.ext.androidxCoreVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    // Credential Manager for every password manager (Samsung Pass, Proton
+    // Pass, Norton, Google, …). Jetpack, not framework android.credentials:
+    // the framework has no public password request/option classes.
+    // play-services-auth is the provider below Android 14.
+    implementation "androidx.credentials:credentials:$rootProject.ext.androidxCredentialsVersion"
+    implementation "androidx.credentials:credentials-play-services-auth:$rootProject.ext.androidxCredentialsVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
