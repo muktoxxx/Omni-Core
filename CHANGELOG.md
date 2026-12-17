@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.6] — 2026-12-17 · Phone bottom navigation
+- On phones, navigation moves to a bottom bar with icons:
+  Today, Upcoming, a centre Add button, Notes and More.
+- Everything else is organised in the More sheet under
+  Plan, Knowledge and System, so nothing is lost.
+- Tablet and desktop keep the sidebar exactly as before.
+
 ## [0.9.5] — 2026-12-17 · Design polish
 - A calmer, more consistent design across phone, tablet and desktop:
   one type scale, aligned headings, and grouped screens that use the

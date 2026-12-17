@@ -356,7 +356,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={{ show }}>
       {children}
       {t && (
-        <div role="status" className="anim-in fixed inset-x-0 z-[70] mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(90px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
+        <div role="status" className="anim-in fixed inset-x-0 z-[70] mx-auto flex w-[min(92vw,460px)] items-center gap-3 rounded-[16px] px-4 py-3 text-[14.5px]" style={{ bottom: "calc(150px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))", background: "var(--tg-fg)", color: "var(--tg-bg)", boxShadow: "0 8px 30px rgba(0,0,0,.2)" }}>
           <span className="line-clamp-3 min-w-0 flex-1">{t.text}</span>
           {t.undo && (
             <button

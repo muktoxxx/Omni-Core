@@ -10,9 +10,9 @@ import { clearNativeConnection, consumeLaunch, isNative, listenNativeBack, liste
 import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
-import { MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
+import { MORE_GROUPS, MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
 import { TaskScreen } from "./TaskScreen";
-import { hint, Logo, ToastHost } from "./ui";
+import { hint, Logo, Sheet, ToastHost } from "./ui";
 
 // Heavy routes load on first visit, not in the first paint bundle.
 const Board = lazy(() => import("../web/Board").then((m) => ({ default: m.Board })));
@@ -35,7 +35,7 @@ function ScreenFallback() {
 /**
  * The one app: same screens and words on the web and in Telegram.
  *   wide browser   → sidebar + content
- *   phone/Telegram → tabs (Today · Upcoming · Projects · More) + content
+ *   phone/Telegram → bottom bar (Today · Upcoming · Add · Notes · More)
  * The screen's main action is Telegram's big button in the Mini App, or a button at the bottom here.
  */
 export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
@@ -46,6 +46,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
   const loc = useLocation();
   const [palette, setPalette] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [updateReady, setUpdateReady] = useState<ServiceWorkerRegistration | null>(null);
   const [queued, setQueued] = useState(queuedItems().length);
 
@@ -159,15 +160,15 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
             </main>
           </div>
         ) : (
-          <div className="flex min-h-dvh flex-col">
-            <Tabs />
+          <div className="flex min-h-dvh flex-col pb-[calc(72px+env(safe-area-inset-bottom,0px))]">
             {!p.tg && <BackBar />}
             <div className="flex-1">{content}</div>
             {!p.tg && <PrimaryBar />}
+            <BottomNav onAdd={() => setAdding(true)} onMore={() => setMoreOpen(true)} />
           </div>
         )}
         {(updateReady || queued > 0) && (
-          <div className="fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
+          <div className="fixed inset-x-0 bottom-[calc(150px+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
             {updateReady ? (
               <>
                 <span>A new version of OmniCore is ready.</span>
@@ -179,6 +180,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
             )}
           </div>
         )}
+        {moreOpen && !p.wide && <MoreSheet onClose={() => setMoreOpen(false)} onSignOut={onSignOut} />}
         <Welcome />
         {!p.tg && palette && (<Suspense fallback={null}><CommandPalette open={palette} onClose={() => setPalette(false)} /></Suspense>)}
         {adding && <AddSheet onClose={() => setAdding(false)} />}
@@ -189,10 +191,10 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
 
 /** Web: the screen's main action as a button pinned to the bottom (Telegram has its own). */
 function PrimaryBar() {
-  const { primary, tg } = usePlatform();
+  const { primary, tg, wide } = usePlatform();
   if (tg || !primary) return null;
   return (
-    <div className="sticky bottom-0 z-20 mx-auto w-full max-w-[920px] px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] pt-3 lg:px-8" style={{ background: "linear-gradient(to top, var(--tg-bg) 72%, transparent)" }}>
+    <div className={`sticky z-20 mx-auto w-full max-w-[920px] px-4 pt-3 lg:px-8 ${wide ? "bottom-0 pb-[calc(16px+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(68px+env(safe-area-inset-bottom,0px))] pb-3"}`} style={{ background: "linear-gradient(to top, var(--tg-bg) 72%, transparent)" }}>
       <button type="button" disabled={primary.enabled === false} onClick={primary.onClick} className="h-12 w-full rounded-xl text-[15px] font-semibold shadow-sm transition hover:brightness-[1.04] active:brightness-95 disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
         {primary.label}
       </button>
@@ -210,26 +212,105 @@ function BackBar() {
   );
 }
 
-/** Phones and Telegram: four tabs, shown on the main screens. */
-function Tabs() {
+/** True while the on-screen keyboard is up (coarse pointers only):
+ * the bottom bar steps aside instead of floating over the keyboard. */
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
+    const vv = window.visualViewport;
+    const check = () => {
+      const shrunk = vv ? window.innerHeight - vv.height > 120 : false;
+      const el = document.activeElement as HTMLElement | null;
+      const editing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      setOpen(shrunk || editing);
+    };
+    const delayed = () => setTimeout(check, 60);
+    vv?.addEventListener("resize", check);
+    document.addEventListener("focusin", check);
+    document.addEventListener("focusout", delayed);
+    return () => { vv?.removeEventListener("resize", check); document.removeEventListener("focusin", check); document.removeEventListener("focusout", delayed); };
+  }, []);
+  return open;
+}
+
+/**
+ * Phone bottom bar (antislop-layoutmobile thumb zone; rd-ui-ux hierarchy):
+ * the four daily destinations + centre Add, icon AND label on every item,
+ * active shown by pill + brass indicator + weight, never colour alone.
+ * Everything else lives grouped in the More sheet — no destination lost.
+ * Sheets (z-40+) always sit above this bar (z-30).
+ */
+function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void }) {
   const to = useTo();
   const { base } = usePlatform();
   const loc = useLocation();
+  const keyboard = useKeyboardOpen();
   const path = loc.pathname.slice(base.length) || "/";
-  const tabs: [string, string][] = [["/", "Today"], ["/upcoming", "Upcoming"], ["/projects", "Projects"], ["/more", "More"]];
-  // The tab bar stays put on secondary screens (Settings, Focus, …) with
-  // "More" highlighted — navigation vanishing on selection reads as a bug.
-  const active = tabs.some(([t]) => t === path) ? path : "/more";
+  const active = path === "/" ? "/" : path.startsWith("/upcoming") ? "/upcoming" : path.startsWith("/notes") ? "/notes" : "/more";
+  const item = (dest: string, label: string, Icon: typeof Sun) => {
+    const on = active === dest;
+    return (
+      <NavLink key={dest} to={to(dest)} end={dest === "/"} aria-current={on ? "page" : undefined} className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1 pt-1.5" style={{ color: on ? "var(--tg-fg)" : "var(--tg-hint)" }}>
+        {on && <span aria-hidden className="absolute inset-x-5 top-0 h-[3px] rounded-b-full" style={{ background: "var(--tg-link)" }} />}
+        <span className="flex h-8 w-14 items-center justify-center rounded-full" style={on ? { background: "var(--tg-accent-soft)" } : undefined}>
+          <Icon size={22} strokeWidth={on ? 2.4 : 1.9} aria-hidden />
+        </span>
+        <span className={`text-[11px] leading-none ${on ? "font-bold" : "font-medium"}`}>{label}</span>
+      </NavLink>
+    );
+  };
   return (
-    <div className="px-5 pb-2 pt-5">
-      <div role="tablist" aria-label="Views" className="grid grid-cols-4 gap-1 rounded-xl p-1" style={{ background: "var(--tg-chip)" }}>
-        {tabs.map(([t, label]) => (
-          <NavLink key={t} to={to(t)} end role="tab" aria-selected={active === t} className="flex min-h-11 items-center justify-center gap-1 rounded-[9px] px-1 text-[14px] font-medium" style={active === t ? { background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "var(--tg-hint)" }}>
-            {label === "More" ? <><MoreHorizontal size={16} aria-hidden />More</> : label}
-          </NavLink>
-        ))}
+    <nav aria-label="Main" aria-hidden={keyboard || undefined} className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom,0px)] transition-transform duration-150 ${keyboard ? "pointer-events-none translate-y-full" : ""}`} style={{ background: "var(--tg-section)", borderColor: "var(--tg-sep)" }}>
+      <div className="mx-auto grid max-w-[560px] grid-cols-5">
+        {item("/", "Today", Sun)}
+        {item("/upcoming", "Upcoming", CalendarDays)}
+        <button type="button" onClick={onAdd} aria-label="New task" className="flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1">
+          <span className="-mt-4 flex h-12 w-12 items-center justify-center rounded-full shadow-md" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)", boxShadow: "0 4px 14px rgba(0,0,0,.25), 0 0 0 3px var(--tg-section)" }}>
+            <Plus size={24} strokeWidth={2.4} aria-hidden />
+          </span>
+          <span className="text-[11px] font-semibold leading-none" style={{ color: "var(--tg-fg)" }}>Add</span>
+        </button>
+        {item("/notes", "Notes", NotebookPen)}
+        <button type="button" onClick={onMore} aria-haspopup="dialog" aria-current={active === "/more" ? "page" : undefined} className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1 pt-1.5" style={{ color: active === "/more" ? "var(--tg-fg)" : "var(--tg-hint)" }}>
+          {active === "/more" && <span aria-hidden className="absolute inset-x-5 top-0 h-[3px] rounded-b-full" style={{ background: "var(--tg-link)" }} />}
+          <span className="flex h-8 w-14 items-center justify-center rounded-full" style={active === "/more" ? { background: "var(--tg-accent-soft)" } : undefined}>
+            <MoreHorizontal size={22} strokeWidth={active === "/more" ? 2.4 : 1.9} aria-hidden />
+          </span>
+          <span className={`text-[11px] leading-none ${active === "/more" ? "font-bold" : "font-medium"}`}>More</span>
+        </button>
       </div>
-    </div>
+    </nav>
+  );
+}
+
+/** More sheet: every secondary destination, grouped Plan / Knowledge / System. */
+function MoreSheet({ onClose, onSignOut }: { onClose: () => void; onSignOut?: () => void }) {
+  const navigate = useNavigate();
+  const to = useTo();
+  const { tg } = usePlatform();
+  const go = (path: string) => { onClose(); navigate(to(path)); };
+  return (
+    <Sheet title="More" onClose={onClose}>
+      {MORE_GROUPS.map(([group, items]) => (
+        <section key={group} aria-label={group} className="flex flex-col gap-1">
+          <h3 className="m-0 px-1 pt-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>{group}</h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {items.filter(([path]) => !(tg && path === "/map")).map(([path, label, , Icon]) => (
+              <button key={path} type="button" onClick={() => go(path)} className="flex min-h-12 items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>
+                <Icon size={18} aria-hidden style={{ color: "var(--tg-link)" }} />
+                <span className="min-w-0 truncate">{label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      {onSignOut && (
+        <button type="button" onClick={() => { onClose(); onSignOut(); }} className="flex min-h-12 items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ ...hint, background: "var(--tg-chip)" }}>
+          <LogOut size={18} aria-hidden />Sign out
+        </button>
+      )}
+    </Sheet>
   );
 }
 

@@ -314,3 +314,33 @@ describe("habits screen order (v0.9.5)", () => {
     expect(read("../../web/src/styles.css")).toContain("padding-top: max(8px, env(safe-area-inset-top");
   });
 });
+
+describe("phone bottom navigation (v0.9.6)", () => {
+  const app = read("../../web/src/app/App.tsx");
+  const screens = read("../../web/src/app/screens.tsx");
+  it("bottom bar replaces top tabs, five icon+label destinations", () => {
+    expect(app).toContain("function BottomNav");
+    expect(app).not.toContain("function Tabs");
+    expect(app).toContain("grid-cols-5");
+    for (const label of ['"Today"', '"Upcoming"', '"Notes"', '"More"', 'aria-label="New task"']) expect(app).toContain(label);
+    expect(app).toContain("aria-current");
+  });
+  it("every secondary destination is grouped in More, none lost", () => {
+    for (const group of ['"Plan"', '"Knowledge"', '"System"']) expect(screens).toContain(group);
+    for (const path of ["/projects", "/capture", "/agenda", "/focus", "/habits", "/triage", "/review", "/notes", "/notes/daily", "/search", "/board", "/map", "/notifications", "/settings", "/help"])
+      expect(screens).toContain(`"${path}"`);
+    expect(app).toContain("MORE_GROUPS");
+    expect(screens).toContain("MORE_GROUPS");
+  });
+  it("safe-area, content padding, keyboard step-aside, sheets above bar", () => {
+    expect(app).toContain("pb-[calc(72px+env(safe-area-inset-bottom,0px))]");
+    expect(app).toContain("useKeyboardOpen");
+    expect(app).toContain("translate-y-full");
+    expect(app).toMatch(/BottomNav[\s\S]*?z-30/);
+    expect(read("../../web/src/app/ui.tsx")).toContain("40 + Math.min(depth, 9)");
+  });
+  it("sidebar/tablet unchanged: bottom bar only in the phone branch", () => {
+    expect(app).toContain("<Sidebar");
+    expect(app.indexOf("<BottomNav")).toBeGreaterThan(app.indexOf("min-h-dvh flex-col"));
+  });
+});

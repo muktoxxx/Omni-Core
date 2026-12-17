@@ -552,42 +552,56 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------------------------------------------------------- More (phones / Telegram)
+/** Every secondary destination, grouped by job. Shared by the More
+ * screen and the phone bottom-bar More sheet so nothing is reachable
+ * in one and lost in the other. */
+export const MORE_GROUPS: [string, [string, string, string, typeof Sun][]][] = [
+  ["Plan", [
+    ["/projects", "Projects", "Your projects, ideas and site visits", FolderOpen],
+    ["/capture", "Voice & quick add", "Say it — tasks, reminders, projects and notes, checked by you first", Mic],
+    ["/agenda", "Agenda", "Your week at a glance", CalendarDays],
+    ["/focus", "Focus", "Today's top 3 and a focus timer", Target],
+    ["/habits", "Habits", "Daily streaks", Flame],
+    ["/triage", "Overdue triage", "Clear the backlog in a few taps", ListChecks],
+    ["/review", "Daily review", "Done today, still open, tomorrow's first things", MoonStar],
+  ]],
+  ["Knowledge", [
+    ["/notes", "Notes", "Your Markdown notes (the same files Obsidian sees)", BookOpen],
+    ["/notes/daily", "Today's note", "Everything you sent today, and the daily summaries", NotebookPen],
+    ["/search", "Search", "Find tasks and notes, or ask a question about them", Search],
+    ["/board", "Board", "All tasks as columns: To do, Doing, Waiting, Done", LayoutGrid],
+    ["/map", "Map", "How your notes link to each other", Network],
+  ]],
+  ["System", [
+    ["/notifications", "Notifications", "Due, overdue, upcoming, and this device's alerts", Bell],
+    ["/settings", "Settings", "Reminders, daily summaries, time zone, look, updates", SettingsIcon],
+    ["/help", "Help & guide", "How it works, in five short steps", HelpCircle],
+  ]],
+];
+
 export function MoreScreen() {
   const navigate = useNavigate();
   const to = useTo();
   const { tg } = usePlatform();
-  const items: [string, string, string, typeof Sun][] = [
-    ["/capture", "Voice & quick add", "Say it — tasks, reminders, projects and notes, checked by you first", Mic],
-    ["/agenda", "Agenda", "Your week at a glance", CalendarDays],
-    ["/focus", "Focus", "Today's top 3 and a focus timer", Target],
-    ["/notifications", "Notifications", "Due, overdue, upcoming, and this device's alerts", Bell],
-    ["/habits", "Habits", "Daily streaks", Flame],
-    ["/review", "Daily review", "Done today, still open, tomorrow's first things", MoonStar],
-    ["/triage", "Overdue triage", "Clear the backlog in a few taps", ListChecks],
-    ["/notes", "Notes", "Your Markdown notes (the same files Obsidian sees)", BookOpen],
-    ["/search", "Search", "Find tasks and notes, or ask a question about them", Search],
-    ["/board", "Board", "All tasks as columns: To do, Doing, Waiting, Done", LayoutGrid],
-    ...(tg ? [] : [["/map", "Map", "How your notes link to each other", Network] as [string, string, string, typeof Sun]]),
-    ["/settings", "Settings", "Reminders, daily summaries, time zone, look, updates", SettingsIcon],
-    ["/help", "Help & guide", "How it works, in five short steps", HelpCircle],
-  ];
   return (
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle title="More" />
-      <div className="px-4">
-        <Card>
-          {items.map(([path, label, sub, Icon]) => (
-            <button key={path} type="button" onClick={() => navigate(to(path))} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left">
-              <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px]" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}><Icon size={18} aria-hidden /></span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[16px] font-semibold">{label}</span>
-                <span className="text-[13.5px]" style={hint}>{sub}</span>
-              </span>
-              <ChevronRight size={16} style={hint} aria-hidden />
-            </button>
-          ))}
-        </Card>
-      </div>
+      {MORE_GROUPS.map(([group, items]) => (
+        <Group key={group} title={group}>
+          <Card>
+            {items.filter(([path]) => !(tg && path === "/map")).map(([path, label, sub, Icon]) => (
+              <button key={path} type="button" onClick={() => navigate(to(path))} className="flex min-h-14 w-full items-center gap-3.5 px-4 py-3 text-left">
+                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px]" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}><Icon size={18} aria-hidden /></span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-[16px] font-semibold">{label}</span>
+                  <span className="text-[13.5px]" style={hint}>{sub}</span>
+                </span>
+                <ChevronRight size={16} style={hint} aria-hidden />
+              </button>
+            ))}
+          </Card>
+        </Group>
+      ))}
     </div>
   );
 }
