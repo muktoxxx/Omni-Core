@@ -5,4 +5,5 @@
     <color name="colorAccent">#5b8def</color>
     <color name="appBackground">#16171a</color>
     <color name="selectionHighlight">#233150</color>
+    <color name="splashBackground">#12284b</color>
 </resources>

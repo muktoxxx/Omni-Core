@@ -3,6 +3,11 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.3] — 2026-12-17 · Text selection fix
+- Selecting text in the Android app no longer shows a large logo panel
+  over the keyboard, and the selection handles sit correctly at the
+  edges of the selected text.
+
 ## [0.9.2] — 2026-12-17 · Update install fix
 - Fixed the Android build so the verified in-app update install path
   ships again.

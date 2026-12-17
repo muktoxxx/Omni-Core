@@ -80,9 +80,18 @@ describe("native dialog theme", () => {
       expect(s).toContain("android:alertDialogTheme");
       expect(s).toContain("@drawable/dialog_bg");
     }
-    // The splash drawable is referenced only by the launch theme.
-    expect(styles.match(/@drawable\/splash/g)).toHaveLength(1);
+    // No splash drawable anywhere: a splash android:background
+    // leaked into text-selection popup windows (giant logo panel over
+    // the keyboard). Splash is background colour + icon only, and the
+    // window background drawable is pinned to the app colour at runtime.
+    expect(styles).not.toContain("@drawable/splash");
     expect(night).not.toContain("@drawable/splash");
+    expect(styles).toContain("windowSplashScreenAnimatedIcon");
+    expect(main).toContain("window.setBackgroundDrawable(new ColorDrawable(bg))");
+    // Selection handles: left/right are mirrors, not identical copies.
+    const left = read("../../web/android/app/src/main/res/drawable/text_select_handle_left.xml");
+    const right = read("../../web/android/app/src/main/res/drawable/text_select_handle_right.xml");
+    expect(left).not.toBe(right);
   });
 });
 

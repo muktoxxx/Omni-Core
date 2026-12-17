@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -108,6 +109,10 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
+        // Replace any retained splash drawable on the window itself, not
+        // just the decor: popup windows (text-selection handles/action
+        // mode) inherit the window background and showed the splash logo.
+        window.setBackgroundDrawable(new ColorDrawable(bg));
         window.getDecorView().setBackgroundColor(bg);
         ViewGroup content = findViewById(android.R.id.content);
         if (content != null && content.getChildCount() > 0) {

@@ -7,4 +7,5 @@
     <color name="colorAccent">#2f6feb</color>
     <color name="appBackground">#f7f7f5</color>
     <color name="selectionHighlight">#dbe7fd</color>
+    <color name="splashBackground">#12284b</color>
 </resources>
