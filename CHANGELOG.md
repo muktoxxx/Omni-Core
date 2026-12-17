@@ -3,6 +3,10 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.2] — 2026-12-17 · Update install fix
+- Fixed the Android build so the verified in-app update install path
+  ships again.
+
 ## [0.9.1] — 2026-12-17 · Standalone hardening
 - Standalone sync is safer: edits sync correctly both ways, conflicting
   copies are kept as notes, deletions stay deleted, and a damaged local

@@ -690,7 +690,7 @@ public class OmniNativePlugin extends Plugin {
         try {
             apk = confinedUpdateFile(call.getString("path", ""));
             JSObject info = verifyUpdate(apk);
-            if (!Boolean.TRUE.equals(info.getBoolean("signatureMatch"))) {
+            if (!info.optBoolean("signatureMatch", false)) {
                 // Different signing key: the guided reinstall path owns this,
                 // the system installer would only fail over the top.
                 call.reject("This update is signed with a different key than the installed app.",
