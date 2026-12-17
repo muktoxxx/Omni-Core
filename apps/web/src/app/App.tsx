@@ -151,7 +151,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
           <div className="flex h-dvh w-full overflow-hidden">
             <Sidebar onSearch={() => setPalette(true)} onAdd={() => setAdding(true)} onSignOut={onSignOut} />
             <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-              <div className={`mx-auto flex w-full flex-1 flex-col px-2 pt-7 lg:px-6 ${/\/(board|map|notes)(\/|$)/.test(loc.pathname) ? "max-w-[1440px]" : "max-w-[920px]"}`}>
+              <div className={`app-content mx-auto flex w-full flex-1 flex-col px-2 pt-7 lg:px-6 ${/\/(board|map|notes)(\/|$)/.test(loc.pathname) ? "max-w-[1440px]" : "max-w-[920px]"}`}>
                 <BackBar />
                 {content}
               </div>
@@ -204,7 +204,7 @@ function BackBar() {
   const { back, tg } = usePlatform();
   if (tg || !back) return null;
   return (
-    <button type="button" onClick={back} className="mb-1 inline-flex items-center gap-0.5 self-start px-4 pt-3 text-[15px]" style={{ color: "var(--tg-link)" }}>
+    <button type="button" onClick={back} className="mb-1 inline-flex min-h-11 items-center gap-0.5 self-start px-4 text-[15px] font-medium" style={{ color: "var(--tg-link)" }}>
       <ChevronLeft size={18} aria-hidden />Back
     </button>
   );
@@ -224,7 +224,7 @@ function Tabs() {
     <div className="px-5 pb-2 pt-5">
       <div role="tablist" aria-label="Views" className="grid grid-cols-4 gap-1 rounded-xl p-1" style={{ background: "var(--tg-chip)" }}>
         {tabs.map(([t, label]) => (
-          <NavLink key={t} to={to(t)} end role="tab" aria-selected={active === t} className="flex items-center justify-center gap-1 rounded-[9px] py-2.5 text-[14.5px] font-medium" style={active === t ? { background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "var(--tg-hint)" }}>
+          <NavLink key={t} to={to(t)} end role="tab" aria-selected={active === t} className="flex min-h-11 items-center justify-center gap-1 rounded-[9px] px-1 text-[14px] font-medium" style={active === t ? { background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "var(--tg-hint)" }}>
             {label === "More" ? <><MoreHorizontal size={16} aria-hidden />More</> : label}
           </NavLink>
         ))}
@@ -238,7 +238,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: 10 * 60_000 });
   const n = today.data ? today.data.attention.length + today.data.later.length : 0;
   const item = (to: string, label: string, Icon: typeof Sun, count?: number) => (
-    <NavLink to={to} end={to === "/"} title={label} aria-label={label} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600 } : { color: "var(--tg-fg-2)" })}>
+    <NavLink to={to} end={to === "/"} title={label} aria-label={label} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600, boxShadow: "inset 3px 0 0 var(--tg-link)" } : { color: "var(--tg-fg-2)" })}>
       <Icon size={17} aria-hidden style={{ color: "var(--tg-accent)" }} />
       <span className="hidden flex-1 truncate lg:inline">{label}</span>
       {count ? <span className="hidden rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold leading-none lg:inline" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>{count}</span> : null}
@@ -297,7 +297,7 @@ function Page({ title, icon, sub, children, flush }: { title: string; icon: Reac
         <div className="flex flex-col gap-0.5 px-6">
           <div className="flex items-center gap-2.5" style={{ color: "var(--tg-accent)" }}>
             {icon}
-            <h1 className="m-0 font-display text-[30px] font-extrabold tracking-tight" style={{ color: "var(--tg-fg)" }}>{title}</h1>
+            <h1 className="m-0 font-display text-[28px] font-extrabold leading-tight tracking-tight" style={{ color: "var(--tg-fg)" }}>{title}</h1>
           </div>
           {sub && <div className="pl-[34px] text-[14px]" style={hint}>{sub}</div>}
         </div>

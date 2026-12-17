@@ -50,7 +50,7 @@ export function Graph() {
           </svg>
         )}
       </div>
-      <p className="m-0 text-xs text-muted"><span className="text-accent-soft">●</span> notes · <span className="text-[var(--tg-warn-dot)]">●</span> daily notes · <span className="text-[var(--tg-check)]">●</span> unlinked</p>
+      <p className="m-0 text-xs text-muted"><span className="text-link">●</span> notes · <span className="text-[var(--tg-warn-dot)]">●</span> daily notes · <span className="text-[var(--tg-check)]">●</span> unlinked</p>
     </div>
   );
 }

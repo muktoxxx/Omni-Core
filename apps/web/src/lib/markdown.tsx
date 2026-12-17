@@ -33,9 +33,9 @@ function inline(text: string, h: MdHandlers, key: string): ReactNode[] {
       else
         out.push(
           id ? (
-            <button key={k} type="button" onClick={() => h.onLink(id)} className="text-accent-soft hover:underline">{label}</button>
+            <button key={k} type="button" onClick={() => h.onLink(id)} className="text-link hover:underline">{label}</button>
           ) : (
-            <span key={k} className="text-accent-soft/60" title="Note doesn't exist yet">{label}</span>
+            <span key={k} className="text-link/60" title="Note doesn't exist yet">{label}</span>
           ),
         );
     } else if (m[5]) out.push(<code key={k} className="break-all rounded bg-raised px-1 font-mono text-[0.85em] text-fg-2">{m[5].slice(1, -1)}</code>);
@@ -127,7 +127,7 @@ export function Markdown({ source, h }: { source: string; h: MdHandlers }) {
           </button>
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             {t ? (
-              <button type="button" onClick={() => h.onOpenTask(t)} className={`text-left hover:text-accent-soft ${done ? "text-faint line-through" : ""}`}>{inline(meta.text, h, `t${i}`)}</button>
+              <button type="button" onClick={() => h.onOpenTask(t)} className={`text-left hover:text-link ${done ? "text-faint line-through" : ""}`}>{inline(meta.text, h, `t${i}`)}</button>
             ) : (
               <span className={done ? "text-faint line-through" : ""}>{inline(meta.text, h, `t${i}`)}</span>
             )}

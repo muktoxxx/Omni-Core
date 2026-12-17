@@ -44,7 +44,7 @@ export function TaskRow({ t, variant = "row", showProject = true }: { t: TaskCar
                 {`${t.sub.done}/${t.sub.total} subtasks`}
               </span>
             )}
-            {t.sub.total === 0 && pct > 0 && <span className="text-accent-soft">{`${pct}%`}</span>}
+            {t.sub.total === 0 && pct > 0 && <span className="text-link">{`${pct}%`}</span>}
             {t.status === "blocked" && t.lastRemark ? (
               <span className="flex items-center gap-1.5 text-fg-2">
                 <MessageSquare size={12} className="text-muted" aria-hidden />

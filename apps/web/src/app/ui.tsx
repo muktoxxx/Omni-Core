@@ -46,7 +46,7 @@ export function PageTitle({ icon, title, sub }: { icon?: ReactNode; title: strin
     <div className="flex flex-col gap-0.5 px-6 pt-2">
       <div className="flex items-center gap-2.5">
         {icon}
-        <h1 className="m-0 font-display text-[27px] font-bold tracking-tight">{title}</h1>
+        <h1 className="m-0 font-display text-[28px] font-extrabold leading-tight tracking-tight">{title}</h1>
       </div>
       {sub && <div className={`text-[14px] ${icon ? "pl-[38px]" : ""}`} style={hint}>{sub}</div>}
     </div>
@@ -109,7 +109,7 @@ export function Explain({ text, label = "What's this?" }: { text: string; label?
   }, [open]);
   return (
     <span ref={rootRef} className="relative inline-flex">
-      <button ref={btnRef} type="button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }} className="inline-flex" style={hint}>
+      <button ref={btnRef} type="button" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }} className="-my-3 inline-flex h-11 w-8 items-center justify-center" style={hint}>
         <HelpCircle size={15} aria-hidden />
       </button>
       {open && (
@@ -203,7 +203,7 @@ export function TaskRow({ t, chevron, inProject, showDay }: { t: TaskCard; chevr
     <div role="link" tabIndex={0} aria-label={`Open “${t.title}”`} onClick={open} onKeyDown={(e) => e.key === "Enter" && open()} className="flex cursor-pointer gap-3.5 px-4 py-3.5 transition-colors hover:bg-[color-mix(in_oklab,var(--tg-chip)_45%,transparent)]">
       <TaskCheck t={t} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className={`text-[16px] font-medium leading-snug ${t.status === "done" ? "line-through" : ""}`} style={t.status === "done" ? hint : undefined}>
+        <span className={`text-[16px] font-medium leading-snug [overflow-wrap:anywhere] ${t.status === "done" ? "line-through" : ""}`} style={t.status === "done" ? hint : undefined}>
           {t.title}
           {mark && <span className="ml-1.5 text-[12px] font-bold" style={{ color: t.priority === 1 ? "var(--tg-danger)" : "var(--tg-warn)" }} title={PRIORITY[t.priority]!.word}>{mark}</span>}
         </span>
@@ -227,7 +227,7 @@ export function Empty({ title, text, children }: { title: string; text: string; 
   return (
     <div className="mx-4 flex flex-col items-center gap-1.5 rounded-[14px] px-6 py-8 text-center" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
       <span className="font-display text-[16px] font-bold">{title}</span>
-      <span className="text-[14px] leading-snug" style={hint}>{text}</span>
+      <span className="max-w-[42ch] text-[14px] leading-relaxed" style={hint}>{text}</span>
       {children}
     </div>
   );
@@ -313,7 +313,7 @@ export function Button({ children, onClick, tone = "plain", disabled, className 
     : tone === "ghost" ? { background: "transparent", color: "var(--tg-link)" }
     : { background: "var(--tg-chip)", color: "var(--tg-fg)" };
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[14px] px-4 text-[15px] font-semibold disabled:opacity-50 ${className}`} style={style}>
+    <button type={type} disabled={disabled} onClick={onClick} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[14px] px-4 text-[15px] font-semibold transition hover:brightness-[1.04] active:brightness-95 disabled:opacity-50 ${className}`} style={style}>
       {children}
     </button>
   );

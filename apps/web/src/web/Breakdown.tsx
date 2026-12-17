@@ -44,7 +44,7 @@ export function Breakdown({ task, compact = false }: { task: TaskDetail; compact
 
   return (
     <section aria-label="Suggested subtasks" className="flex flex-col gap-2 rounded-xl border border-line bg-[var(--tg-accent-soft)] p-3.5">
-      <div className="flex items-center gap-1.5 text-[13px] text-accent-soft">
+      <div className="flex items-center gap-1.5 text-[13px] text-link">
         <Sparkles size={14} aria-hidden /> Suggested subtasks <span className="text-faint">— edit or untick before adding</span>
       </div>
       {items.map((it, i) => (

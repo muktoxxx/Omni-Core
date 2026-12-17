@@ -277,3 +277,40 @@ describe("android home-screen widgets", () => {
     expect(quick).not.toContain('android:text="All clear"');
   });
 });
+
+describe("design tokens and tablet tier (v0.9.5)", () => {
+  const css = read("../../web/src/styles.css");
+  it("accent-soft token is the soft tint, link token carries brass text", () => {
+    expect(css).toContain("--color-accent-soft: var(--tg-accent-soft);");
+    expect(css).toContain("--color-link: var(--tg-link);");
+    expect(css).not.toContain("--color-accent-soft: var(--tg-link);");
+  });
+  it("one type scale and radius ladder are defined", () => {
+    for (const t of ["--text-caption", "--text-body", "--text-display", "--radius-md"]) expect(css).toContain(t);
+  });
+  it("tablet is its own tier: two-column grouped screens, capped content", () => {
+    expect(css).toContain(".screen-flow");
+    expect(css).toMatch(/@media \(min-width: 900px\)/);
+    expect(css).toMatch(/max-width: 1279px/);
+    expect(read("../../web/src/app/screens.tsx")).toContain("screen-flow");
+  });
+  it("touch targets, placeholder contrast and reduced motion are whole-class", () => {
+    expect(css).toContain('button:not([role="switch"])');
+    expect(css).toContain("min-height: 44px");
+    expect(css).toContain("input::placeholder { color: var(--tg-hint); opacity: 1; }");
+    expect(css).toContain("transition-duration: 0.01ms !important");
+  });
+});
+
+describe("habits screen order (v0.9.5)", () => {
+  const habits = read("../../web/src/app/HabitScreens.tsx");
+  it("Your habits first; templates only inside the Add habit sheet", () => {
+    expect(habits.indexOf('title="Your habits"')).toBeLessThan(habits.indexOf("<Sheet"));
+    expect(habits).toContain('<Sheet title="Add habit"');
+    expect(habits).not.toContain("Templates first");
+    expect(habits).toContain("Custom habit");
+  });
+  it("top safe-area never collapses to zero", () => {
+    expect(read("../../web/src/styles.css")).toContain("padding-top: max(8px, env(safe-area-inset-top");
+  });
+});

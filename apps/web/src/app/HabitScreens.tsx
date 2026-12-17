@@ -8,7 +8,7 @@ import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import type { Habit, HabitConfig, HabitTemplate, PrayerKey } from "../lib/types";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Button, Card, Group, hint, PageTitle, Select, TimeField, useToast } from "./ui";
+import { Button, Card, Empty, Group, hint, PageTitle, Select, Sheet, TimeField, useToast } from "./ui";
 
 const field = "min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]";
 const fieldStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" };
@@ -93,11 +93,12 @@ export function HabitsScreen() {
   const navigate = useNavigate();
   const to = useTo();
   useBack(() => navigate(to("/more")));
-  usePrimary(null, []);
   const q = useQuery({ queryKey: ["habits"], queryFn: api.habits });
   const toast = useToast();
   const [name, setName] = useState("");
   const [setup, setSetup] = useState<HabitTemplate | null>(null);
+  const [adding, setAdding] = useState(false);
+  usePrimary(adding ? null : { label: "Add habit", onClick: () => setAdding(true) }, [adding]);
   usePrayerAlerts(q.data?.habits);
   const run = async (fn: () => Promise<unknown>, fail: string) => {
     try { await fn(); await refreshAll(); }
@@ -108,29 +109,11 @@ export function HabitsScreen() {
   return (
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle icon={<Flame size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Habits"
-        sub="Templates first, or make your own below. Log today's amount; streaks count days you hit the target." />
+        sub="Log today's amount; streaks count days you hit the target." />
 
-      <Group title="Add a habit — templates">
-        <div className="grid grid-cols-2 gap-2 px-1 sm:grid-cols-4">
-          {TEMPLATES.map((t) => (
-            <button key={t.id} type="button" aria-pressed={setup === t.id}
-              onClick={() => setSetup(setup === t.id ? null : t.id)}
-              className="flex min-h-24 flex-col items-start gap-1.5 rounded-[14px] p-3.5 text-left"
-              style={setup === t.id
-                ? { background: "var(--tg-accent-soft)", boxShadow: "0 0 0 2px var(--tg-accent)" }
-                : { background: "var(--tg-panel, var(--tg-secondary))", boxShadow: "var(--tg-ring)" }}>
-              <span style={{ color: "var(--tg-accent)" }}>{t.icon}</span>
-              <span className="text-[15px] font-semibold">{t.label}</span>
-              <span className="text-[12.5px] leading-snug" style={hint}>{t.blurb}</span>
-            </button>
-          ))}
-        </div>
-        {setup && (
-          <Card><TemplateSetup key={setup} template={setup} cities={cities}
-            onDone={() => setSetup(null)}
-            onCreate={async (input) => { await run(() => api.createHabit(input), "Couldn't add that habit. Try again."); setSetup(null); }} /></Card>
-        )}
-      </Group>
+      <div className="px-4">
+        <Button tone="accent" className="w-full" onClick={() => setAdding(true)}><Plus size={17} aria-hidden />Add habit</Button>
+      </div>
 
       <Group title="Your habits">
         <div className="flex flex-col gap-3">
@@ -142,21 +125,48 @@ export function HabitsScreen() {
             </Card>
           ))}
           {q.data && !q.data.habits.length && (
-            <Card><div className="px-4 py-3.5 text-[14.5px]" style={hint}>No habits yet — pick a template above or add a custom one below.</div></Card>
+            <Empty title="No habits yet" text="Add your first habit from a template, or make a custom one.">
+              <Button tone="accent" className="mt-2" onClick={() => setAdding(true)}><Plus size={17} aria-hidden />Add habit</Button>
+            </Empty>
           )}
+          {!q.data && <Card><div className="px-4 py-3.5 text-[14.5px]" style={hint}>{q.isError ? "Couldn't load your habits. Pull to retry or reopen the app." : "Loading your habits…"}</div></Card>}
         </div>
       </Group>
 
-      <Group title="Custom habit">
-        <Card><div className="flex gap-2 px-4 py-3.5">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. No sugar, Call family"
-            className={field} style={fieldStyle} aria-label="Habit name" />
-          <button type="button" disabled={!name.trim()}
-            onClick={() => void run(async () => { await api.createHabit(name.trim()); setName(""); }, "Couldn't add that habit. Try again.")}
-            className="flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50"
-            style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
-        </div></Card>
-      </Group>
+      {adding && (
+        <Sheet title="Add habit" onClose={() => { setAdding(false); setSetup(null); }}>
+          <div className="grid grid-cols-2 gap-2">
+            {TEMPLATES.map((t) => (
+              <button key={t.id} type="button" aria-pressed={setup === t.id}
+                onClick={() => setSetup(setup === t.id ? null : t.id)}
+                className="flex min-h-24 flex-col items-start gap-1.5 rounded-[14px] p-3.5 text-left"
+                style={setup === t.id
+                  ? { background: "var(--tg-accent-soft)", boxShadow: "0 0 0 2px var(--tg-accent)" }
+                  : { background: "var(--tg-secondary)", boxShadow: "var(--tg-ring)" }}>
+                <span style={{ color: "var(--tg-accent)" }}>{t.icon}</span>
+                <span className="text-[15px] font-semibold">{t.label}</span>
+                <span className="text-[12.5px] leading-snug" style={hint}>{t.blurb}</span>
+              </button>
+            ))}
+          </div>
+          {setup && (
+            <TemplateSetup key={setup} template={setup} cities={cities}
+              onDone={() => setSetup(null)}
+              onCreate={async (input) => { await run(() => api.createHabit(input), "Couldn't add that habit. Try again."); setSetup(null); setAdding(false); }} />
+          )}
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Custom habit</span>
+            <div className="flex gap-2">
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. No sugar, Call family"
+                className={field} style={fieldStyle} aria-label="Habit name" />
+              <button type="button" disabled={!name.trim()}
+                onClick={() => void run(async () => { await api.createHabit(name.trim()); setName(""); setAdding(false); }, "Couldn't add that habit. Try again.")}
+                className="min-h-11 flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50"
+                style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

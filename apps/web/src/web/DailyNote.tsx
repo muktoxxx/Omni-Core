@@ -47,7 +47,7 @@ export function DailyNote({ board }: { board: TodayBoard }) {
       <div className="flex items-center justify-between">
         <h2 className="m-0 text-[13px] font-semibold">Daily note</h2>
         {note.data ? (
-          <Link to={`/notes/${note.data.id}`} className="font-mono text-[11px] text-faint hover:text-accent-soft">
+          <Link to={`/notes/${note.data.id}`} className="font-mono text-[11px] text-faint hover:text-link">
             {board.dailyNotePath}
           </Link>
         ) : (

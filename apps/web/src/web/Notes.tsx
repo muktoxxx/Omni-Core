@@ -224,7 +224,7 @@ function NoteView({ id, notes }: { id: string; notes: NoteListItem[] }) {
           <h2 className="m-0 mb-2 text-xs font-semibold uppercase tracking-[.06em] text-muted">{`Links · ${n.outgoing.length}`}</h2>
           {n.outgoing.map((o, i) =>
             o.targetId ? (
-              <Link key={i} to={`/notes/${o.targetId}`} className="block py-1 text-accent-soft hover:underline">{o.title}{o.heading ? ` › ${o.heading}` : ""}</Link>
+              <Link key={i} to={`/notes/${o.targetId}`} className="block py-1 text-link hover:underline">{o.title}{o.heading ? ` › ${o.heading}` : ""}</Link>
             ) : (
               <span key={i} className="block py-1 text-faint" title="Not created yet">{o.title}</span>
             ),

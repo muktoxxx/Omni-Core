@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.5] — 2026-12-17 · Design polish
+- A calmer, more consistent design across phone, tablet and desktop:
+  one type scale, aligned headings, and grouped screens that use the
+  tablet width in two columns instead of stretching one column wide.
+- Habits now opens on your habits, with templates and custom habits
+  behind the Add habit button.
+- Links and highlights use the right colours in every theme, touch
+  targets are full-size on touch screens, and reduced-motion settings
+  are respected throughout.
+
 ## [0.9.4] — 2026-12-17 · Home-screen widgets fixed
 - The Today widget now adds to the home screen correctly and shows your
   next task, counts and upcoming tasks.

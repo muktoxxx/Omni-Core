@@ -8,11 +8,11 @@ export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone
     neutral: "bg-[var(--tg-chip)] text-fg-2",
     p1: "bg-[var(--tg-block-bg)] text-danger",
     p2: "bg-[var(--tg-note-bg)] text-warn",
-    p3: "bg-[var(--tg-accent-soft)] text-accent-soft",
+    p3: "bg-[var(--tg-accent-soft)] text-link",
     danger: "bg-[var(--tg-block-bg)] text-danger",
     warn: "bg-[var(--tg-note-bg)] text-warn",
-    accent: "bg-[var(--tg-accent-soft)] text-accent-soft",
-    info: "bg-[var(--tg-accent-soft)] text-accent-soft",
+    accent: "bg-[var(--tg-accent-soft)] text-link",
+    info: "bg-[var(--tg-accent-soft)] text-link",
   }[tone];
   return <span className={`inline-flex items-center gap-1 rounded px-1.5 py-px text-[11.5px] font-medium leading-5 ${cls}`}>{children}</span>;
 }
