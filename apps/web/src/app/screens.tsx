@@ -76,7 +76,6 @@ export function TodayScreen() {
       )}
       {total === 0 && (
         <Empty title="Nothing for today" text="Add something you want to get done. Give it a time and I'll remind you until it's finished.">
-          <Button tone="accent" className="mt-2" onClick={() => setAdding(true)}><Plus size={17} aria-hidden />New task</Button>
         </Empty>
       )}
       <div className="px-4">

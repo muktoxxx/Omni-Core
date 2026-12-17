@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.9] — 2026-12-17 · Widget settings, one Add habit
+- Widgets now open settings when you add them (long-press to
+  reconfigure): background, accent color, text size, counts and
+  next task on or off, and what tapping the widget opens. Each
+  widget keeps its own settings, with a live preview.
+- Habits had two Add habit buttons; now there is one.
+
 ## [0.9.8] — 2026-12-17 · Voice capture Understand fixed
 - Tapping Stop or Understand while recording on Android now
   finishes listening and turns what you said into the preview,

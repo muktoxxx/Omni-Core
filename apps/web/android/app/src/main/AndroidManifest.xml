@@ -75,6 +75,16 @@
         </receiver>
 
 
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:label="Widget settings"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Focus Shield pause screen: translucent, own task, never in Recents.
              Back returns to the task instead of the shielded app. -->
         <activity

@@ -366,3 +366,39 @@ describe("voice capture Understand never silently no-ops (v0.9.8)", () => {
     expect(capture).toContain("couldn't turn that into a task or note");
   });
 });
+
+describe("widget settings and duplicate actions (v0.9.9)", () => {
+  const base = "../../web/android/app/src/main/";
+  it("both widgets declare configure activity + reconfigurable, manifest registers it", () => {
+    const manifest = read(base + "AndroidManifest.xml");
+    expect(manifest).toContain('android:name=".WidgetConfigActivity"');
+    expect(manifest).toContain("android.appwidget.action.APPWIDGET_CONFIGURE");
+    for (const info of ["res/xml/widget_today_info.xml", "res/xml/widget_quick_add_info.xml"]) {
+      const xml = read(base + info);
+      expect(xml, info).toContain('android:configure="app.omnicore.mobile.WidgetConfigActivity"');
+      expect(xml, info).toContain('android:widgetFeatures="reconfigurable"');
+    }
+  });
+  it("per-widget prefs cover bg/accent/text size/counts/next/tap and providers apply them", () => {
+    const cfg = read(base + "java/app/omnicore/mobile/WidgetConfig.java");
+    for (const f of ["bg", "accent", "textSize", "showCounts", "showNext", "tap"])
+      expect(cfg).toContain(f);
+    expect(cfg).toContain('id + "_"');
+    const act = read(base + "java/app/omnicore/mobile/WidgetConfigActivity.java");
+    for (const label of ["Widget settings", "Background", "Accent color", "Text size", "Counts", "Next task", "Tap widget opens", "Cancel", "Save"])
+      expect(act, label).toContain(label);
+    for (const p of ["TodayWidgetProvider.java", "QuickAddWidgetProvider.java"]) {
+      const src = read(base + "java/app/omnicore/mobile/" + p);
+      expect(src, p).toContain("WidgetConfig.read(ctx, id)");
+      expect(src, p).toContain("cfg.tap");
+      expect(src, p).toContain("onDeleted");
+    }
+  });
+  it("no screen duplicates its primary action in-page", () => {
+    const habits = read("../../web/src/app/HabitScreens.tsx");
+    expect(habits.match(/label: "Add habit"/g)).toHaveLength(1);
+    expect(habits).not.toContain('className="w-full" onClick={() => setAdding(true)}');
+    const screens = read("../../web/src/app/screens.tsx");
+    expect(screens).not.toContain('className="mt-2" onClick={() => setAdding(true)}');
+  });
+});

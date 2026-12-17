@@ -12,7 +12,17 @@ public class QuickAddWidgetProvider extends AppWidgetProvider {
     public void onUpdate(Context ctx, AppWidgetManager manager, int[] ids) {
         WidgetData d = WidgetData.read(ctx);
         for (int id : ids) {
+            WidgetConfig cfg = WidgetConfig.read(ctx, id);
             RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.widget_quick_add);
+            cfg.apply(views, R.id.widget_quick_root,
+                new int[]{R.id.widget_quick_counts},
+                new int[]{R.id.widget_quick_next},
+                new int[]{R.id.widget_quick_brand},
+                new int[]{R.id.widget_quick_voice},
+                new int[]{R.id.widget_quick_today});
+            cfg.size(views, R.id.widget_quick_counts, 17);
+            cfg.size(views, R.id.widget_quick_next, 13);
+            cfg.visible(views, R.id.widget_quick_counts, cfg.showCounts);
             if (!d.synced) {
                 views.setTextViewText(R.id.widget_quick_counts, "Open OmniCore to refresh");
                 views.setTextViewText(R.id.widget_quick_next,
@@ -21,7 +31,7 @@ public class QuickAddWidgetProvider extends AppWidgetProvider {
                 views.setTextViewText(R.id.widget_quick_counts,
                     d.attention > 0 ? d.attention + " waiting" : "All clear");
                 StringBuilder body = new StringBuilder();
-                if (!d.nextTitle.isEmpty())
+                if (cfg.showNext && !d.nextTitle.isEmpty())
                     body.append("Next: ").append(d.nextTitle)
                         .append(d.nextWhen.isEmpty() ? "" : " (" + d.nextWhen + ")").append("\n");
                 body.append(d.later).append(" later · ").append(d.done).append(" done");
@@ -29,12 +39,15 @@ public class QuickAddWidgetProvider extends AppWidgetProvider {
                 for (String line : d.lines) body.append("\n• ").append(line);
                 views.setTextViewText(R.id.widget_quick_next, body.toString());
             }
-            views.setOnClickPendingIntent(R.id.widget_quick_root, WidgetData.openApp(ctx, "today"));
+            views.setOnClickPendingIntent(R.id.widget_quick_root, WidgetData.openApp(ctx, cfg.tap));
             views.setOnClickPendingIntent(R.id.widget_quick_voice, WidgetData.openApp(ctx, "capture"));
-            views.setOnClickPendingIntent(R.id.widget_quick_today, WidgetData.openApp(ctx, "today"));
+            views.setOnClickPendingIntent(R.id.widget_quick_today, WidgetData.openApp(ctx, cfg.tap));
             manager.updateAppWidget(id, views);
         }
     }
+
+    @Override
+    public void onDeleted(Context ctx, int[] ids) { WidgetConfig.delete(ctx, ids); }
 
     @Override
     public void onAppWidgetOptionsChanged(Context ctx, AppWidgetManager manager, int id, Bundle options) {

@@ -111,10 +111,6 @@ export function HabitsScreen() {
       <PageTitle icon={<Flame size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Habits"
         sub="Log today's amount; streaks count days you hit the target." />
 
-      <div className="px-4">
-        <Button tone="accent" className="w-full" onClick={() => setAdding(true)}><Plus size={17} aria-hidden />Add habit</Button>
-      </div>
-
       <Group title="Your habits">
         <div className="flex flex-col gap-3">
           {q.data?.habits.map((h) => (
@@ -125,9 +121,7 @@ export function HabitsScreen() {
             </Card>
           ))}
           {q.data && !q.data.habits.length && (
-            <Empty title="No habits yet" text="Add your first habit from a template, or make a custom one.">
-              <Button tone="accent" className="mt-2" onClick={() => setAdding(true)}><Plus size={17} aria-hidden />Add habit</Button>
-            </Empty>
+            <Empty title="No habits yet" text="Use Add habit below to start from a template, or make a custom one." />
           )}
           {!q.data && <Card><div className="px-4 py-3.5 text-[14.5px]" style={hint}>{q.isError ? "Couldn't load your habits. Pull to retry or reopen the app." : "Loading your habits…"}</div></Card>}
         </div>
