@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.8] — 2026-12-17 · Voice capture Understand fixed
+- Tapping Stop or Understand while recording on Android now
+  finishes listening and turns what you said into the preview,
+  instead of doing nothing.
+- Understand always responds: a preview, or a clear message
+  saying what to do next. No more silent taps.
+
 ## [0.9.7] — 2026-12-17 · Complete standalone migration
 - Importing from your server now brings habits (including prayer
   history and qada), health days and settings onto the device,

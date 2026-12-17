@@ -273,6 +273,21 @@ public class OmniNativePlugin extends Plugin {
         });
     }
 
+    /** Finish listening now; onResults/onError settles the pending startSpeech call. */
+    @PluginMethod
+    public void stopSpeech(PluginCall call) {
+        if (getActivity() == null) {
+            JSObject ret = new JSObject(); ret.put("stopped", false); call.resolve(ret); return;
+        }
+        getActivity().runOnUiThread(() -> {
+            boolean stopped = activeRecognizer != null;
+            if (stopped) {
+                try { activeRecognizer.stopListening(); } catch (Exception ignored) {}
+            }
+            JSObject ret = new JSObject(); ret.put("stopped", stopped); call.resolve(ret);
+        });
+    }
+
     /** Clear the active session + timeout; returns the recognizer to tear down. UI thread only. */
     private SpeechRecognizer detachSpeech() {
         SpeechRecognizer recognizer = activeRecognizer;

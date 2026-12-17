@@ -10,6 +10,7 @@ interface OmniNativePlugin {
   syncWidget(opts: { json: string }): Promise<void>;
   consumeLaunch(): Promise<{ action?: string; text?: string }>;
   startSpeech(opts: { language?: string }): Promise<{ transcript: string }>;
+  stopSpeech(): Promise<{ stopped: boolean }>;
   savePasswordCredential(opts: { username: string; password: string }): Promise<{ saved: boolean }>;
   healthStatus(): Promise<{ available: boolean; granted: boolean }>;
   requestHealthPermissions(): Promise<{ available: boolean; granted: boolean }>;
@@ -168,6 +169,12 @@ export async function consumeLaunch(): Promise<{ action?: string; text?: string 
 export async function nativeSpeech(language = "en-US"): Promise<string> {
   const r = await OmniNative.startSpeech({ language });
   return r.transcript;
+}
+
+/** Finish listening now; the pending nativeSpeech() resolves with what was heard. */
+export async function stopNativeSpeech(): Promise<boolean> {
+  if (!isNative()) return false;
+  try { return (await OmniNative.stopSpeech()).stopped; } catch { return false; }
 }
 
 // ---------------------------------------------------------------- Web Push

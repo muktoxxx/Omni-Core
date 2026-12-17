@@ -344,3 +344,25 @@ describe("phone bottom navigation (v0.9.6)", () => {
     expect(app.indexOf("<BottomNav")).toBeGreaterThan(app.indexOf("min-h-dvh flex-col"));
   });
 });
+
+describe("voice capture Understand never silently no-ops (v0.9.8)", () => {
+  const capture = read("../../web/src/app/CaptureScreen.tsx");
+  const native = read("../../web/src/app/native.ts");
+  const java = read("../../web/android/app/src/main/java/app/omnicore/mobile/OmniNativePlugin.java");
+  it("native Stop finishes listening instead of touching only the web recorder", () => {
+    expect(capture).toContain("stopNativeSpeech()");
+    expect(native).toContain("stopSpeech()");
+    expect(java).toContain("public void stopSpeech");
+    expect(java).toContain("stopListening()");
+  });
+  it("Understand is tappable while recording and when empty, with feedback", () => {
+    expect(capture).toContain("disabled={busy} onClick={understandClicked}");
+    expect(capture).not.toContain("disabled={busy || recording");
+    expect(capture).toContain("if (recording) { stopRecording(); return; }");
+    expect(capture).toContain("Nothing to understand yet");
+  });
+  it("timeout and zero-action results surface a specific error", () => {
+    expect(capture).toContain("Understanding timed out");
+    expect(capture).toContain("couldn't turn that into a task or note");
+  });
+});

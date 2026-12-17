@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import type { CaptureAction, CaptureKind, CaptureResult } from "../lib/types";
-import { isNative, nativeSpeech, syncNativeNotifications, syncWidgets } from "./native";
+import { isNative, nativeSpeech, stopNativeSpeech, syncNativeNotifications, syncWidgets } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
 import { Card, DateField, Group, hint, PageTitle, Select, TimeField, useToast } from "./ui";
 
@@ -39,6 +39,7 @@ export function CaptureScreen() {
   const chunks = useRef<Blob[]>([]);
   const recognition = useRef<{ stop: () => void } | null>(null);
   const audio = useRef<{ base64: string; mime: string } | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
 
   useBack(() => navigate(to("/")));
   usePrimary(null, []);
@@ -60,15 +61,25 @@ export function CaptureScreen() {
     setBusy(true);
     setError("");
     try {
-      const r = await api.captureUnderstand({
-        transcript: transcript.trim() || undefined,
-        audioBase64: withAudio?.base64,
-        audioMime: withAudio?.mime,
-        source,
-      });
+      const r = await Promise.race([
+        api.captureUnderstand({
+          transcript: transcript.trim() || undefined,
+          audioBase64: withAudio?.base64,
+          audioMime: withAudio?.mime,
+          source,
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Understanding timed out — check the connection and tap Understand again. Your words are still here.")), 40_000)),
+      ]);
+      if (!r.actions?.length) {
+        const msg = "I heard you, but couldn't turn that into a task or note — edit the words above and tap Understand again.";
+        setError(msg);
+        toast.show({ text: msg });
+        return;
+      }
       setResult(r);
       setActions(r.actions);
       setText(r.transcript);
+      requestAnimationFrame(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (e) {
       const msg = errorText(e, "Couldn't understand that — try again, or type it.");
       setError(msg); // persistent inline, a toast alone is easy to miss
@@ -91,8 +102,13 @@ export function CaptureScreen() {
         const transcript = await nativeSpeech(navigator.language?.startsWith("ar") ? "ar-SA" : "en-US");
         setText(transcript);
         await understand(transcript);
-      } catch {
-        const msg = "Speech recognition didn't work here — type it, or check microphone permission for OmniCore in Android settings.";
+      } catch (e) {
+        const raw = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e ?? "");
+        const msg = /didn't catch|no match|timed out/i.test(raw)
+          ? "I didn't catch that — tap Record and speak again, or type it below."
+          : /permission/i.test(raw)
+            ? "Microphone permission was not granted — allow it for OmniCore in Android settings, or type it below."
+            : "Speech recognition didn't work here — type it below, or check microphone permission for OmniCore in Android settings.";
         setError(msg);
         toast.show({ text: msg });
       } finally {
@@ -172,13 +188,31 @@ export function CaptureScreen() {
   }
 
   function stopRecording() {
+    if (isNative()) {
+      // Finish listening: the pending nativeSpeech() resolves with the
+      // transcript and understand() runs. (Before, Stop only touched the
+      // web recorder, so on Android it did nothing and Understand stayed
+      // disabled for the whole recording.)
+      setError("");
+      toast.show({ text: "Finishing… turning what you said into a preview." });
+      void stopNativeSpeech().then((stopped) => {
+        if (!stopped) { setRecording(false); setError("Recording had already stopped — tap Record again, or type it below."); }
+      });
+      return;
+    }
     recognition.current?.stop();
     recorder.current?.stop();
     setRecording(false);
   }
 
+  function understandClicked() {
+    if (busy) return;
+    if (recording) { stopRecording(); return; }
+    void understand(text || liveRef.current, audio.current ?? undefined, hasAudio ? "voice" : "text");
+  }
+
   async function apply() {
-    if (!result || !actions.length) return;
+    if (!result || !actions.length) { toast.show({ text: "Nothing to add yet — tap Understand first, then check the preview." }); return; }
     setBusy(true);
     try {
       const r = await api.captureApply(result.id, actions);
@@ -215,10 +249,10 @@ export function CaptureScreen() {
             <textarea value={text} onChange={(e) => { setText(e.target.value); textRef.current = e.target.value; }} rows={3} className={input} style={inputStyle}
               placeholder="…or type: Remind me tomorrow 9am to call the ISP. Buy milk. Note: gate code 1234. ذكرني غدا أدفع الفاتورة"
               aria-label="What do you want to capture?" />
-            <button type="button" disabled={busy || recording || (!text.trim() && !live.trim() && !hasAudio)} onClick={() => void understand(text || liveRef.current, audio.current ?? undefined, hasAudio ? "voice" : "text")}
+            <button type="button" disabled={busy} onClick={understandClicked}
               className="flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold disabled:opacity-50"
               style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
-              <Sparkles size={16} aria-hidden />{busy ? "Understanding…" : "Understand this"}
+              <Sparkles size={16} aria-hidden />{busy ? "Understanding…" : recording ? "Stop & understand" : "Understand this"}
             </button>
             {error && <p role="alert" className="m-0 text-[14px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</p>}
             {!text.trim() && !live.trim() && !hasAudio && !recording && (
@@ -234,6 +268,7 @@ export function CaptureScreen() {
       </Group>
 
       {result && (
+        <div ref={previewRef}>
         <Group title={`Preview — ${result.summary} (via ${result.understoodBy})`}>
           <Card>
             {actions.map((a, i) => (
@@ -271,6 +306,7 @@ export function CaptureScreen() {
             </div>
           </Card>
         </Group>
+        </div>
       )}
     </div>
   );
