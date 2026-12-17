@@ -17,6 +17,7 @@ import org.json.JSONObject;
  * periodic update. Tapping opens the app at the right screen via omnicore:// deep links.
  */
 final class WidgetData {
+    boolean synced;
     int attention, later, done, overdue;
     String nextTitle = "", nextWhen = "";
     String[] lines = new String[0];
@@ -29,6 +30,7 @@ final class WidgetData {
             // Yesterday's sync must not pose as today: show the empty state.
             String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
             if (!today.equals(o.optString("date", ""))) return d;
+            d.synced = true;
             d.attention = o.optInt("attention");
             d.later = o.optInt("later");
             d.done = o.optInt("done");
@@ -37,7 +39,7 @@ final class WidgetData {
             d.nextWhen = o.optString("nextWhen", "");
             JSONArray lines = o.optJSONArray("lines");
             if (lines != null) {
-                d.lines = new String[Math.min(4, lines.length())];
+                d.lines = new String[Math.min(8, lines.length())];
                 for (int i = 0; i < d.lines.length; i++) d.lines[i] = lines.optString(i, "");
             }
         } catch (Exception ignored) {

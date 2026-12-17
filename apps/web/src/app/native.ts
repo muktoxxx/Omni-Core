@@ -151,7 +151,7 @@ export async function syncWidgets() {
         overdue: center.overdue.length,
         nextTitle: next?.title ?? "",
         nextWhen: next ? `${next.dueDate ?? ""} ${next.dueTime ?? ""}`.trim() : "",
-        lines: [...center.overdue, ...center.dueToday].slice(0, 4).map((t) => `${t.dueTime ?? ""} ${t.title}`.trim()),
+        lines: [...center.overdue, ...center.dueToday, ...center.upcoming].slice(0, 8).map((t) => `${t.dueTime ?? ""} ${t.title}`.trim()),
         updatedAt: new Date().toISOString(),
       }),
     });

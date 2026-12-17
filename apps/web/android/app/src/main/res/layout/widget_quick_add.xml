@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_quick_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
@@ -23,9 +24,16 @@
         android:id="@+id/widget_quick_counts"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:text="All clear"
-        android:textColor="#F5F0E6" android:textSize="15sp"
+        android:text="Open OmniCore to refresh"
+        android:textColor="#F5F0E6" android:textSize="17sp"
         android:textStyle="bold" />
+    <TextView
+        android:id="@+id/widget_quick_next"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_marginTop="6dp" android:layout_weight="1"
+        android:ellipsize="end" android:maxLines="6"
+        android:text=""
+        android:textColor="#A8B0C2" android:textSize="13sp" />
     <TextView
         android:id="@+id/widget_quick_voice"
         android:layout_width="match_parent" android:layout_height="wrap_content"

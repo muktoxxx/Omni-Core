@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.4] — 2026-12-17 · Home-screen widgets fixed
+- The Today widget now adds to the home screen correctly and shows your
+  next task, counts and upcoming tasks.
+- Both widgets use the space properly on phones and tablets, keep their
+  actions at the bottom, and say when they need the app opened to refresh
+  instead of showing an empty card.
+
 ## [0.9.3] — 2026-12-17 · Text selection fix
 - Selecting text in the Android app no longer shows a large logo panel
   over the keyboard, and the selection handles sit correctly at the

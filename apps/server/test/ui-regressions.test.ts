@@ -241,3 +241,39 @@ describe("standalone attrs + palette overflow", () => {
     expect(s).toContain("text-[16px]");
   });
 });
+
+describe("android home-screen widgets", () => {
+  const base = "../../web/android/app/src/main/";
+  const today = read(base + "res/layout/widget_today.xml");
+  const quick = read(base + "res/layout/widget_quick_add.xml");
+  it("widget layouts use only RemoteViews-inflatable views (no plain View)", () => {
+    for (const layout of [today, quick]) {
+      expect(layout).not.toMatch(/<View[\s>]/);
+      expect(layout).not.toMatch(/<(Space|ScrollView|EditText|WebView)[\s>]/);
+      // Flexible middle: content distributes on tablet instead of blank card.
+      expect(layout).toContain('android:layout_weight="1"');
+    }
+  });
+  it("both providers are registered with bounded resize and previews", () => {
+    const manifest = read(base + "AndroidManifest.xml");
+    for (const p of ["TodayWidgetProvider", "QuickAddWidgetProvider"])
+      expect(manifest).toContain(`android:name=".${p}"`);
+    for (const info of ["res/xml/widget_today_info.xml", "res/xml/widget_quick_add_info.xml"]) {
+      const xml = read(base + info);
+      expect(xml, info).toContain("android:maxResizeWidth");
+      expect(xml, info).toContain("android:previewLayout");
+      expect(xml, info).toContain('android:resizeMode="horizontal|vertical"');
+    }
+  });
+  it("stale widget data says refresh, never a false All clear", () => {
+    const data = read(base + "java/app/omnicore/mobile/WidgetData.java");
+    expect(data).toContain("boolean synced");
+    expect(data).toContain("Math.min(8, lines.length())");
+    for (const p of ["TodayWidgetProvider.java", "QuickAddWidgetProvider.java"]) {
+      const src = read(base + "java/app/omnicore/mobile/" + p);
+      expect(src, p).toContain("Open OmniCore to refresh");
+      expect(src, p).toContain("onAppWidgetOptionsChanged");
+    }
+    expect(quick).not.toContain('android:text="All clear"');
+  });
+});
