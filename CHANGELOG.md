@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.7] — 2026-12-17 · Complete standalone migration
+- Importing from your server now brings habits (including prayer
+  history and qada), health days and settings onto the device,
+  not just projects, tasks and notes.
+- Re-importing is safe: nothing duplicates, and changes you made
+  on the device are not overwritten.
+- The import result reports what arrived in each category.
+  Keys and secrets never migrate.
+
 ## [0.9.6] — 2026-12-17 · Phone bottom navigation
 - On phones, navigation moves to a bottom bar with icons:
   Today, Upcoming, a centre Add button, Notes and More.

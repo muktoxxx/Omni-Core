@@ -51,6 +51,7 @@ import { importPlan, parsePlanFile, planAiPrompt, planFormatExample, planFormatS
 import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, updateHabit } from "../habits.js";
 import { PRESET_CITIES } from "../prayer.js";
 import { HealthSyncSchema, healthSummary, parseHuaweiExport, syncHealth } from "../health.js";
+import { migrationExport } from "../migration.js";
 import { visitsPdf, visitsXlsx, type VisitAudience } from "../visit-export.js";
 import { randomBytes } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -1013,6 +1014,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
 
     api.get("/review", async () => dailyReview(ctx));
     api.get("/habits", async () => ({ habits: listHabits(ctx), templates: HABIT_TEMPLATES, cities: PRESET_CITIES }));
+    // Standalone migration: full habits/health/settings in one read (no secrets).
+    api.get("/migration/export", async () => migrationExport(ctx));
     api.post("/habits", async (req, reply) => reply.status(201).send({ habits: createHabitFull(ctx, z.object({
       name: z.string().trim().min(1).max(80).optional(),
       template: z.enum(HABIT_TEMPLATES).optional(),

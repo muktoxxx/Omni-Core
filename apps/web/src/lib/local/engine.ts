@@ -72,7 +72,7 @@ export interface LocalState {
   trash: { kind: string; path: string; payload: unknown; at: string }[];
   captures: Record<string, CaptureAction[]>;
   sync: { drive: { lastSyncAt: string | null; lastError: string | null; fileId: string | null; remoteUpdatedAt: string | null };
-          server: { lastSyncAt: string | null; lastError: string | null; hashes: Record<string, string> } };
+          server: { lastSyncAt: string | null; lastError: string | null; hashes: Record<string, string>; importedSettings?: Record<string, string> } };
   ai: { baseUrl: string; model: string; apiKey: string };
   /** Ink drawings persisted with the state (doc + rendered PNG), keyed by inkId. */
   ink: Record<string, { doc: unknown; pngBase64: string | null; noteId: string | null; updatedAt: string }>;

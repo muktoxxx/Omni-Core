@@ -41,6 +41,7 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | POST | `/api/tasks/:id/remarks` | `{ text }` |
 | GET | `/api/notes`, `/api/notes/by-path?path=`, `/api/projects`, `/api/graph` | |
 | POST | `/api/vault/reindex` | full rescan |
+| GET | `/api/migration/export` | standalone migration bundle: full habits (days/prayer/qada), health days, settings/prefs, non-secret AI/Drive config; no keys or secrets |
 | GET | `/api/vault-sync/list` | syncable vault files `{ files: [{ path, hash, mtime, size }], skipped }` (sha256; notes + attachments ≤ 10 MB; hidden folders excluded) |
 | GET | `/api/vault-sync/file?path=` | one file `{ path, hash, mtime, size, contentBase64 }` |
 | PUT | `/api/vault-sync/file` | `{ path, contentBase64, baseHash }` upload; `baseHash` is the hash the client based its decision on (`null` = believed new), 409 when the server file moved on. No delete endpoint: sync never deletes |

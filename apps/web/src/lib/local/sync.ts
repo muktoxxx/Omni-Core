@@ -165,6 +165,113 @@ const serverFetch = async (cfg: ServerSyncConfig, path: string, init: RequestIni
   if (!res.ok) throw new Error(`Omni server answered ${res.status}${res.status === 401 ? " — check the token" : ""}.`);
   return res.json() as Promise<never>;
 };
+
+/* ---------- standalone migration merge (habits/health/settings) ---------- */
+export interface MigrationData {
+  habits?: { id: string; name: string; template: string | null; config?: Record<string, unknown>; createdAt?: string;
+    days?: Record<string, number>; prayers?: Record<string, Record<string, boolean>>; qadaCleared?: Record<string, number> }[];
+  health?: { day: string; source?: string; updatedAt?: string; [k: string]: unknown }[];
+  prefs?: Record<string, unknown>; settings?: Record<string, string>;
+  notifications?: Record<string, unknown>;
+  ai?: { baseUrl?: string; model?: string; [k: string]: unknown };
+  drive?: { clientId?: string; [k: string]: unknown };
+}
+export interface MigrationCounts { habits: number; habitDays: number; healthDays: number; settings: number }
+/**
+ * Merge a server migration export into standalone state. Idempotent and
+ * anchor-based: habits match by server id (then name+template), days/prayers/
+ * qada only ever raise, health fills gaps (newer server row wins per day),
+ * settings apply only where the device still holds the default or the last
+ * imported value — a local edit after migration is never silently reverted.
+ * Secrets are refused even if a server sent them.
+ */
+export function mergeMigration(data: MigrationData): MigrationCounts {
+  const st = load(); const counts: MigrationCounts = { habits: 0, habitDays: 0, healthDays: 0, settings: 0 };
+  for (const rh of data.habits ?? []) {
+    if (!rh?.id || !rh.name) continue;
+    let mh = st.habits.find((h) => h.id === rh.id)
+      ?? st.habits.find((h) => h.name === rh.name && (h.template ?? null) === (rh.template ?? null));
+    if (!mh) {
+      mh = { id: rh.id, name: rh.name, template: (rh.template as never) ?? null,
+        config: { ...((rh.config ?? {}) as object) } as never, days: {}, prayers: {}, qadaCleared: {},
+        createdAt: rh.createdAt ?? new Date().toISOString() };
+      st.habits.push(mh); counts.habits++;
+    } else {
+      // Fill config gaps only; local config choices win.
+      for (const [k, v] of Object.entries(rh.config ?? {}))
+        if ((mh.config as Record<string, unknown>)[k] === undefined) (mh.config as Record<string, unknown>)[k] = v;
+    }
+    for (const [d, v] of Object.entries(rh.days ?? {}))
+      if (typeof v === "number" && v > (mh.days[d] ?? 0)) { mh.days[d] = v; counts.habitDays++; }
+    for (const [d, marks] of Object.entries(rh.prayers ?? {})) {
+      mh.prayers[d] ??= {};
+      for (const [k, v] of Object.entries(marks ?? {}))
+        if (v && !(mh.prayers[d] as Record<string, boolean>)[k]) {
+          (mh.prayers[d] as Record<string, boolean>)[k] = true; counts.habitDays++;
+        }
+    }
+    for (const [k, v] of Object.entries(rh.qadaCleared ?? {}))
+      if (typeof v === "number" && v > ((mh.qadaCleared as Record<string, number>)[k] ?? 0))
+        (mh.qadaCleared as Record<string, number>)[k] = v;
+  }
+  for (const rd of data.health ?? []) {
+    if (!rd?.day) continue;
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rd)) if (v !== null && v !== undefined) clean[k] = v;
+    const mine = st.health.find((x) => x.day === rd.day);
+    if (!mine) { st.health.push({ source: "server", updatedAt: new Date().toISOString(), ...clean } as never); counts.healthDays++; }
+    else if (String(rd.updatedAt ?? "") > String(mine.updatedAt ?? "")) {
+      let changed = false;
+      for (const [k, v] of Object.entries(clean)) if (JSON.stringify(mine[k]) !== JSON.stringify(v)) { mine[k] = v; changed = true; }
+      if (changed) counts.healthDays++;
+    } else {
+      let changed = false;
+      for (const [k, v] of Object.entries(clean)) if (mine[k] === undefined) { mine[k] = v; changed = true; }
+      if (changed) counts.healthDays++;
+    }
+  }
+  st.health.sort((a, b) => b.day.localeCompare(a.day));
+  // Settings + prefs: server camelCase keys; standalone keeps a few uppercase
+  // keys plus prefs. Anchor = last imported value per key.
+  const imported = st.sync.server.importedSettings ??= {};
+  const defaults: Record<string, string> = { name: "", theme: "auto", accent: "blue", startScreen: "today",
+    weekStart: "sun", timeFormat: "24h", timezone: "", quietHours: "23:00-07:00", everyOverdue: "30" };
+  const current = (key: string): string => {
+    if (key === "timezone") return st.settings.TIMEZONE ?? "";
+    if (key === "quietHours") return st.settings.QUIET_HOURS ?? "";
+    if (key === "everyOverdue") return st.settings.NAG_INTERVAL_MINUTES ?? "30";
+    if (key in st.prefs) return String((st.prefs as unknown as Record<string, unknown>)[key] ?? "");
+    return st.settings[key] ?? "";
+  };
+  const apply = (key: string, value: string) => {
+    if (key === "timezone") st.settings.TIMEZONE = value;
+    else if (key === "quietHours") st.settings.QUIET_HOURS = value;
+    else if (key === "everyOverdue") st.settings.NAG_INTERVAL_MINUTES = value;
+    else if (key === "name") { st.prefs.name = value; st.settings.NAME = value; }
+    else if (["theme", "accent", "startScreen", "weekStart", "timeFormat"].includes(key))
+      (st.prefs as unknown as Record<string, unknown>)[key] = value;
+    st.settings[key] = value;
+  };
+  const secretKey = /(key|token|secret|password|credential)/i;
+  for (const [key, raw] of Object.entries(data.settings ?? {})) {
+    if (secretKey.test(key) || typeof raw !== "string") continue;
+    const cur = current(key);
+    if (cur === raw) { imported[key] = raw; continue; }
+    if (cur === (defaults[key] ?? "") || cur === imported[key] || (key === "timezone" && imported[key] === undefined)) { apply(key, raw); imported[key] = raw; counts.settings++; }
+  }
+  const paused = data.prefs?.pausedUntil;
+  if (typeof paused === "string" && paused > new Date().toISOString() && !st.prefs.pausedUntil) {
+    st.prefs.pausedUntil = paused; counts.settings++;
+  }
+  // Non-secret AI/Drive config: fill only when the device has none. Any
+  // apiKey/clientSecret a server might send is ignored by construction.
+  if (data.ai?.baseUrl && !st.ai.baseUrl) { st.ai.baseUrl = String(data.ai.baseUrl); counts.settings++; }
+  if (data.ai?.model && !st.ai.model) { st.ai.model = String(data.ai.model); counts.settings++; }
+  if (data.drive?.clientId && typeof localStorage !== "undefined" && !localStorage.getItem("oc-drive-client"))
+    try { localStorage.setItem("oc-drive-client", String(data.drive.clientId)); } catch { /* storage full/blocked */ }
+  save(); return counts;
+}
+
 /** One-time migration: pull the whole server vault into standalone mode. */
 export async function importFromServer(cfg: ServerSyncConfig) {
   const list = await serverFetch(cfg, "/vault-sync/list") as { files: { path: string; hash: string }[] };
@@ -174,11 +281,33 @@ export async function importFromServer(cfg: ServerSyncConfig) {
     files.push({ path: f.path, content: b64decode(got.contentBase64) });
   }
   const result = importVaultFiles(files);
+  // Habits/health/settings ride along. New servers expose one export read;
+  // older servers fall back to the existing views (recent habit days only).
+  let migration: MigrationCounts = { habits: 0, habitDays: 0, healthDays: 0, settings: 0 };
+  try {
+    migration = mergeMigration(await serverFetch(cfg, "/migration/export") as MigrationData);
+  } catch {
+    const [habits, health, prefs, settings] = await Promise.all([
+      serverFetch(cfg, "/habits").catch(() => ({ habits: [] })) as Promise<{ habits: Record<string, unknown>[] }>,
+      serverFetch(cfg, "/health").catch(() => ({ health: { days: [] } })) as Promise<{ health: { days: Record<string, unknown>[] } }>,
+      serverFetch(cfg, "/prefs").catch(() => ({})) as Promise<Record<string, unknown>>,
+      serverFetch(cfg, "/settings").catch(() => ({ groups: [] })) as Promise<{ groups: { items: { key: string; value: string }[] }[] }>,
+    ]);
+    const flat: Record<string, string> = {};
+    for (const g of settings.groups ?? []) for (const i of g.items ?? []) flat[i.key] = i.value;
+    migration = mergeMigration({
+      habits: (habits.habits ?? []).map((h) => ({ id: String(h.id), name: String(h.name),
+        template: (h.template as string | null) ?? null, config: h.config as Record<string, unknown>,
+        createdAt: h.createdAt as string,
+        days: Object.fromEntries(((h.last7 as { date: string; value: number }[]) ?? []).filter((d) => d.value > 0).map((d) => [d.date, d.value])) })),
+      health: (health.health?.days ?? []) as never, prefs, settings: flat,
+    });
+  }
   const st = load(); st.sync.server.lastSyncAt = new Date().toISOString(); st.sync.server.lastError = null;
   // Base = the server's SHA-256 per file, so the next sync can tell who moved.
   st.sync.server.hashes = Object.fromEntries(list.files.filter((f) => isSha256(f.hash)).map((f) => [f.path, f.hash]));
   save();
-  return result;
+  return { ...result, ...migration };
 }
 /** Two-way sync with the server vault; diverged files keep a conflict copy note. */
 export async function syncServer(cfg: ServerSyncConfig): Promise<{ pushed: number; pulled: number; conflicts: string[] }> {

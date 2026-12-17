@@ -344,4 +344,47 @@ describe("standalone engine/sync hardening", () => {
     expect(format.example.project).toEqual({ name: "My project" });
     expect(format.example.tasks[0].bookedStart.time).toBe("19:00");
   });
+
+  it("migration merge: habits/health/settings, idempotent, local edits and secrets protected", async () => {
+    reset();
+    const data = {
+      habits: [{ id: "hab-prayer", name: "Prayer", template: "prayer",
+        config: { unit: "prayers", dailyTarget: 5, method: "umm-al-qura", lat: 21.4, lng: 39.8 },
+        createdAt: "2026-12-01T00:00:00.000Z",
+        days: { "2026-12-15": 5, "2026-12-16": 3 },
+        prayers: { "2026-12-15": { fajr: true, dhuhr: true }, "2026-12-16": { fajr: true } },
+        qadaCleared: { fajr: 2 } },
+      { id: "hab-water", name: "Water", template: "water", config: { unit: "glasses", dailyTarget: 8 },
+        days: { "2026-12-16": 8 }, prayers: {}, qadaCleared: {} }],
+      health: [{ day: "2026-12-16", source: "health-connect", steps: 9000, sleepHours: 7,
+        updatedAt: "2026-12-16T20:00:00.000Z" }],
+      prefs: { name: "Sabbir", pausedUntil: null },
+      settings: { name: "Sabbir", timezone: "Asia/Riyadh", quietHours: "22:00-06:00", theme: "dark",
+        accent: "violet", apiToken: "should-never-import", clientSecret: "nope" },
+      ai: { baseUrl: "http://192.168.1.10:11434", model: "qwen3:4b-instruct", apiKey: "secret-key" },
+      drive: { clientId: "abc.apps.googleusercontent.com", clientSecret: "drive-secret" },
+    };
+    const first = sync.mergeMigration(data);
+    expect(first).toEqual({ habits: 2, habitDays: 6, healthDays: 1, settings: 7 });
+    const st = engine.load();
+    expect(st.habits.find((h: any) => h.id === "hab-prayer").qadaCleared.fajr).toBe(2);
+    expect(st.habits.find((h: any) => h.id === "hab-prayer").config.lat).toBe(21.4);
+    expect(st.health[0].steps).toBe(9000);
+    expect(st.prefs.name).toBe("Sabbir"); expect(st.prefs.theme).toBe("dark");
+    expect(st.settings.QUIET_HOURS).toBe("22:00-06:00");
+    expect(st.ai.baseUrl).toContain("192.168.1.10"); expect(st.ai.apiKey).toBe("");
+    expect(JSON.stringify(st)).not.toContain("secret-key");
+    expect(JSON.stringify(st)).not.toContain("should-never-import");
+    // Idempotent re-import: nothing new, no duplicates.
+    expect(sync.mergeMigration(data)).toEqual({ habits: 0, habitDays: 0, healthDays: 0, settings: 0 });
+    expect(engine.load().habits).toHaveLength(2);
+    // Local edits after migration are not clobbered by re-import.
+    const local = engine.load();
+    local.prefs.theme = "light"; local.settings.theme = "light";
+    local.habits.find((h: any) => h.id === "hab-water").days["2026-12-16"] = 10;
+    engine.save();
+    expect(sync.mergeMigration(data).settings).toBe(0);
+    expect(engine.load().prefs.theme).toBe("light");
+    expect(engine.load().habits.find((h: any) => h.id === "hab-water").days["2026-12-16"]).toBe(10);
+  });
 });

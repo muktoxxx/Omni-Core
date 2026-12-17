@@ -47,7 +47,7 @@ export function StandaloneSection() {
           </Button>
 
           <h3 className={label}>Import / sync with your Omni server</h3>
-          <p className={hint}>Migration pulls your whole server vault (projects, tasks, notes) onto this device. Sync is two-way Markdown; if both sides changed the same file, the server copy is kept as a visible conflict copy — nothing is silently lost. Last server sync: {when(st.sync.server.lastSyncAt)}{st.sync.server.lastError ? ` · last error: ${st.sync.server.lastError}` : ""}</p>
+          <p className={hint}>Migration pulls your whole server vault (projects, tasks, notes) plus habits, health and settings onto this device. Keys and secrets never migrate — re-enter them here if needed. Sync is two-way Markdown; if both sides changed the same file, the server copy is kept as a visible conflict copy — nothing is silently lost. Last server sync: {when(st.sync.server.lastSyncAt)}{st.sync.server.lastError ? ` · last error: ${st.sync.server.lastError}` : ""}</p>
           <label className={label} htmlFor="sync-server">Server address</label>
           <input id="sync-server" name="sync-server" type="text" inputMode="url" {...noMangle} className={input} placeholder="https://workspace.example.org" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} />
           <label className={label} htmlFor="sync-token">API token</label>
@@ -55,7 +55,7 @@ export function StandaloneSection() {
           <div className="flex flex-wrap gap-2">
             <Button disabled={!!busy || !serverUrl || !serverToken} onClick={() => void run("import", async () => {
               const r = await importFromServer(cfg());
-              return `Imported from server: ${r.tasks} tasks, ${r.notes} notes, ${r.projects} projects${r.conflicts.length ? ` (${r.conflicts.length} conflicts kept newest)` : ""}.`;
+              return `Imported from server: ${r.tasks} tasks, ${r.notes} notes, ${r.projects} projects, ${r.habits} habits (${r.habitDays} habit days), ${r.healthDays} health days, ${r.settings} settings${r.conflicts.length ? ` (${r.conflicts.length} conflicts kept newest)` : ""}.`;
             })}>{busy === "import" ? "Importing…" : "Import from server"}</Button>
             <Button disabled={!!busy || !serverUrl || !serverToken} onClick={() => void run("server-sync", async () => {
               const r = await syncServer(cfg());
