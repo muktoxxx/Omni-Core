@@ -370,7 +370,7 @@ export const api = {
   captureApply: (captureId: string, actions: CaptureAction[]) =>
     req<{ applied: { kind: string; title: string; ref: string }[]; notePath: string }>("POST", "/capture/apply", { captureId, actions }),
   notifications: () => req<NotificationCenter>("GET", "/notifications"),
-  notificationSchedule: () => req<{ schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string; silent?: boolean }[] }>("GET", "/notifications/schedule"),
+  notificationSchedule: () => req<{ schedule: import("../app/notificationActions").ScheduleEntry[] }>("GET", "/notifications/schedule"),
   vapid: () => req<{ publicKey: string | null; configured: boolean }>("GET", "/notifications/vapid"),
   pushSubscribe: (subscription: unknown, label?: string) => req<{ ok: boolean; subscriptions: number }>("POST", "/notifications/subscribe", { subscription, label }),
   pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>("POST", "/notifications/unsubscribe", { endpoint }),
@@ -402,8 +402,8 @@ export const api = {
     req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/log`, { amount, mode }),
   updateHabit: (id: string, patch: { name?: string; config?: HabitConfig }) =>
     req<{ habits: Habit[] }>("PUT", `/habits/${encodeURIComponent(id)}`, patch),
-  markPrayer: (id: string, prayer: PrayerKey, prayed: boolean) =>
-    req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/prayer`, { prayer, prayed }),
+  markPrayer: (id: string, prayer: PrayerKey, prayed: boolean, date?: string) =>
+    req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/prayer`, { prayer, prayed, ...(date ? { date } : {}) }),
   clearQada: (id: string, prayer: PrayerKey) =>
     req<{ habits: Habit[] }>("POST", `/habits/${encodeURIComponent(id)}/qada/clear`, { prayer }),
   deleteHabit: (id: string) => req<{ habits: Habit[] }>("DELETE", `/habits/${encodeURIComponent(id)}`),

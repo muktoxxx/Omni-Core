@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.10] — 2026-12-18 · Notification actions work from the shade
+- Prayer notifications now have a Prayed button that marks the prayer
+  without opening the app. Tapping it late, even after midnight, still
+  marks the day the reminder belonged to.
+- Task Done and Snooze act in place from the notification shade
+  instead of opening the app, and if an action cannot complete it
+  opens the right screen instead of doing nothing.
+- The evening unmarked-prayers reminder simply opens Habits.
+
 ## [0.9.9] — 2026-12-17 · Widget settings, one Add habit
 - Widgets now open settings when you add them (long-press to
   reconfigure): background, accent color, text size, counts and

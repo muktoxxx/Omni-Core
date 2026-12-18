@@ -607,8 +607,9 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       const token = uid("undo-"); st.trash.push({ kind: "task", path: task.title, payload: task, at: token }); save();
       return done({ title: task.title, removed: 1, undo: token }) as T; }
     if (seg[2] === "actions") { const a = seg[3] ?? "";
-      if (a === "done") { task.status = "done"; task.progress = 100; task.completedAt = new Date().toISOString();
-        if (task.recurrence) { const next = task.recurrence.includes("week") && !task.recurrence.includes("weekday") ? 7 : task.recurrence.includes("month") ? 30 : 1;
+      if (a === "done") { const wasDone = task.status === "done";
+        task.status = "done"; task.progress = 100; task.completedAt = task.completedAt ?? new Date().toISOString();
+        if (task.recurrence && !wasDone) { const next = task.recurrence.includes("week") && !task.recurrence.includes("weekday") ? 7 : task.recurrence.includes("month") ? 30 : 1;
           const copy = { ...task, id: uid("task-"), anchor: "oc-" + uid().slice(0, 8), status: "ready" as const, progress: 0, completedAt: null, dueDate: addDays(task.dueDate ?? t, next), remarks: [] };
           st.tasks.push(copy); } }
       else if (a === "reopen") { task.status = "ready"; task.completedAt = null; task.progress = 0; }
@@ -730,8 +731,11 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (seg[0] === "habits" && seg[1]) { const h = st.habits.find((x) => x.id === seg[1]); if (!h) throw new ApiError(404, { message: "Habit not found." });
     if (seg[2] === "tick") { const target = h.config.dailyTarget ?? 1; h.days[t] = (h.days[t] ?? 0) >= target ? 0 : target; }
     else if (seg[2] === "log") { const amt = Number(b?.amount ?? 0); h.days[t] = b?.mode === "set" ? amt : (h.days[t] ?? 0) + amt; }
-    else if (seg[2] === "prayer") { h.prayers[t] = { ...(h.prayers[t] ?? {}), [String(b?.prayer)]: !!b?.prayed };
-      h.days[t] = PRAYER_KEYS.filter((k) => h.prayers[t]![k]).length; }
+    else if (seg[2] === "prayer") { // date = notification's own local date (late tap after midnight marks that day)
+      const day = typeof b?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : t;
+      h.prayers[day] = { ...(h.prayers[day] ?? {}), [String(b?.prayer)]: !!b?.prayed };
+      const n = PRAYER_KEYS.filter((k) => h.prayers[day]![k]).length;
+      if (n === 0) delete h.days[day]; else h.days[day] = n; }
     else if (seg[2] === "qada") { const k = seg[3] === "clear" ? String(b?.prayer) as PrayerKey : seg[3] as PrayerKey;
       h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; }
     else if (method === "DELETE") { st.habits = st.habits.filter((x) => x.id !== h.id); addTombstone({ kind: "habit", id: h.id }); }
@@ -761,14 +765,18 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     save(); return done(shieldStatus()) as T; }
 
   /* notifications (local schedule drives Android local notifications) */
-  if (path === "/notifications/schedule") { const schedule: { id: number; taskId: string; title: string; body: string; at: string; url: string; silent?: boolean }[] = [];
+  if (path === "/notifications/schedule") { const schedule: { id: number; kind: "task" | "prayer" | "unmarked"; taskId?: string; habitId?: string; prayer?: string; date?: string; title: string; body: string; at: string; url: string; silent?: boolean }[] = [];
     let id = 1; const paused = st.prefs.pausedUntil && st.prefs.pausedUntil > new Date().toISOString();
     if (!paused) for (const task of openTasks()) { if (!task.dueDate) continue;
       const at = new Date(`${task.dueDate}T${task.dueTime ?? "09:00"}:00`);
-      if (at.getTime() > Date.now()) schedule.push({ id: id++, taskId: task.id, title: task.title, body: task.projectTitle ?? "OmniCore reminder", at: at.toISOString(), url: `/task/${task.id}` }); }
+      if (at.getTime() > Date.now()) schedule.push({ id: id++, kind: "task", taskId: task.id, title: task.title, body: task.projectTitle ?? "OmniCore reminder", at: at.toISOString(), url: `/task/${task.id}` }); }
     for (const h of st.habits.filter((x) => x.template === "prayer")) { const ps = prayerState(h);
       for (const p of ps.times) if (p.reminder && p.at && new Date(p.at).getTime() > Date.now())
-        schedule.push({ id: id++, taskId: h.id, title: `${p.label} prayer`, body: p.time ?? "", at: new Date(p.at).toISOString(), url: "/habits", silent: p.silent }); }
+        schedule.push({ id: id++, kind: "prayer", habitId: h.id, prayer: p.key, date: t, title: `${p.label} prayer`, body: p.time ?? "", at: new Date(p.at).toISOString(), url: "/habits", silent: p.silent });
+      // Isha + 60 unmarked prompt, same as server (Open only, no Prayed).
+      const isha = ps.times.find((x) => x.key === "isha");
+      if (isha?.at) { const promptAt = new Date(isha.at).getTime() + 60 * 60_000;
+        if (promptAt > Date.now()) schedule.push({ id: id++, kind: "unmarked", habitId: h.id, prayer: "isha", date: t, title: "Any unmarked prayers today?", body: "Tap to mark today's prayers — missed ones become qada.", at: new Date(promptAt).toISOString(), url: "/habits" }); } }
     return done({ schedule: schedule.slice(0, 60) }) as T; }
   if (path === "/notifications") return done({ prefs: { leadMinutes: 0, quietHours: st.settings.QUIET_HOURS ?? "", pausedUntil: st.prefs.pausedUntil, webPushConfigured: false, subscriptions: 0, notifyChannels: "android" },
     quietNow: false, overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map(mini),

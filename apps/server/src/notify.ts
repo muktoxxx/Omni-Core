@@ -126,7 +126,10 @@ export function notificationSchedule(ctx: AppContext) {
   if (!phoneAlertsEnabled(ctx)) return { prefs, schedule: [] };
   const today = todayInTz(ctx.config.TIMEZONE);
   const horizon = addDays(today, 14);
-  const out: { id: number; taskId: string; title: string; body: string; at: string; url: string }[] = [];
+  const out: {
+    id: number; kind: "task" | "prayer" | "unmarked"; taskId?: string; habitId?: string;
+    prayer?: string; date?: string; title: string; body: string; at: string; url: string; silent?: boolean;
+  }[] = [];
   const idFor = (taskId: string, slot: number) => {
     let h = 0;
     for (const c of taskId) h = (h * 31 + c.charCodeAt(0)) % 1_000_000_000;
@@ -137,23 +140,23 @@ export function notificationSchedule(ctx: AppContext) {
     const due = zonedToInstant(t.dueDate!, t.dueTime ?? ctx.config.NAG_DEFAULT_DUE_TIME, ctx.config.TIMEZONE);
     const lead = new Date(due.getTime() - prefs.leadMinutes * 60_000);
     if (lead.getTime() > Date.now()) {
-      out.push({ id: idFor(t.id, 0), taskId: t.id, title: `In ${prefs.leadMinutes} min: ${t.title}`, body: `Due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}`, at: lead.toISOString(), url: `/task/${t.id}` });
+      out.push({ id: idFor(t.id, 0), kind: "task", taskId: t.id, title: `In ${prefs.leadMinutes} min: ${t.title}`, body: `Due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}`, at: lead.toISOString(), url: `/task/${t.id}` });
     }
     if (due.getTime() > Date.now()) {
-      out.push({ id: idFor(t.id, 1), taskId: t.id, title: `Due now: ${t.title}`, body: "Tap to open, snooze, or mark done.", at: due.toISOString(), url: `/task/${t.id}` });
+      out.push({ id: idFor(t.id, 1), kind: "task", taskId: t.id, title: `Due now: ${t.title}`, body: "Tap to open, snooze, or mark done.", at: due.toISOString(), url: `/task/${t.id}` });
     }
   }
   // Prayer reminders (per-prayer toggles honoured in habits.ts) ride the same
   // schedule; silent ones are flagged so the phone can post them quietly.
   for (const e of prayerScheduleEntries(ctx)) {
     out.push({
-      id: idFor(`${e.habitId}:${e.prayer}:${e.at.slice(0, 10)}`, e.kind === "unmarked" ? 3 : 2),
-      taskId: e.habitId,
+      id: idFor(`${e.habitId}:${e.prayer}:${e.date}`, e.kind === "unmarked" ? 3 : 2),
+      kind: e.kind, habitId: e.habitId, prayer: e.prayer, date: e.date,
       title: e.kind === "unmarked" ? "Any unmarked prayers today?" : `${e.label} time`,
       body: e.kind === "unmarked" ? "Tap to mark today's prayers — missed ones become qada." : `It's time for ${e.label}. Tap to mark it prayed.`,
       at: e.at, url: "/habits",
       ...(e.silent ? { silent: true } : {}),
-    } as (typeof out)[number]);
+    });
   }
   return { prefs, schedule: out.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 300) };
 }

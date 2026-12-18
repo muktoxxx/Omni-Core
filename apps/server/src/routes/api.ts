@@ -1031,8 +1031,14 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return { habits: updateHabit(ctx, req.params.id, body) };
     });
     api.post<{ Params: { id: string } }>("/habits/:id/prayer", async (req) => {
-      const body = z.object({ prayer: z.enum(["fajr", "dhuhr", "asr", "maghrib", "isha"]), prayed: z.boolean() }).strict().parse(req.body);
-      return { habits: markPrayer(ctx, req.params.id, body.prayer, body.prayed) };
+      // `date` is the notification's own local date, fixed at schedule time:
+      // a late tap after midnight (or a timezone change since scheduling)
+      // still marks the day the reminder belonged to, never tap-day.
+      const body = z.object({
+        prayer: z.enum(["fajr", "dhuhr", "asr", "maghrib", "isha"]), prayed: z.boolean(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(`${d}T12:00:00Z`)) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d, "not a real date").optional(),
+      }).strict().parse(req.body);
+      return { habits: markPrayer(ctx, req.params.id, body.prayer, body.prayed, body.date) };
     });
     api.post<{ Params: { id: string } }>("/habits/:id/qada/clear", async (req) => {
       const body = z.object({ prayer: z.enum(["fajr", "dhuhr", "asr", "maghrib", "isha"]) }).strict().parse(req.body);

@@ -307,7 +307,7 @@ export function duePrayerReminders(ctx: AppContext, now = new Date(), windowMinu
 /** Upcoming prayer reminder entries for the Android notification schedule. */
 export function prayerScheduleEntries(ctx: AppContext, days = 7) {
   const today = todayInTz(ctx.config.TIMEZONE);
-  const out: { habitId: string; prayer: PrayerKey; label: string; at: string; silent: boolean; kind: "prayer" | "unmarked" }[] = [];
+  const out: { habitId: string; prayer: PrayerKey; label: string; at: string; date: string; silent: boolean; kind: "prayer" | "unmarked" }[] = [];
   for (const h of rows(ctx)) {
     if (h.template !== "prayer") continue;
     const config = parseConfig(h.config);
@@ -323,14 +323,14 @@ export function prayerScheduleEntries(ctx: AppContext, days = 7) {
           out.push({
             habitId: h.id, prayer: key,
             label: key === "dhuhr" && times.isFriday ? "Jumuah" : PRAYER_LABELS[key],
-            at: at.toISOString(), silent: config.silent?.[key] === true, kind: "prayer",
+            at: at.toISOString(), date, silent: config.silent?.[key] === true, kind: "prayer",
           });
       }
       // Isha + 60 unmarked prompt (worded conditionally; marking all five
       // after the phone synced can still leave this one to fire).
       const promptAt = new Date(zonedToInstant(date, times.isha, ctx.config.TIMEZONE).getTime() + 60 * 60_000);
       if (promptAt.getTime() > Date.now())
-        out.push({ habitId: h.id, prayer: "isha", label: "Unmarked prayers", at: promptAt.toISOString(), silent: false, kind: "unmarked" });
+        out.push({ habitId: h.id, prayer: "isha", label: "Unmarked prayers", at: promptAt.toISOString(), date, silent: false, kind: "unmarked" });
     }
   }
   return out;

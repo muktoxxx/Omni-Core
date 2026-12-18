@@ -99,6 +99,9 @@ describe("standalone local engine", () => {
     await engine.localReq("POST", "/tasks", { text: `Future reminder ${future} 09:00` });
     const { schedule } = await engine.localReq("GET", "/notifications/schedule");
     expect(schedule.some((n: { title: string }) => n.title.includes("Future reminder"))).toBe(true);
+    // v0.9.10 parity with server: explicit kind on every entry.
+    for (const n of schedule) expect(["task", "prayer", "unmarked"]).toContain(n.kind);
+    expect(schedule.find((n: { title: string }) => n.title.includes("Future reminder")).kind).toBe("task");
   });
 
   it("plan import previews and applies idempotently", async () => {

@@ -4,6 +4,7 @@
  */
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { api } from "../lib/api";
+import { handleNotificationAction } from "./notificationActions";
 
 interface OmniNativePlugin {
   setSystemBars(opts: { dark: boolean }): Promise<void>;
@@ -88,15 +89,30 @@ async function doSyncNativeNotifications(): Promise<string> {
       id: "omnicore-quiet", name: "Quiet reminders", description: "Reminders you marked silent",
       importance: 2, visibility: 0,
     }).catch(() => undefined);
+    // Shade actions act in place (foreground: false) — Done/Prayed/Snooze
+    // must not yank the app open. Only Open and body taps navigate.
     await LocalNotifications.registerActionTypes({
-      types: [{
-        id: "OMNICORE_TASK",
-        actions: [
-          { id: "done", title: "Done" },
-          { id: "snooze", title: "Snooze 1h" },
-          { id: "open", title: "Open" },
-        ],
-      }],
+      types: [
+        {
+          id: "OMNICORE_TASK",
+          actions: [
+            { id: "done", title: "Done", foreground: false },
+            { id: "snooze", title: "Snooze 1h", foreground: false },
+            { id: "open", title: "Open", foreground: true },
+          ],
+        },
+        {
+          id: "OMNICORE_PRAYER",
+          actions: [
+            { id: "prayed", title: "Prayed", foreground: false },
+            { id: "open", title: "Open", foreground: true },
+          ],
+        },
+        {
+          id: "OMNICORE_OPEN",
+          actions: [{ id: "open", title: "Open", foreground: true }],
+        },
+      ],
     }).catch(() => undefined);
     const { schedule } = await api.notificationSchedule();
     const pending = await LocalNotifications.getPending();
@@ -110,8 +126,8 @@ async function doSyncNativeNotifications(): Promise<string> {
           // Never exact: exact alarms yank the user into system Settings
           // on Android 14+ when not granted; reminders don't need it.
           schedule: { at: new Date(n.at), allowWhileIdle: true, isExactNotification: false },
-          extra: { url: n.url, taskId: n.taskId },
-          actionTypeId: "OMNICORE_TASK",
+          extra: { url: n.url, kind: n.kind, taskId: n.taskId, habitId: n.habitId, prayer: n.prayer, date: n.date },
+          actionTypeId: n.kind === "prayer" ? "OMNICORE_PRAYER" : n.kind === "unmarked" ? "OMNICORE_OPEN" : "OMNICORE_TASK",
         })),
       });
     }
@@ -127,11 +143,11 @@ export async function listenNativeNotifications(navigate: (url: string) => void)
   try {
     const { LocalNotifications } = await import("@capacitor/local-notifications");
     await LocalNotifications.addListener("localNotificationActionPerformed", async (event) => {
-      const url = (event.notification.extra?.url as string) || "/";
-      const taskId = event.notification.extra?.taskId as string | undefined;
-      if (event.actionId === "done" && taskId) await api.action(taskId, "done").catch(() => undefined);
-      else if (event.actionId === "snooze" && taskId) await api.action(taskId, "snooze1h").catch(() => undefined);
-      else navigate(url);
+      await handleNotificationAction(event.notification.id, event.actionId, event.notification.extra ?? {}, {
+        taskAction: (taskId, action) => api.action(taskId, action),
+        markPrayer: (habitId, prayer, prayed, date) => api.markPrayer(habitId, prayer, prayed, date),
+        navigate,
+      });
       void syncNativeNotifications();
     });
   } catch { /* not native */ }

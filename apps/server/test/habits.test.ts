@@ -177,6 +177,24 @@ describe("prayer habit: marking, Jumuah label, qada, reminders", () => {
     expect(entries.some((e) => e.kind === "unmarked")).toBe(true);
     const schedule = notificationSchedule(ctx).schedule;
     expect(schedule.some((s) => s.title.includes("time") && s.url === "/habits")).toBe(true);
+    // v0.9.10: explicit kind, habit/prayer/date on prayer entries, and the
+    // habit id never rides in taskId again.
+    const prayerEntries = schedule.filter((s) => s.kind === "prayer");
+    expect(prayerEntries.length).toBeGreaterThan(0);
+    for (const e of prayerEntries) {
+      expect(e.habitId).toBeTruthy();
+      expect(e.prayer).toBeTruthy();
+      expect(e.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(e.taskId).toBeUndefined();
+    }
+    expect(schedule.some((s) => s.kind === "unmarked" && s.taskId === undefined)).toBe(true);
+    // Late tap after midnight: marking with the notification's date lands
+    // on that date, and repeating it is idempotent (upsert, count stays).
+    const habitId = prayerEntries[0]!.habitId!;
+    markPrayer(ctx, habitId, "isha", true, "2026-12-17");
+    markPrayer(ctx, habitId, "isha", true, "2026-12-17");
+    const row = ctx.db.$client.prepare("SELECT value FROM habit_days WHERE habit_id = ? AND day = '2026-12-17'").get(habitId) as { value: number };
+    expect(row.value).toBe(1);
     await app.close();
   });
 });
