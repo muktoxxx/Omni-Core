@@ -68,6 +68,8 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | GET | `/api/backup/drive/callback` | Google OAuth redirect target (public; encrypted single-use state) |
 | GET/POST | `/api/version` · `/api/version/check` | current vs latest GitHub release (incl. APK asset) · check now |
 
+Manual list order (drag reorder): `POST /api/reorder` `{scope, order}` for scoped task lists (`board:<status>`, `today:pinned|attention|later`, `upcoming:<date>`, `agenda:overdue|<date>`, `focus`, `inbox`), `POST /api/projects/reorder`, `POST /api/projects/:slug/reorder` (its open tasks), `POST /api/projects/:slug/ideas/reorder`, `POST /api/habits/reorder`, `POST /api/tasks/:id/subtasks/reorder`. `order` is the full new id list; a stale list is refused with 400.
+
 Project ideas: `GET/POST /api/projects/:slug/ideas` (`?q=` search), `PATCH/DELETE /api/projects/:slug/ideas/:id`, `POST /api/projects/:slug/ideas/:id/convert` (idea → task). Stored under `## Ideas` in the project note.
 
 Project visit reports: `GET/POST /api/projects/:slug/visits` (`?site=` filter; response includes `summary` with total/open follow-ups/last visit/sites), `PATCH/DELETE /api/projects/:slug/visits/:id`, `POST /api/projects/:slug/visits/:id/attachments` (`{filename, contentBase64}`, photos/PDF/Office/text/CSV, ≤10 MB, stored in `vault/assets/visits/`), `GET /api/projects/:slug/visits/:id/attachment?path=` (only files attached to that visit), `GET /api/projects/:slug/visits/export?format=xlsx|pdf&audience=boss|internal&site=` (Excel sheet or PDF; internal adds follow-up status + attachment paths). Stored under `## Visit reports` in the project note; a follow-up creates a project task with the due date.

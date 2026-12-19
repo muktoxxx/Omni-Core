@@ -84,16 +84,9 @@ export function ideaLines(lines: string[]): { index: number; idea: ProjectIdea }
 }
 
 export function parseIdeas(raw: string): ProjectIdea[] {
-  const ideas = ideaLines(splitLines(raw)).map((x) => x.idea);
-  // Pinned first, then newest first; stable for equal keys.
-  return ideas
-    .map((idea, i) => ({ idea, i }))
-    .sort((a, b) =>
-      Number(b.idea.pinned) - Number(a.idea.pinned) ||
-      (b.idea.created ?? "").localeCompare(a.idea.created ?? "") ||
-      a.i - b.i,
-    )
-    .map((x) => x.idea);
+  // File order is the manual order (drag to reorder rewrites the lines);
+  // 📌 stays a marker, it no longer floats ideas to the top.
+  return ideaLines(splitLines(raw)).map((x) => x.idea);
 }
 
 export function cleanIdeaText(text: string): string {

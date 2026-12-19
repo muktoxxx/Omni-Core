@@ -391,3 +391,42 @@ describe("standalone engine/sync hardening", () => {
     expect(engine.load().habits.find((h: any) => h.id === "hab-water").days["2026-12-16"]).toBe(10);
   });
 });
+
+describe("standalone project reorder", () => {
+  it("reorders project tasks and the rendered project note, refuses stale lists", async () => {
+    const proj = await engine.localReq("POST", "/projects", { name: "Smart-home" });
+    const a = await engine.localReq("POST", "/tasks", { text: "Remove old entities", projectSlug: proj.slug });
+    const b = await engine.localReq("POST", "/tasks", { text: "Create new VM", projectSlug: proj.slug });
+    await engine.localReq("POST", `/projects/${proj.slug}/reorder`, { order: [b.id, a.id] });
+    const detail = await engine.localReq("GET", `/projects/${proj.slug}`);
+    expect(detail.openTasks.map((t: any) => t.id)).toEqual([b.id, a.id]);
+    const note = engine.vaultFiles().find((f: any) => f.path === `projects/${proj.slug}.md`);
+    expect(note.content.indexOf("Create new VM")).toBeLessThan(note.content.indexOf("Remove old entities"));
+    await expect(engine.localReq("POST", `/projects/${proj.slug}/reorder`, { order: [a.id] })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("standalone manual order everywhere", () => {
+  it("scoped order, projects, habits, ideas, subtasks persist", async () => {
+    const a = await engine.localReq("POST", "/tasks", { text: "Order alpha" });
+    const b = await engine.localReq("POST", "/tasks", { text: "Order bravo" });
+    await engine.localReq("POST", "/reorder", { scope: "board:ready", order: [b.id, a.id] });
+    const board = await engine.localReq("GET", "/board");
+    const readyIds = board.ready.map((t: any) => t.id);
+    expect(readyIds.indexOf(b.id)).toBeLessThan(readyIds.indexOf(a.id));
+    await expect(engine.localReq("POST", "/reorder", { scope: "evil", order: [] })).rejects.toMatchObject({ status: 400 });
+
+    const projects = await engine.localReq("GET", "/projects");
+    if (projects.length > 1) {
+      const reversed = [...projects].reverse().map((p: any) => p.id);
+      await engine.localReq("POST", "/projects/reorder", { order: reversed });
+      expect((await engine.localReq("GET", "/projects")).map((p: any) => p.id)).toEqual(reversed);
+    }
+    const habits = (await engine.localReq("GET", "/habits")).habits;
+    if (habits.length > 1) {
+      const reversed = [...habits].reverse().map((h: any) => h.id);
+      await engine.localReq("POST", "/habits/reorder", { order: reversed });
+      expect((await engine.localReq("GET", "/habits")).habits.map((h: any) => h.id)).toEqual(reversed);
+    }
+  });
+});

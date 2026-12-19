@@ -9,6 +9,9 @@ import {
   graph,
   inbox,
   listTasks,
+  ORDER_SCOPE_RE,
+  saveTaskOrder,
+  tasks,
   NoteConflictError,
   noteDetail,
   notes,
@@ -48,7 +51,7 @@ import type { AppContext } from "../context.js";
 import { SettingError } from "../settings.js";
 import { backupNow, listBackups } from "../snapshot.js";
 import { importPlan, parsePlanFile, planAiPrompt, planFormatExample, planFormatSchema, previewPlan } from "../plan-import.js";
-import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, updateHabit } from "../habits.js";
+import { clearQada, createHabit as createHabitFull, HabitConfigSchema, HABIT_TEMPLATES, logHabit, markPrayer, reorderHabits, updateHabit } from "../habits.js";
 import { PRESET_CITIES } from "../prayer.js";
 import { HealthSyncSchema, healthSummary, parseHuaweiExport, syncHealth } from "../health.js";
 import { migrationExport } from "../migration.js";
@@ -512,6 +515,22 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     });
     api.get("/inbox", async () => inbox(db, nag()));
     api.get("/board", async () => board(db, nag()));
+    // Drag-reorder any manual task list (board column, today group, upcoming
+    // day, agenda, focus, inbox). Scope is allow-listed; ids must exist.
+    api.post("/reorder", async (req) => {
+      const body = z.object({ scope: z.string().regex(ORDER_SCOPE_RE), order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body);
+      const existing = new Set(db.select({ id: tasks.id }).from(tasks).all().map((t) => t.id));
+      if (new Set(body.order).size !== body.order.length || body.order.some((id) => !existing.has(id)))
+        throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+      saveTaskOrder(db, body.scope, body.order);
+      return { scope: body.scope, order: body.order };
+    });
+    api.post("/projects/reorder", async (req) =>
+      ctx.tasks.reorderProjects(z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
+    );
+    api.post("/habits/reorder", async (req) =>
+      reorderHabits(ctx, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
+    );
     api.get("/search", async (req) => search(db, z.object({ q: z.string().max(200) }).parse(req.query).q, nag()));
     api.post("/parse", async (req) => parsePreview(Text(2000).parse(req.body).text, config.TIMEZONE));
     api.get("/config", async () => ({
@@ -555,7 +574,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.get<{ Params: { slug: string } }>("/projects/:slug", async (req, reply) => {
       const p = db.select().from(projects).where(eq(projects.slug, req.params.slug)).get();
       if (!p) return notFound(reply);
-      const rows = listTasks(db, { projectSlug: p.slug, limit: 2000 }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
+      const rows = listTasks(db, { projectSlug: p.slug, limit: 2000, manualOrder: true }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
       const cards = toCards(db, rows, nag());
       return {
         ...projectStats(db, nag()).find((x) => x.slug === p.slug),
@@ -563,6 +582,13 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         doneTasks: cards.filter((t) => t.status === "done").slice(0, 30),
       };
     });
+
+    api.post<{ Params: { slug: string } }>("/projects/:slug/ideas/reorder", async (req) =>
+      ctx.tasks.reorderIdeas(req.params.slug, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
+    );
+    api.post<{ Params: { slug: string } }>("/projects/:slug/reorder", async (req) =>
+      ctx.tasks.reorderProjectTasks(req.params.slug, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
+    );
 
     // --- project ideas (## Ideas in the project note)
     const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });
@@ -902,6 +928,9 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const { titles } = z.object({ titles: z.array(z.string().min(1).max(200)).min(1).max(20) }).parse(req.body);
       return reply.status(201).send(await ctx.tasks.addSubtasks(req.params.id, titles));
     });
+    api.post<{ Params: { id: string } }>("/tasks/:id/subtasks/reorder", async (req) =>
+      ctx.tasks.reorderSubtasks(req.params.id, z.object({ order: z.array(z.string().min(1).max(128)).max(500) }).parse(req.body).order),
+    );
     api.post("/ai/digest", async (req) => {
       const { kind } = z.object({ kind: z.enum(["standup", "retro"]) }).parse(req.body);
       return runDigest(ctx, kind);

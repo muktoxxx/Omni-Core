@@ -12,6 +12,8 @@ export interface TaskFilter {
   dueBefore?: string;
   minRollover?: number;
   limit?: number;
+  /** Project screen: manually dragged order first, then priority/due. */
+  manualOrder?: boolean;
 }
 
 export function listTasks(db: DB, f: TaskFilter = {}) {
@@ -27,7 +29,10 @@ export function listTasks(db: DB, f: TaskFilter = {}) {
     .select()
     .from(tasks)
     .where(where.length ? and(...where) : undefined)
-    .orderBy(asc(tasks.priority), sql`${tasks.dueDate} is null`, asc(tasks.dueDate), desc(tasks.rolloverCount))
+    .orderBy(
+      ...(f.manualOrder ? [sql`${tasks.sortOrder} is null`, asc(tasks.sortOrder)] : []),
+      asc(tasks.priority), sql`${tasks.dueDate} is null`, asc(tasks.dueDate), desc(tasks.rolloverCount),
+    )
     .limit(f.limit ?? 500)
     .all();
 }

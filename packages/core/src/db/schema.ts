@@ -13,6 +13,8 @@ export const projects = sqliteTable("projects", {
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   status: text("status").notNull().default("active"),
+  /** Manual position in the projects list; null = never reordered. */
+  sortOrder: integer("sort_order"),
   createdAt: text("created_at").notNull().default(now),
 });
 
@@ -62,6 +64,8 @@ export const tasks = sqliteTable(
     pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
     /** 0–100, set via "Partial" actions. Subtask completion is computed separately. */
     progress: integer("progress").notNull().default(0),
+    /** Manual position within its project (drag reorder); null = never reordered. */
+    sortOrder: integer("sort_order"),
     /** Nagging is suppressed until this instant (ISO). */
     snoozedUntil: text("snoozed_until"),
     /** Last explicit user action (remark, partial, snooze…) — resets the nag timer. */

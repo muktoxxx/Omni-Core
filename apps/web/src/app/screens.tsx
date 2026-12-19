@@ -8,7 +8,7 @@ import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
 import { useBack, usePlatform, usePrimary, useTo } from "./platform";
-import { Button, Card, Confirm, DateField, Empty, Group, hint, PageTitle, Ring, Sheet, TaskRow, useToast } from "./ui";
+import { Button, Card, Confirm, DateField, DraggableList, Empty, Group, hint, PageTitle, Ring, Sheet, TaskRow, useToast } from "./ui";
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -61,17 +61,17 @@ export function TodayScreen() {
         </div>) : null; })()}
       {d.pinned.length > 0 && (
         <Group title="Pinned">
-          <Card>{d.pinned.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
+          <Card><DraggableList items={d.pinned} onSave={(order) => api.reorderList("today:pinned", order)} renderItem={(t) => <TaskRow t={t} chevron />} /></Card>
         </Group>
       )}
       {d.attention.length > 0 && (
         <Group title="Needs you now" warn help="Tasks whose time has come (or passed), and ones you marked as partly done or waiting. I keep reminding you about these until you act.">
-          <Card>{d.attention.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
+          <Card><DraggableList items={d.attention} onSave={(order) => api.reorderList("today:attention", order)} renderItem={(t) => <TaskRow t={t} chevron />} /></Card>
         </Group>
       )}
       {(d.later.length > 0 || d.done.length > 0) && (
         <Group title="Later today">
-          <div className="flex flex-col">{[...d.later, ...d.done].map((t) => <TaskRow key={t.id} t={t} />)}</div>
+          <DraggableList items={d.later} onSave={(order) => api.reorderList("today:later", order)} renderItem={(t) => <TaskRow t={t} />} />{d.done.map((t) => <TaskRow key={t.id} t={t} />)}
         </Group>
       )}
       {total === 0 && (
@@ -113,12 +113,12 @@ export function UpcomingScreen() {
       {q.data?.length === 0 && <Empty title="Nothing planned" text="Tasks with a date in the next two weeks show up here." />}
       {q.data?.map((g) => (
         <Group key={g.date} title={today.data ? `${dayLabel(g.date, today.data.date)}${dayLabel(g.date, today.data.date).includes(" ") ? "" : ` · ${longDay(g.date)}`}` : g.date}>
-          <Card>{g.tasks.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
+          <Card><DraggableList items={g.tasks} onSave={(order) => api.reorderList(`upcoming:${g.date}`, order)} renderItem={(t) => <TaskRow t={t} chevron />} /></Card>
         </Group>
       ))}
       {undated.length > 0 && (
         <Group title="No date yet" help="Tasks without a date never remind you. Open one and pick a day when you're ready.">
-          <Card>{undated.map((t) => <TaskRow key={t.id} t={t} chevron />)}</Card>
+          <Card><DraggableList items={undated} onSave={(order) => api.reorderList("inbox", order)} renderItem={(t) => <TaskRow t={t} chevron />} /></Card>
         </Group>
       )}
       {adding && <AddSheet onClose={() => setAdding(false)} />}
@@ -139,8 +139,8 @@ export function ProjectsScreen() {
       <div className="flex flex-col gap-3 px-4">
         {q.data && q.data.length > 0 && (
           <Card>
-            {q.data.map((p) => (
-              <button key={p.id} type="button" onClick={() => navigate(to(`/project/${encodeURIComponent(p.slug)}`))} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left">
+            <DraggableList items={q.data} onSave={(order) => api.reorderProjects(order)} renderItem={(p) => (
+              <button type="button" onClick={() => navigate(to(`/project/${encodeURIComponent(p.slug)}`))} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left">
                 <Ring percent={p.percent} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[16px] font-semibold">{p.title}</span>
@@ -150,7 +150,7 @@ export function ProjectsScreen() {
                 </span>
                 <ChevronRight size={16} style={hint} aria-hidden />
               </button>
-            ))}
+            )} />
           </Card>
         )}
         {q.data?.length === 0 && <Empty title="No projects yet" text="A project groups tasks that belong together, like “Home lab” or “Move house”." />}
@@ -186,8 +186,8 @@ export function ProjectScreen() {
         <button type="button" onClick={() => setDeleting(true)} aria-label={`Delete project ${p.title}`} className="rounded-full p-2" style={hint}><Trash2 size={18} /></button>
       </div>
       {p.openTasks.length > 0 ? (
-        <Group title="To do">
-          <Card>{p.openTasks.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
+        <Group title="To do" help="Drag the grip handle to put tasks in the order you want to finish them. The order is saved.">
+          <Card><DraggableList items={p.openTasks} onSave={(order) => api.reorderProject(p.slug, order)} renderItem={(t) => <TaskRow t={t} chevron inProject />} /></Card>
         </Group>
       ) : (
         <Empty title={p.total ? "All done here" : "No tasks yet"} text={p.total ? "Nice. Add the next thing when it comes up." : "Add the first one with the button below."} />
@@ -276,8 +276,8 @@ function IdeasSection({ slug }: { slug: string }) {
             <input id="idea-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ideas" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none" />
           </div>
         </div>
-        {ideas.map((idea) => (
-          <div key={idea.id} className="flex items-start gap-2 px-4 py-3">
+        <DraggableList items={ideas} onSave={(order) => search ? Promise.reject(new Error("Clear the search to reorder ideas.")) : api.reorderIdeas(slug, order)} renderItem={(idea) => (
+          <div className="flex items-start gap-2 px-4 py-3">
             <Lightbulb size={17} className="mt-0.5 flex-none" style={{ color: idea.pinned ? "var(--tg-accent)" : "var(--tg-hint)" }} aria-hidden />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-[15px] leading-snug">{idea.topic && <strong>{idea.topic}: </strong>}{idea.text}</span>
@@ -296,7 +296,7 @@ function IdeasSection({ slug }: { slug: string }) {
               <Trash2 size={16} />
             </button>
           </div>
-        ))}
+        )} />
         {q.isError && <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load ideas.")}</p>}
         {!q.isError && ideas.length === 0 && (
           <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{search ? "No ideas match that search." : "No ideas yet. Capture one above — about the project, or a topic in it."}</p>

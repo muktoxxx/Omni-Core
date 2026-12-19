@@ -3,7 +3,7 @@
  * overdue triage, an evening review, habit streaks and a one-tap export. Read-mostly;
  * the only writes are habit ticks and focus sessions (app state, migration 0005).
  */
-import { addDays, listTasks, todayInTz } from "@omnicore/core";
+import { addDays, applyTaskOrder, listTasks, todayInTz } from "@omnicore/core";
 import type { AppContext } from "./context.js";
 import { listHabits } from "./habits.js";
 
@@ -23,11 +23,11 @@ export function agenda(ctx: AppContext, days = 7) {
   const rows = open(ctx).filter((t) => t.dueDate);
   return {
     today,
-    overdue: rows.filter((t) => t.dueDate! < today).sort(byWhen).map(card),
+    overdue: applyTaskOrder(ctx.db, "agenda:overdue", rows.filter((t) => t.dueDate! < today).sort(byWhen)).map(card),
     days: Array.from({ length: days }, (_, i) => {
       const date = addDays(today, i);
       const day = rows.filter((t) => t.dueDate === date).sort(byWhen);
-      return { date, timed: day.filter((t) => t.dueTime).map(card), untimed: day.filter((t) => !t.dueTime).map(card) };
+      return { date, timed: day.filter((t) => t.dueTime).map(card), untimed: applyTaskOrder(ctx.db, `agenda:${date}`, day.filter((t) => !t.dueTime)).map(card) };
     }),
   };
 }
@@ -41,7 +41,7 @@ export function focusPlan(ctx: AppContext) {
   const score = (t: (typeof rows)[number]) =>
     (t.pinned ? 100 : 0) + (t.dueDate && t.dueDate < today ? 50 : 0) + (t.dueDate === today ? 40 : 0) +
     (4 - t.priority) * 10 + Math.min(20, t.rolloverCount * 2) + (t.status === "in_progress" ? 15 : 0);
-  const ranked = [...rows].sort((a, b) => score(b) - score(a));
+  const ranked = applyTaskOrder(ctx.db, "focus", [...rows].sort((a, b) => score(b) - score(a)));
   const sessions = ctx.db.$client
     .prepare("SELECT id, task_id AS taskId, title, minutes, started_at AS startedAt, ended_at AS endedAt, completed FROM focus_sessions ORDER BY started_at DESC LIMIT 10")
     .all();

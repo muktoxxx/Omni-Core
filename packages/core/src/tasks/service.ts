@@ -613,6 +613,114 @@ export class TaskService {
   }
 
   /**
+   * Drag-reorder a project's open tasks. `orderedIds` must be exactly the
+   * project's current open top-level tasks (a stale list is refused, never
+   * silently merged). Persists as tasks.sort_order (survives re-index) and,
+   * when the open tasks form one contiguous block in the project note, the
+   * note lines move too so Obsidian shows the same order.
+   */
+  async reorderProjectTasks(slug: string, orderedIds: string[]): Promise<{ order: string[] }> {
+    const p = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
+    if (!p) throw new TaskNotFoundError(`No project ${slug}`);
+    const open = this.db.select().from(tasks).where(eq(tasks.projectId, p.id)).all()
+      .filter((t) => !t.parentTaskId && t.status !== "done" && t.status !== "cancelled");
+    const openIds = new Set(open.map((t) => t.id));
+    if (orderedIds.length !== open.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !openIds.has(id)))
+      throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+    const byId = new Map(open.map((t) => [t.id, t]));
+    // Move the note lines first (file first); DB order is written after.
+    const notePath = `projects/${slug}.md`;
+    const projectNote = this.db.select().from(notes).where(eq(notes.path, notePath)).get();
+    if (projectNote && orderedIds.every((id) => byId.get(id)!.noteId === projectNote.id)) {
+      await this.indexer.lock.run(notePath, async () => {
+        const raw = await this.indexer.vault.read(notePath);
+        const lines = splitLines(raw);
+        const indentOf = (l: string) => l.match(/^[ \t]*/)![0].replace(/\t/g, "    ").length;
+        const blocks = new Map<string, string[]>();
+        let regionStart = Infinity, regionEnd = -1, contiguous = true;
+        for (const id of orderedIds) {
+          const idx = locateLine(lines, byId.get(id)!);
+          if (idx < 0) { contiguous = false; break; }
+          const base = indentOf(lines[idx]!);
+          let end = idx + 1;
+          while (end < lines.length && (!lines[end]!.trim() || indentOf(lines[end]!) > base)) end++;
+          while (end > idx + 1 && !lines[end - 1]!.trim()) end--;
+          blocks.set(id, lines.slice(idx, end));
+          regionStart = Math.min(regionStart, idx);
+          regionEnd = Math.max(regionEnd, end);
+        }
+        if (contiguous) {
+          // Only rewrite when the region is exactly those blocks + blanks:
+          // a done task or other content interleaved stays untouched.
+          const blockLines = [...blocks.values()].reduce((n, b) => n + b.length, 0);
+          const blanks = lines.slice(regionStart, regionEnd).filter((l) => !l.trim()).length;
+          if (regionEnd - regionStart === blockLines + blanks) {
+            const moved = orderedIds.flatMap((id) => blocks.get(id)!);
+            lines.splice(regionStart, regionEnd - regionStart, ...moved);
+            await this.indexer.vault.writeAtomic(notePath, lines.join(detectEol(raw)));
+            await this.indexer.indexFileUnlocked(notePath);
+          }
+        }
+      });
+    }
+    orderedIds.forEach((id, i) => this.db.update(tasks).set({ sortOrder: i }).where(eq(tasks.id, id)).run());
+    return { order: orderedIds };
+  }
+
+
+  /** Drag-reorder the projects list itself. Exact current set or refused. */
+  async reorderProjects(orderedIds: string[]): Promise<{ order: string[] }> {
+    const all = this.db.select().from(projects).all();
+    const ids = new Set(all.map((p) => p.id));
+    if (orderedIds.length !== all.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
+      throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+    orderedIds.forEach((id, i) => this.db.update(projects).set({ sortOrder: i }).where(eq(projects.id, id)).run());
+    return { order: orderedIds };
+  }
+
+  /** Drag-reorder a project's ideas: rewrites the ## Ideas lines in place. */
+  async reorderIdeas(slug: string, orderedIds: string[]): Promise<{ order: string[] }> {
+    const path = await this.projectNotePath(slug);
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hits = ideaLines(lines);
+      const ids = new Set(hits.map((h) => h.idea.id));
+      if (orderedIds.length !== hits.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
+        throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+      const lineById = new Map(hits.map((h) => [h.idea.id, lines[h.index]!]));
+      hits.forEach((h, i) => { lines[h.index] = lineById.get(orderedIds[i]!)!; });
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return { order: orderedIds };
+  }
+
+  /** Drag-reorder a task's steps: rewrites the indented lines under it. */
+  async reorderSubtasks(parentId: string, orderedIds: string[]): Promise<{ order: string[] }> {
+    const parent = this.get(parentId);
+    const children = this.db.select().from(tasks).where(eq(tasks.parentTaskId, parentId)).all();
+    const ids = new Set(children.map((c) => c.id));
+    if (orderedIds.length !== children.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
+      throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+    const note = parent.noteId ? this.db.select().from(notes).where(eq(notes.id, parent.noteId)).get() : undefined;
+    if (!note) throw new Error("This task isn't in a note, so its steps can't be reordered");
+    const byId = new Map(children.map((c) => [c.id, c]));
+    await this.indexer.lock.run(note.path, async () => {
+      const raw = await this.indexer.vault.read(note.path);
+      const lines = splitLines(raw);
+      const slots = children.map((c) => locateLine(lines, c)).sort((a, b) => a - b);
+      if (slots.some((i) => i < 0)) throw new TaskLineConflictError(`Could not locate a step line in ${note.path}`);
+      const lineById = new Map(children.map((c) => [c.id, lines[locateLine(lines, c)]!]));
+      slots.forEach((slot, i) => { lines[slot] = lineById.get(orderedIds[i]!)!; });
+      await this.indexer.vault.writeAtomic(note.path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(note.path);
+    });
+    void byId;
+    return { order: orderedIds };
+  }
+
+  /**
    * Delete a project. Its note (projects/<slug>.md) goes to the trash. Its tasks elsewhere either
    * stay (the #project/<slug> tag is removed) or are deleted too. With keepTasks, open tasks that
    * lived inside the project note are moved to today's note first, so nothing open is lost.

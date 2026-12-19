@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.11] — 2026-12-19 · Drag lists into your order
+- Project tasks, the projects list, habits, ideas, task steps, board
+  columns, Today groups (pinned, needs-attention and later), each
+  Upcoming day, untimed Agenda items and Focus lists can be dragged by
+  their grip handle into the order you want to finish them. Timed Agenda
+  items and prayer times keep clock order. The order is saved and stays
+  after refresh and server restart.
+- Keyboard: focus a grip handle and use the arrow keys.
+
 ## [0.9.10] — 2026-12-18 · Notification actions work from the shade
 - Prayer notifications now have a Prayed button that marks the prayer
   without opening the app. Tapping it late, even after midnight, still

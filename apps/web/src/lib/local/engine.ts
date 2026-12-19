@@ -80,6 +80,8 @@ export interface LocalState {
   attachments: Record<string, { filename: string; contentBase64: string; visitId: string; projectSlug: string; updatedAt: string }>;
   /** Deletion tombstones so sync/snapshot merges don't resurrect deleted records. */
   tombstones: Tombstone[];
+  /** Manual list order per scope (board/today/upcoming/agenda/focus/inbox). */
+  orders?: Record<string, string[]>;
 }
 export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
 
@@ -537,26 +539,34 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
 
   /* views */
   const openTasks = () => st.tasks.filter(open).sort(byDue);
+  const applyOrder = <X extends { id: string }>(scope: string, rows: X[]): X[] => {
+    const saved = st.orders?.[scope]; if (!saved?.length) return rows;
+    const pos = new Map(saved.map((id, i) => [id, i]));
+    return rows.map((r, i) => ({ r, i, p: pos.get(r.id) }))
+      .sort((a, b) => (a.p === undefined ? 1 : 0) - (b.p === undefined ? 1 : 0) || (a.p ?? 0) - (b.p ?? 0) || a.i - b.i)
+      .map((x) => x.r);
+  };
   if (path === "/today/board") {
     const due = openTasks().filter((x) => x.dueDate && x.dueDate <= t);
-    return done({ date: t, dailyNotePath: `daily/${t}.md`, attention: due.map(card),
-      later: openTasks().filter((x) => !due.includes(x)).slice(0, 20).map(card),
-      pinned: openTasks().filter((x) => x.pinned).map(card),
+    return done({ date: t, dailyNotePath: `daily/${t}.md`, attention: applyOrder("today:attention", due).map(card),
+      later: applyOrder("today:later", openTasks().filter((x) => !due.includes(x))).slice(0, 20).map(card),
+      pinned: applyOrder("today:pinned", openTasks().filter((x) => x.pinned)).map(card),
       done: st.tasks.filter((x) => x.status === "done" && x.completedAt?.slice(0, 10) === t).map(card),
       counts: { open: openTasks().length, done: st.tasks.filter((x) => x.status === "done").length } }) as T;
   }
   if (path === "/upcoming") { const days = Number(q.get("days") ?? 14);
-    return done(Array.from({ length: days }, (_, i) => { const d = addDays(t, i); return { date: d, tasks: openTasks().filter((x) => x.dueDate === d).map(card) }; })) as T; }
-  if (path === "/inbox") return done({ tasks: openTasks().filter((x) => !x.projectId).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
+    return done(Array.from({ length: days }, (_, i) => { const d = addDays(t, i); return { date: d, tasks: applyOrder(`upcoming:${d}`, openTasks().filter((x) => x.dueDate === d)).map(card) }; })) as T; }
+  if (path === "/inbox") return done({ tasks: applyOrder("inbox", openTasks().filter((x) => !x.projectId)).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
   if (path === "/board") { const cols = ["backlog", "ready", "in_progress", "blocked", "done"] as const;
-    return done(Object.fromEntries(cols.map((c) => [c, st.tasks.filter((x) => x.status === c).sort(byDue).map(card)]))) as T; }
+    return done(Object.fromEntries(cols.map((c) => [c, applyOrder(`board:${c}`, st.tasks.filter((x) => x.status === c).sort(byDue)).map(card)]))) as T; }
   if (path === "/agenda") { const days = Number(q.get("days") ?? 7);
-    return done({ today: t, overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map(mini),
+    return done({ today: t, overdue: applyOrder("agenda:overdue", openTasks().filter((x) => x.dueDate && x.dueDate < t)).map(mini),
       days: Array.from({ length: days }, (_, i) => { const d = addDays(t, i); const ts = openTasks().filter((x) => x.dueDate === d);
-        return { date: d, timed: ts.filter((x) => x.dueTime).map(mini), untimed: ts.filter((x) => !x.dueTime).map(mini) }; }) }) as T; }
+        return { date: d, timed: ts.filter((x) => x.dueTime).map(mini), untimed: applyOrder(`agenda:${d}`, ts.filter((x) => !x.dueTime)).map(mini) }; }) }) as T; }
   if (path === "/focus") { if (st.focus.day !== t) { st.focus = { day: t, minutes: 0, sessions: [] }; save(); }
-    const top = openTasks().slice(0, 3).map((x) => ({ ...mini(x), why: x.dueDate && x.dueDate <= t ? "Due now" : x.pinned ? "Pinned" : "Next up" }));
-    return done({ today: t, top, next: openTasks().slice(3, 8).map(mini), focusMinutesToday: st.focus.minutes }) as T; }
+    const ranked = applyOrder("focus", openTasks());
+    const top = ranked.slice(0, 3).map((x) => ({ ...mini(x), why: x.dueDate && x.dueDate <= t ? "Due now" : x.pinned ? "Pinned" : "Next up" }));
+    return done({ today: t, top, next: ranked.slice(3, 8).map(mini), focusMinutesToday: st.focus.minutes }) as T; }
   if (path === "/focus/session") { const mins = Number(b?.minutes ?? 0); if (b?.completed) st.focus.minutes += mins; save(); return done({ focusMinutesToday: st.focus.minutes }) as T; }
   if (path === "/triage") { const stale = openTasks().filter((x) => x.dueDate && x.dueDate < addDays(t, -7));
     const older = openTasks().filter((x) => x.dueDate && x.dueDate >= addDays(t, -7) && x.dueDate < t);
@@ -590,6 +600,30 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     return done({ path: p }) as T; }
   if (path === "/parse") return done(parseTaskText(String(b?.text ?? ""))) as T;
 
+  if (path === "/reorder" && method === "POST") {
+    const scope = String(b?.scope ?? "");
+    if (!/^(board:(backlog|ready|in_progress|blocked|done)|today:(pinned|attention|later)|upcoming:\d{4}-\d{2}-\d{2}|agenda:(overdue|\d{4}-\d{2}-\d{2})|focus|inbox)$/.test(scope)) throw bad("That list can't be reordered.");
+    const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+    const ids = new Set(st.tasks.map((x) => x.id));
+    if (new Set(order).size !== order.length || order.some((id) => !ids.has(id))) throw bad("That list changed while you were dragging — refresh and try again.");
+    st.orders = { ...(st.orders ?? {}), [scope]: order }; save();
+    return done({ scope, order }) as T;
+  }
+  if (path === "/projects/reorder" && method === "POST") {
+    const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+    if (order.length !== st.projects.length || new Set(order).size !== order.length || order.some((id) => !st.projects.some((x) => x.id === id)))
+      throw bad("That list changed while you were dragging — refresh and try again.");
+    st.projects = order.map((id) => st.projects.find((x) => x.id === id)!); save();
+    return done({ order }) as T;
+  }
+  if (path === "/habits/reorder" && method === "POST") {
+    const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+    if (order.length !== st.habits.length || new Set(order).size !== order.length || order.some((id) => !st.habits.some((x) => x.id === id)))
+      throw bad("That list changed while you were dragging — refresh and try again.");
+    st.habits = order.map((id) => st.habits.find((x) => x.id === id)!); save();
+    return done({ order }) as T;
+  }
+
   /* tasks */
   if (path === "/tasks" && method === "POST") return done(card(createTask(String(b?.text ?? ""), b?.projectSlug as string | undefined))) as T;
   if (path === "/tasks/many") { const lines = String(b?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -620,6 +654,15 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       else if (a === "mute") task.snoozedUntil = addDays(t, 7) + "T00:00:00";
       task.updatedAt = new Date().toISOString(); save(); return done({ summary: `${task.title}: ${a}` }) as T; }
     if (seg[2] === "remarks") { task.remarks.push({ at: new Date().toISOString(), text: String(b?.text ?? ""), source: "app" }); save(); return done({ ok: true }) as T; }
+    if (seg[2] === "subtasks" && seg[3] === "reorder") {
+      const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+      const children = st.tasks.filter((x) => x.parentTaskId === task.id);
+      if (order.length !== children.length || new Set(order).size !== order.length || order.some((id) => !children.some((x) => x.id === id)))
+        throw bad("That list changed while you were dragging — refresh and try again.");
+      const byId = new Map(children.map((x) => [x.id, x])); let next = 0;
+      st.tasks = st.tasks.map((x) => (x.parentTaskId === task.id ? byId.get(order[next++]!)! : x));
+      save(); return done({ order }) as T;
+    }
     if (seg[2] === "subtasks") { const titles = (b?.titles ?? []) as string[];
       return done(titles.map((title) => card(createTask(title, task.projectSlug ?? undefined, { parentTaskId: task.id })))) as T; }
     if (seg[2] === "breakdown") { const text = await aiChat(`Break this task into at most 6 concrete subtasks, one per line, no numbering: ${task.title}${b?.hint ? "\nHint: " + String(b.hint) : ""}`);
@@ -672,6 +715,26 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
     if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.status === "done").map(card) }) as T;
+    if (seg[2] === "reorder" && method === "POST") {
+      const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+      const openTasks = st.tasks.filter((x) => x.projectId === p.id && open(x));
+      const ids = new Set(openTasks.map((x) => x.id));
+      if (order.length !== openTasks.length || new Set(order).size !== order.length || order.some((id) => !ids.has(id)))
+        throw bad("That list changed while you were dragging — refresh and try again.");
+      // Reorder in place in the task array: project view and the rendered
+      // project note (vaultFiles) both follow array order.
+      const byId = new Map(openTasks.map((x) => [x.id, x]));
+      let next = 0;
+      st.tasks = st.tasks.map((x) => (x.projectId === p.id && open(x) ? byId.get(order[next++]!)! : x));
+      save(); return done({ order }) as T;
+    }
+    if (seg[2] === "ideas" && seg[3] === "reorder" && method === "POST") {
+      const order = Array.isArray(b?.order) ? b.order.map(String) : [];
+      if (order.length !== p.ideas.length || new Set(order).size !== order.length || order.some((id) => !p.ideas.some((x) => x.id === id)))
+        throw bad("That list changed while you were dragging — refresh and try again.");
+      p.ideas = order.map((id) => p.ideas.find((x) => x.id === id)!); save();
+      return done({ order }) as T;
+    }
     if (seg[2] === "ideas" && method === "GET") { const needle = (q.get("q") ?? "").toLowerCase();
       return done({ ideas: p.ideas.filter((i) => !needle || (i.text + (i.topic ?? "")).toLowerCase().includes(needle)) }) as T; }
     if (seg[2] === "ideas" && method === "POST") { const idea: ProjectIdea = { id: uid("idea-"), text: String(b?.text ?? ""), topic: (b?.topic as string) ?? null, pinned: false, created: t };

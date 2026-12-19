@@ -30,7 +30,7 @@ describe("project ideas", () => {
 
     await s.service.updateIdea(slug, b.id, { pinned: true });
     let ideas = await s.service.listIdeas(slug);
-    expect(ideas[0]!.id).toBe(b.id); // pinned first
+    expect(ideas.find((i) => i.id === b.id)!.pinned).toBe(true); // pin is a marker; order is manual/file order
     expect(await s.service.listIdeas(slug, "lab")).toHaveLength(1);
     expect(await s.service.listIdeas(slug, "Labs")).toHaveLength(1);
 

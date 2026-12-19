@@ -4,6 +4,7 @@ import { noteLinks, notes, projects, remindersLog, tasks, type Remark, type Task
 import { evaluateNag, intervalFor, nagStateOf, type NagConfig, type NagState } from "../nag/engine.js";
 import { parseQuickAdd, splitTaskList } from "../markdown/tasks.js";
 import { addDays, todayInTz, zonedToInstant } from "../util/time.js";
+import { applyTaskOrder } from "./orders.js";
 
 /**
  * Read models for the web app and Mini App. Everything the UI shows about a task is computed
@@ -136,13 +137,16 @@ export function todayBoard(db: DB, cfg: NagConfig, now = new Date()): TodayBoard
   }
   attention.sort((a, b) => urgency(a) - urgency(b));
   later.sort((a, b) => (a.nag?.dueAt ?? "").localeCompare(b.nag?.dueAt ?? "") || a.priority - b.priority);
+  const orderedAttention = applyTaskOrder(db, "today:attention", attention);
+  const orderedLater = applyTaskOrder(db, "today:later", later);
+  const orderedPinned = applyTaskOrder(db, "today:pinned", pinned);
   const done = toCards(db, doneRows, cfg, now).sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? ""));
   return {
     date: today,
     dailyNotePath: `daily/${today}.md`,
-    attention,
-    later,
-    pinned,
+    attention: orderedAttention,
+    later: orderedLater,
+    pinned: orderedPinned,
     done,
     counts: { open: attention.length + later.length + pinned.length, done: done.length },
   };
@@ -164,7 +168,7 @@ export function upcoming(db: DB, cfg: NagConfig, days = 14, now = new Date()) {
   }
   return [...byDate.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, list]) => ({ date, tasks: list.sort((a, b) => (a.dueTime ?? "99").localeCompare(b.dueTime ?? "99") || a.priority - b.priority) }));
+    .map(([date, list]) => ({ date, tasks: applyTaskOrder(db, `upcoming:${date}`, list.sort((a, b) => (a.dueTime ?? "99").localeCompare(b.dueTime ?? "99") || a.priority - b.priority)) }));
 }
 
 /** Open tasks with no date, plus notes in inbox/. */
@@ -182,7 +186,7 @@ export function inbox(db: DB, cfg: NagConfig, now = new Date()) {
     .where(like(notes.path, "inbox/%"))
     .orderBy(desc(notes.updatedAt))
     .all();
-  return { tasks: toCards(db, rows, cfg, now), notes: inboxNotes };
+  return { tasks: applyTaskOrder(db, "inbox", toCards(db, rows, cfg, now)), notes: inboxNotes };
 }
 
 export function board(db: DB, cfg: NagConfig, now = new Date()) {
@@ -202,7 +206,10 @@ export function board(db: DB, cfg: NagConfig, now = new Date()) {
     done: [],
   };
   for (const c of cards) if (c.status in cols) cols[c.status as keyof typeof cols].push(c);
-  for (const list of Object.values(cols)) list.sort((a, b) => a.priority - b.priority || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
+  for (const [status, list] of Object.entries(cols)) {
+    list.sort((a, b) => a.priority - b.priority || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
+    cols[status as keyof typeof cols] = applyTaskOrder(db, `board:${status}`, list);
+  }
   return cols;
 }
 
@@ -242,7 +249,7 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
     .from(projects)
     .leftJoin(tasks, eq(tasks.projectId, projects.id))
     .groupBy(projects.id)
-    .orderBy(projects.title)
+    .orderBy(sql`${projects.sortOrder} is null`, projects.sortOrder, projects.title)
     .all();
   return rows.map((r) => {
     const total = Number(r.total), done = Number(r.done);

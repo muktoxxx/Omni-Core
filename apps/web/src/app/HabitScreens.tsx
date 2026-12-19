@@ -8,7 +8,7 @@ import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import type { Habit, HabitConfig, HabitTemplate, PrayerKey } from "../lib/types";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Button, Card, Empty, Group, hint, PageTitle, Select, Sheet, TimeField, useToast } from "./ui";
+import { Button, Card, DraggableList, Empty, Group, hint, PageTitle, Select, Sheet, TimeField, useToast } from "./ui";
 
 const field = "min-w-0 flex-1 rounded-[10px] px-3 py-2.5 text-[15px]";
 const fieldStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" };
@@ -113,13 +113,13 @@ export function HabitsScreen() {
 
       <Group title="Your habits">
         <div className="flex flex-col gap-3">
-          {q.data?.habits.map((h) => (
-            <Card key={h.id}>
+          <DraggableList listClassName="flex flex-col gap-3" items={q.data?.habits ?? []} onSave={(order) => api.reorderHabits(order)} renderItem={(h) => (
+            <Card>
               {h.template === "prayer" && h.prayer
                 ? <PrayerHabit h={h} cities={cities} run={run} />
                 : <ProgressHabit h={h} run={run} />}
             </Card>
-          ))}
+          )} />
           {q.data && !q.data.habits.length && (
             <Empty title="No habits yet" text="Use Add habit below to start from a template, or make a custom one." />
           )}

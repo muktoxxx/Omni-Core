@@ -132,6 +132,30 @@ await c.run("list filters: status, project, tag, minRollover", async () => {
   eq((await api.get("/api/tasks?minRollover=1")).json.length, 3);
 });
 
+await c.run("project tasks drag-reorder persists via API", async () => {
+  const before = (await api.get("/api/projects/website-redesign")).json.openTasks;
+  assert(before.length >= 2, `openTasks=${before.length}`);
+  const reversed = [...before].reverse();
+  const r = await api.post("/api/projects/website-redesign/reorder", { order: reversed.map((t) => t.id) });
+  eq(r.status, 200);
+  const after = (await api.get("/api/projects/website-redesign")).json.openTasks;
+  eq(after.map((t) => t.id), reversed.map((t) => t.id));
+  const stale = await api.post("/api/projects/website-redesign/reorder", { order: [before[0].id] });
+  assert(stale.status >= 400, `stale reorder accepted: ${stale.status}`);
+  // Generic scoped order (board column) + projects list order.
+  const boardBefore = (await api.get("/api/board")).json.ready;
+  if (boardBefore.length >= 2) {
+    const rev = [...boardBefore].reverse().map((t) => t.id);
+    eq((await api.post("/api/reorder", { scope: "board:ready", order: rev })).status, 200);
+    eq((await api.get("/api/board")).json.ready.map((t) => t.id), rev);
+  }
+  const projects = (await api.get("/api/projects")).json;
+  const revProjects = [...projects].reverse().map((p) => p.id);
+  eq((await api.post("/api/projects/reorder", { order: revProjects })).status, 200);
+  eq((await api.get("/api/projects")).json.map((p) => p.id), revProjects);
+  assert((await api.post("/api/reorder", { scope: "evil", order: [] })).status >= 400, "bad scope accepted");
+});
+
 // ---------------------------------------------------------------- B
 c.group("B. Write-back through the API");
 await c.run("quick-add lands in today's daily note with project + metadata", async () => {

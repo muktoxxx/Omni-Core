@@ -9,6 +9,7 @@ export * from "./vault/watcher.js";
 export * from "./vault/lock.js";
 export * from "./tasks/service.js";
 export * from "./tasks/queries.js";
+export * from "./tasks/orders.js";
 export * from "./tasks/rollover.js";
 export * from "./util/time.js";
 export * from "./util/hash.js";

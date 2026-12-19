@@ -7,7 +7,7 @@
  * (prayer_qada), computed times (prayer.ts, no external API), and reminder
  * preferences — all settings live in the habit config.
  */
-import { addDays, isoDateInTz, todayInTz, zonedToInstant } from "@omnicore/core";
+import { addDays, isoDateInTz, todayInTz, ValidationError, zonedToInstant } from "@omnicore/core";
 import { z } from "zod";
 import type { AppContext } from "./context.js";
 import {
@@ -69,7 +69,7 @@ export const TEMPLATE_DEFAULTS: Record<HabitTemplate, { name: string; config: Ha
 
 interface HabitRow { id: string; name: string; createdAt: string; template: string | null; config: string }
 const rows = (ctx: AppContext) => ctx.db.$client
-  .prepare("SELECT id, name, created_at AS createdAt, template, config FROM habits WHERE archived = 0 ORDER BY created_at")
+  .prepare("SELECT id, name, created_at AS createdAt, template, config FROM habits WHERE archived = 0 ORDER BY sort_order IS NULL, sort_order, created_at")
   .all() as unknown as HabitRow[];
 
 function parseConfig(raw: string): HabitConfig {
@@ -334,4 +334,15 @@ export function prayerScheduleEntries(ctx: AppContext, days = 7) {
     }
   }
   return out;
+}
+
+/** Drag-reorder habits. Exact current set or refused. */
+export function reorderHabits(ctx: AppContext, orderedIds: string[]): { order: string[] } {
+  const all = rows(ctx);
+  const ids = new Set(all.map((h) => h.id));
+  if (orderedIds.length !== all.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
+    throw new ValidationError("That list changed while you were dragging — refresh and try again.");
+  const upd = ctx.db.$client.prepare("UPDATE habits SET sort_order = ? WHERE id = ?");
+  orderedIds.forEach((id, i) => upd.run(i, id));
+  return { order: orderedIds };
 }

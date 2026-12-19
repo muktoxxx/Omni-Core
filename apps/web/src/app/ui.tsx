@@ -1,4 +1,4 @@
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, HelpCircle, X } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, GripVertical, HelpCircle, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -219,6 +219,105 @@ export function TaskRow({ t, chevron, inProject, showDay }: { t: TaskCard; chevr
         t.dueTime && t.status !== "done" && !chevron && <span className="self-center text-[13.5px]" style={hint}>{t.dueTime}</span>
       )}
       {chevron && <ChevronRight size={16} className="self-center" style={hint} aria-hidden />}
+    </div>
+  );
+}
+
+/** Drag-to-reorder list used by every manual-order list (tasks, projects,
+ * habits, ideas, steps). Drag the grip (touch or mouse) or focus it and use
+ * Arrow Up/Down. onSave receives the new id order; a failure puts it back. */
+export function DraggableList<T extends { id: string; title?: string; name?: string; text?: string }>({
+  items, onSave, renderItem, gripClassName = "", listClassName = "",
+}: {
+  items: T[];
+  onSave: (order: string[]) => Promise<unknown>;
+  renderItem: (item: T, index: number) => ReactNode;
+  gripClassName?: string;
+  listClassName?: string;
+}) {
+  const toast = useToast();
+  const [order, setOrder] = useState<T[]>(items);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const rows = useRef(new Map<string, HTMLDivElement>());
+  const drag = useRef<{ id: string; startOrder: T[] } | null>(null);
+  const signature = items.map((t) => t.id).join(",");
+  useEffect(() => { if (!drag.current) setOrder(items); }, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async (next: T[], before: T[]) => {
+    if (next.map((t) => t.id).join(",") === before.map((t) => t.id).join(",")) return;
+    try { await onSave(next.map((t) => t.id)); haptic.ok(); await refreshAll(); }
+    catch (e) { setOrder(before); toast.show({ text: errorText(e, "Couldn't save that order. Try again.") }); }
+  };
+  const move = (list: T[], from: number, to: number) => {
+    const next = [...list]; const [item] = next.splice(from, 1); next.splice(to, 0, item!); return next;
+  };
+  const orderRef = useRef(order); orderRef.current = order;
+  const endDrag = () => {
+    const d = drag.current; drag.current = null; setDragId(null);
+    if (d) void save(orderRef.current, d.startOrder);
+  };
+  // Ending a drag over a fixed bottom bar (or any other element) must still
+  // save: listen on the window, not only on the grip.
+  useEffect(() => {
+    if (!dragId) return;
+    const end = () => endDrag();
+    // Pointer capture can be lost crossing fixed bars; track moves on the
+    // window too so the row follows the pointer to the drop point.
+    const onMove = (e: PointerEvent) => {
+      const d = drag.current; if (!d) return;
+      const cur = orderRef.current;
+      const from = cur.findIndex((x) => x.id === d.id); if (from < 0) return;
+      let to = from;
+      cur.forEach((x, j) => {
+        const el = rows.current.get(x.id); if (!el || j === from) return;
+        const r = el.getBoundingClientRect(); const mid = r.top + r.height / 2;
+        if (j < from && e.clientY < mid) to = Math.min(to, j);
+        if (j > from && e.clientY > mid) to = Math.max(to, j);
+      });
+      if (to !== from) setOrder(move(cur, from, to));
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [dragId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={listClassName}>
+      {order.map((t, i) => (
+        <div key={t.id} ref={(el) => { if (el) rows.current.set(t.id, el); else rows.current.delete(t.id); }}
+          className="flex items-stretch"
+          style={dragId === t.id ? { background: "var(--tg-chip)", boxShadow: "var(--tg-ring)", position: "relative", zIndex: 1 } : undefined}>
+          <button type="button" aria-label={`Drag to reorder “${t.title ?? t.name ?? t.text ?? "item"}” (arrow keys also work)`}
+            className={`flex w-10 flex-none touch-none items-center justify-center self-stretch ${gripClassName}`}
+            style={{ color: "var(--tg-hint)", cursor: dragId === t.id ? "grabbing" : "grab" }}
+            onPointerDown={(e) => { e.preventDefault(); (e.target as HTMLElement).setPointerCapture(e.pointerId); drag.current = { id: t.id, startOrder: order }; setDragId(t.id); }}
+            onPointerMove={(e) => {
+              const d = drag.current; if (!d) return;
+              const from = order.findIndex((x) => x.id === d.id); if (from < 0) return;
+              let to = from;
+              order.forEach((x, j) => {
+                const el = rows.current.get(x.id); if (!el || j === from) return;
+                const r = el.getBoundingClientRect(); const mid = r.top + r.height / 2;
+                if (j < from && e.clientY < mid) to = Math.min(to, j);
+                if (j > from && e.clientY > mid) to = Math.max(to, j);
+              });
+              if (to !== from) setOrder(move(order, from, to));
+            }}
+            onPointerUp={endDrag} onPointerCancel={endDrag}
+            onKeyDown={(e) => {
+              const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : -1;
+              if (to < 0 || to >= order.length) return;
+              e.preventDefault();
+              const next = move(order, i, to); setOrder(next); void save(next, order);
+            }}>
+            <GripVertical size={18} aria-hidden />
+          </button>
+          <div className="min-w-0 flex-1">{renderItem(t, i)}</div>
+        </div>
+      ))}
     </div>
   );
 }

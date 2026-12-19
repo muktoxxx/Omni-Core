@@ -6,7 +6,7 @@ import { api, errorText, refreshAll } from "../lib/api";
 import type { MiniTask } from "../lib/types";
 import { disableWebPush, enableWebPush, isNative, syncNativeNotifications, syncWebPushSubscription, type WebPushState } from "./native";
 import { useBack, usePrimary, useTo } from "./platform";
-import { Card, Group, hint, PageTitle, useToast } from "./ui";
+import { Card, DraggableList, Group, hint, PageTitle, useToast } from "./ui";
 import { ShieldCard } from "./AntiPro";
 import { startShieldSession, stopShieldSession } from "./shieldNative";
 
@@ -62,13 +62,13 @@ export function AgendaScreen() {
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle icon={<CalendarDays size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Agenda" sub="Your week at a glance. Export it any time from Settings → calendar (.ics)." />
       {q.data && q.data.overdue.length > 0 && (
-        <Group title={`Overdue (${q.data.overdue.length})`} warn><Card>{q.data.overdue.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>
+        <Group title={`Overdue (${q.data.overdue.length})`} warn><Card><DraggableList items={q.data.overdue} onSave={(order) => api.reorderList("agenda:overdue", order)} renderItem={(t) => <TaskLine t={t} />} /></Card></Group>
       )}
       {q.data?.days.map((d) => (
         <Group key={d.date} title={d.date === q.data!.today ? `Today · ${fmt(d.date)}` : fmt(d.date)}>
           <Card>
             {d.timed.map((t) => <TaskLine key={t.id} t={t} sub={t.dueTime ?? undefined} />)}
-            {d.untimed.map((t) => <TaskLine key={t.id} t={t} sub="Any time" />)}
+            <DraggableList items={d.untimed} onSave={(order) => api.reorderList(`agenda:${d.date}`, order)} renderItem={(t) => <TaskLine t={t} sub="Any time" />} />
             {!d.timed.length && !d.untimed.length && <Empty text="Nothing scheduled." />}
           </Card>
         </Group>
@@ -151,7 +151,7 @@ export function FocusScreen() {
       )}
       <Group title="Top 3 — start here">
         <Card>
-          {q.data?.top.map((t, i) => {
+          <DraggableList items={q.data?.top ?? []} onSave={(order) => api.reorderList("focus", [...order, ...(q.data?.next.map((x) => x.id) ?? [])])} renderItem={(t, i) => {
             const active = current?.id === t.id;
             return (
             <div key={t.id} className="flex items-center gap-2 pr-3" style={active ? { background: "var(--tg-accent-soft)" } : undefined}>
@@ -166,12 +166,12 @@ export function FocusScreen() {
               </button>
             </div>
             );
-          })}
+          }} />
           {q.data && !q.data.top.length && <Empty text="Nothing open. Enjoy it — or capture something by voice." />}
         </Card>
       </Group>
       {q.data && q.data.next.length > 0 && (
-        <Group title="Then"><Card>{q.data.next.map((t, i) => <TaskLine key={t.id} t={t} rank={i + 4} />)}</Card></Group>
+        <Group title="Then"><Card><DraggableList items={q.data.next} onSave={(order) => api.reorderList("focus", [...(q.data?.top.map((x) => x.id) ?? []), ...order])} renderItem={(t, i) => <TaskLine t={t} rank={i + 4} />} /></Card></Group>
       )}
       <div className="px-4"><ShieldCard /></div>
     </div>

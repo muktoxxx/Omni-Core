@@ -9,7 +9,7 @@ import type { TaskAction, TaskDetail } from "../lib/types";
 import { haptic } from "../tg/telegram";
 import { TgBreakdown } from "../tg/TgBreakdown";
 import { useBack, usePlatform, usePrimary, useTo } from "./platform";
-import { Button, Card, Confirm, DateField, Explain, hint, TaskCheck, TimeField, useToast } from "./ui";
+import { Button, Card, Confirm, DateField, DraggableList, Explain, hint, TaskCheck, TimeField, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
 import { LaterSheet, PlanCard } from "./AntiPro";
 const InkEditor = lazy(() => import("../web/InkEditor").then((m) => ({ default: m.InkEditor })));
@@ -159,15 +159,15 @@ function TaskBody({ t }: { t: TaskDetail }) {
         </h2>
         <Card>
           {pct > 0 && <div className="px-4 py-3"><div className="h-1.5 overflow-hidden rounded-full" style={{ background: "var(--tg-secondary)" }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: "var(--tg-accent)" }} /></div></div>}
-          {t.children.map((c) => (
-            <div key={c.id} className="flex items-start gap-3 px-4 py-3">
+          <DraggableList items={t.children} onSave={(order) => api.reorderSubtasks(t.id, order)} renderItem={(c) => (
+            <div className="flex items-start gap-3 px-4 py-3">
               <TaskCheck t={c} size={21} />
               <span className="flex flex-col text-[15.5px]">
                 <span className={c.status === "done" ? "line-through" : ""} style={c.status === "done" ? hint : undefined}>{c.title}</span>
                 {c.lastRemark && <span className="text-[13px]" style={hint}>{c.lastRemark.text}</span>}
               </span>
             </div>
-          ))}
+          )} />
           <form className="flex items-center gap-2 px-4 py-2.5" onSubmit={(e) => { e.preventDefault(); if (step.trim()) void run(() => api.addSubtasks(t.id, [step.trim()]).then(() => setStep(""))); }}>
             <Plus size={18} style={hint} aria-hidden />
             <label htmlFor="new-step" className="sr-only">Add a step</label>
