@@ -62,3 +62,32 @@ describe("shade notification action routing (v0.9.10)", () => {
     expect(d.navigate).toHaveBeenCalledWith("/habits");
   });
 });
+
+describe("prayer selection regression (v0.9.12)", () => {
+  beforeEach(() => resetHandledNotificationActions());
+  it("reused standalone notification id does not block a different prayer", async () => {
+    const d = deps();
+    expect(await handleNotificationAction(1, "prayed", { kind: "prayer", habitId: "h1", prayer: "fajr", date: "2026-12-23", url: "/habits" }, d)).toBe("acted");
+    expect(await handleNotificationAction(1, "prayed", { kind: "prayer", habitId: "h1", prayer: "maghrib", date: "2026-12-23", url: "/habits" }, d)).toBe("acted");
+    expect(d.markPrayer).toHaveBeenCalledTimes(2);
+  });
+  it("draggable rows get fresh objects when only content changed", async () => {
+    // @ts-expect-error web module, plain TS
+    const { mergeDraggableItems } = await import("../../web/src/app/draggable.ts");
+    const before = [{ id: "h1", prayed: false }, { id: "h2", prayed: false }];
+    const fresh = [{ id: "h1", prayed: true }, { id: "h2", prayed: false }];
+    expect(mergeDraggableItems(before, fresh)[0].prayed).toBe(true);
+    // local drag order preserved, fresh objects swapped in
+    expect(mergeDraggableItems([before[1], before[0]], fresh).map((x: { id: string }) => x.id)).toEqual(["h2", "h1"]);
+    expect(mergeDraggableItems(before, [fresh[0]])).toEqual([fresh[0]]);
+  });
+  it("prayer notifications are persistent and cleared after action", async () => {
+    const { readFileSync } = await import("node:fs");
+    const native = readFileSync(new URL("../../web/src/app/native.ts", import.meta.url), "utf8");
+    expect(native).toContain("ongoing: true, autoCancel: false");
+    expect(native).toContain("removeDeliveredNotifications");
+    const ui = readFileSync(new URL("../../web/src/app/ui.tsx", import.meta.url), "utf8");
+    expect(ui).toContain("mergeDraggableItems(prev, items)");
+    expect(ui).not.toContain("[signature]");
+  });
+});

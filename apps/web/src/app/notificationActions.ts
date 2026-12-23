@@ -86,7 +86,11 @@ export async function handleNotificationAction(
   extra: NotificationExtra,
   deps: NotificationActionDeps,
 ): Promise<"acted" | "opened" | "duplicate" | "failed-opened"> {
-  const key = notificationId != null ? `${notificationId}:${actionId}` : null;
+  // Include identity: standalone schedule ids are reused (1..n each sync),
+  // so id+action alone would block a later, different prayer in one session.
+  const key = notificationId != null
+    ? `${notificationId}:${actionId}:${extra.kind ?? ""}:${extra.habitId ?? extra.taskId ?? ""}:${extra.prayer ?? ""}:${extra.date ?? ""}`
+    : null;
   if (key) {
     if (handled.has(key)) return "duplicate";
     handled.add(key);

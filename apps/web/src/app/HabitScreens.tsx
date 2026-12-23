@@ -100,9 +100,9 @@ export function HabitsScreen() {
   const [adding, setAdding] = useState(false);
   usePrimary(adding ? null : { label: "Add habit", onClick: () => setAdding(true) }, [adding]);
   usePrayerAlerts(q.data?.habits);
-  const run = async (fn: () => Promise<unknown>, fail: string) => {
-    try { await fn(); await refreshAll(); }
-    catch (e) { toast.show({ text: errorText(e, fail) }); }
+  const run = async (fn: () => Promise<unknown>, fail: string): Promise<boolean> => {
+    try { await fn(); await refreshAll(); return true; }
+    catch (e) { toast.show({ text: errorText(e, fail) }); return false; }
   };
   const cities = q.data?.cities ?? [];
 
@@ -165,7 +165,7 @@ export function HabitsScreen() {
   );
 }
 
-type Run = (fn: () => Promise<unknown>, fail: string) => Promise<void>;
+type Run = (fn: () => Promise<unknown>, fail: string) => Promise<boolean>;
 
 function TemplateSetup({ template, cities, onCreate, onDone }: {
   template: HabitTemplate;
@@ -374,6 +374,19 @@ function PrayerHabit({ h, cities, run }: {
   run: Run;
 }) {
   const p = h.prayer!;
+  // Optimistic taps: circle fills instantly, reverts if the save fails.
+  const [pendingPrayed, setPendingPrayed] = useState<Record<string, boolean>>({});
+  const [pendingQada, setPendingQada] = useState<Record<string, number>>({});
+  useEffect(() => {
+    setPendingPrayed((s) => Object.fromEntries(Object.entries(s).filter(([k, v]) => p.times.find((t) => t.key === k)?.prayed !== v)));
+  }, [p.times]);
+  const prayedOf = (t: (typeof p.times)[number]) => pendingPrayed[t.key] ?? t.prayed;
+  const togglePrayer = async (t: (typeof p.times)[number]) => {
+    const next = !prayedOf(t);
+    setPendingPrayed((s) => ({ ...s, [t.key]: next }));
+    if (!await run(() => api.markPrayer(h.id, t.key, next), "Couldn't update that prayer. Try again."))
+      setPendingPrayed((s) => { const { [t.key]: _drop, ...rest } = s; return rest; });
+  };
   const [showSettings, setShowSettings] = useState(p.needsLocation);
   const [lat, setLat] = useState(h.config?.lat !== undefined ? String(h.config.lat) : "");
   const [lng, setLng] = useState(h.config?.lng !== undefined ? String(h.config.lng) : "");
@@ -414,30 +427,35 @@ function PrayerHabit({ h, cities, run }: {
         </span>
       )}
       <div className="flex flex-col">
-        {p.times.map((t) => (
-          <div key={t.key} className="flex items-center gap-3 py-1.5">
-            <button type="button" aria-pressed={t.prayed} aria-label={`Mark ${t.label} ${t.prayed ? "not prayed" : "prayed"}`}
-              onClick={() => void run(() => api.markPrayer(h.id, t.key, !t.prayed), "Couldn't update that prayer. Try again.")}
-              className="flex h-10 w-10 flex-none items-center justify-center rounded-full"
-              style={t.prayed ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { border: "2px solid var(--tg-check)", color: "transparent" }}>
+        {p.times.map((t) => { const prayed = prayedOf(t); return (
+          <button key={t.key} type="button" aria-pressed={prayed} aria-label={`Mark ${t.label} ${prayed ? "not prayed" : "prayed"}`}
+            onClick={() => void togglePrayer(t)}
+            className="flex min-h-12 w-full items-center gap-3 py-1.5 text-left">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full"
+              style={prayed ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { border: "2px solid var(--tg-check)", color: "transparent" }}>
               <Check size={17} aria-hidden />
-            </button>
+            </span>
             <span className="flex-1 text-[15.5px] font-medium">{t.label}</span>
             <span className="text-[15px] tabular-nums" style={hint}>{t.time ?? "—"}</span>
-          </div>
-        ))}
+          </button>
+        ); })}
       </div>
-      <ProgressBar value={h.todayValue ?? 0} target={5} />
+      <ProgressBar value={p.times.filter((t) => prayedOf(t)).length} target={5} />
       {p.qadaTotal > 0 && (
         <div className="flex flex-col gap-1.5 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
-          <span className="text-[14.5px] font-semibold">Qada owed: {p.qadaTotal}</span>
+          <span className="text-[14.5px] font-semibold">Qada owed: {Math.max(0, p.qadaTotal - Object.values(pendingQada).reduce((a, b) => a + b, 0))}</span>
           <span className="text-[12.5px]" style={hint}>Missed prayers stay here until you make them up. Tap “Made up” after praying one.</span>
-          {p.qada.filter((q) => q.count > 0).map((q) => (
+          {p.qada.filter((q) => q.count - (pendingQada[q.key] ?? 0) > 0).map((q) => (
             <div key={q.key} className="flex items-center gap-2 py-0.5">
               <span className="flex-1 text-[14.5px]">{q.label}</span>
-              <span className="text-[14.5px] font-bold tabular-nums" style={{ color: "var(--tg-danger)" }}>{q.count}</span>
-              <button type="button" onClick={() => void run(() => api.clearQada(h.id, q.key as PrayerKey), "Couldn't clear that qada. Try again.")}
-                className="rounded-[8px] px-2.5 py-1.5 text-[13px] font-semibold" style={chip}>Made up</button>
+              <span className="text-[14.5px] font-bold tabular-nums" style={{ color: "var(--tg-danger)" }}>{q.count - (pendingQada[q.key] ?? 0)}</span>
+              <button type="button" onClick={() => void (async () => {
+                setPendingQada((s) => ({ ...s, [q.key]: (s[q.key] ?? 0) + 1 }));
+                if (!await run(() => api.clearQada(h.id, q.key as PrayerKey), "Couldn't clear that qada. Try again."))
+                  setPendingQada((s) => ({ ...s, [q.key]: Math.max(0, (s[q.key] ?? 1) - 1) }));
+                else setPendingQada((s) => ({ ...s, [q.key]: Math.max(0, (s[q.key] ?? 1) - 1) }));
+              })()}
+                className="min-h-11 rounded-[8px] px-3 py-1.5 text-[13px] font-semibold" style={chip}>Made up</button>
             </div>
           ))}
         </div>

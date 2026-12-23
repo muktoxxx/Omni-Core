@@ -115,6 +115,25 @@ async function doSyncNativeNotifications(): Promise<string> {
       ],
     }).catch(() => undefined);
     const { schedule } = await api.notificationSchedule();
+    // Persistent prayer notifications must not linger after the prayer is
+    // marked in-app (or its day passes): clear delivered ones now done.
+    try {
+      const delivered = await LocalNotifications.getDeliveredNotifications();
+      const prayerNotes = delivered.notifications.filter((n) => n.extra?.kind === "prayer" || n.extra?.kind === "unmarked");
+      if (prayerNotes.length) {
+        const { habits } = await api.habits().catch(() => ({ habits: [] as never[] }));
+        const today = new Date().toLocaleDateString("en-CA");
+        const done = prayerNotes.filter((n) => {
+          if (n.extra?.date && n.extra.date < today) return true;
+          const h = habits.find((x: { id: string }) => x.id === n.extra?.habitId) as { prayer?: { times: { key: string; prayed: boolean }[]; unmarked: string[] } } | undefined;
+          if (!h?.prayer) return false;
+          return n.extra?.kind === "unmarked"
+            ? h.prayer.unmarked.length === 0
+            : !!h.prayer.times.find((t) => t.key === n.extra?.prayer)?.prayed;
+        });
+        if (done.length) await LocalNotifications.removeDeliveredNotifications({ notifications: done });
+      }
+    } catch { /* delivered cleanup is best-effort */ }
     const pending = await LocalNotifications.getPending();
     if (pending.notifications.length) await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
     if (schedule.length) {
@@ -126,6 +145,10 @@ async function doSyncNativeNotifications(): Promise<string> {
           // Never exact: exact alarms yank the user into system Settings
           // on Android 14+ when not granted; reminders don't need it.
           schedule: { at: new Date(n.at), allowWhileIdle: true, isExactNotification: false },
+          // Prayer/unmarked reminders persist in the shade until Prayed/Open
+          // (ongoing = not swipe-dismissible); removed on action or when a
+          // later sync finds the prayer already marked.
+          ...(n.kind === "prayer" || n.kind === "unmarked" ? { ongoing: true, autoCancel: false } : {}),
           extra: { url: n.url, kind: n.kind, taskId: n.taskId, habitId: n.habitId, prayer: n.prayer, date: n.date },
           actionTypeId: n.kind === "prayer" ? "OMNICORE_PRAYER" : n.kind === "unmarked" ? "OMNICORE_OPEN" : "OMNICORE_TASK",
         })),
@@ -148,6 +171,9 @@ export async function listenNativeNotifications(navigate: (url: string) => void)
         markPrayer: (habitId, prayer, prayed, date) => api.markPrayer(habitId, prayer, prayed, date),
         navigate,
       });
+      // Persistent notification: clear it from the shade once acted on/opened.
+      if (event.notification.id != null)
+        await LocalNotifications.removeDeliveredNotifications({ notifications: [{ id: event.notification.id } as never] }).catch(() => undefined);
       void syncNativeNotifications();
     });
   } catch { /* not native */ }

@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.12] — 2026-12-23 · Prayer marking works, reminders persist
+- Marking a prayer (or Made up for qada) now fills instantly and stays:
+  draggable lists were keeping stale row data, so taps looked ignored
+  in the app and after using Prayed from the notification.
+- Prayer reminders stay in the notification shade until you tap Prayed
+  or Open, instead of being swipe-dismissed and lost.
+
 ## [0.9.11] — 2026-12-19 · Drag lists into your order
 - Project tasks, the projects list, habits, ideas, task steps, board
   columns, Today groups (pinned, needs-attention and later), each

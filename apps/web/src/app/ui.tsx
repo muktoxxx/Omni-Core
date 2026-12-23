@@ -6,6 +6,7 @@ import { api, errorText, refreshAll } from "../lib/api";
 import { nagLine, progressOf } from "../lib/nag";
 import type { TaskCard } from "../lib/types";
 import { haptic } from "../tg/telegram";
+import { mergeDraggableItems } from "./draggable";
 import { useTo } from "./platform";
 import { PRIORITY } from "./words";
 
@@ -240,8 +241,9 @@ export function DraggableList<T extends { id: string; title?: string; name?: str
   const [dragId, setDragId] = useState<string | null>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
   const drag = useRef<{ id: string; startOrder: T[] } | null>(null);
-  const signature = items.map((t) => t.id).join(",");
-  useEffect(() => { if (!drag.current) setOrder(items); }, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sync on every fresh fetch, not only id changes: row content (prayed,
+  // ticked, done) must update in place or taps look broken.
+  useEffect(() => { if (!drag.current) setOrder((prev) => mergeDraggableItems(prev, items)); }, [items]);
   const save = async (next: T[], before: T[]) => {
     if (next.map((t) => t.id).join(",") === before.map((t) => t.id).join(",")) return;
     try { await onSave(next.map((t) => t.id)); haptic.ok(); await refreshAll(); }
