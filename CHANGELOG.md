@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.14] — 2026-12-25 · Neomorphism with contrast
+- The neomorphic look gets its contrast back: a deeper base with cards
+  lifted above it, stronger dual shadows, and darker secondary text in
+  light mode (brighter in dark), so surfaces and labels read clearly
+  instead of washing into the background. Same layout and accents.
+
 ## [0.9.13] — 2026-12-25 · Neomorphism look
 - Whole app restyled neomorphic: one warm surface in light and dark,
   cards and buttons raised with soft dual shadows, inputs and the

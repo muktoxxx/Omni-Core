@@ -34,26 +34,26 @@
 }
 
 :root {
-  --tg-bg: #e9e7e1;
-  --tg-fg: #1c1d21;
-  --tg-fg-2: #3a3d46;
-  --tg-hint: #5e6270;
-  --tg-section: #e9e7e1;
-  --tg-secondary: #e9e7e1;
-  --tg-chip: #e9e7e1;
-  --tg-check: #c9c9c3;
+  --tg-bg: #ddd9cf;
+  --tg-fg: #14151a;
+  --tg-fg-2: #2b2e38;
+  --tg-hint: #454a58;
+  --tg-section: #ece9e1;
+  --tg-secondary: #e6e2d8;
+  --tg-chip: #e6e2d8;
+  --tg-check: #9d9a90;
   --tg-accent: #16233F;
   --tg-accent-fg: #F2EAD8;
-  --tg-accent-soft: #e7eaf1;
-  --tg-link: #7d6228;
+  --tg-accent-soft: #d7deee;
+  --tg-link: #6d551e;
   --tg-danger: #b91c1c;
   --tg-warn: #c2410c;
   --tg-warn-dot: #ea580c;
   --tg-ok: #15803d;
-  --tg-sep: rgba(28,29,33,0.07);
-  --neo-dark: #c7c3ba; --neo-light: #ffffff;
-  --neo-raised: 7px 7px 14px var(--neo-dark), -7px -7px 14px var(--neo-light);
-  --neo-raised-sm: 4px 4px 8px var(--neo-dark), -4px -4px 8px var(--neo-light);
+  --tg-sep: rgba(20,21,26,0.16);
+  --neo-dark: #a8a294; --neo-light: #ffffff;
+  --neo-raised: 6px 6px 12px var(--neo-dark), -6px -6px 12px var(--neo-light);
+  --neo-raised-sm: 3px 3px 7px var(--neo-dark), -3px -3px 7px var(--neo-light);
   --neo-inset: inset 4px 4px 8px var(--neo-dark), inset -4px -4px 8px var(--neo-light);
   --neo-inset-sm: inset 2px 2px 5px var(--neo-dark), inset -2px -2px 5px var(--neo-light);
   --tg-ring: var(--neo-raised);
@@ -72,24 +72,24 @@
   --space-page: 16px; --space-section: 20px;
 }
 :root[data-theme="dark"] {
-  --tg-bg: #232429;
-  --tg-fg: #ececea;
-  --tg-fg-2: #c9cad0;
-  --tg-hint: #9b9ea8;
-  --tg-section: #232429;
-  --tg-secondary: #232429;
-  --tg-chip: #232429;
-  --tg-check: #5a5c65;
+  --tg-bg: #17181d;
+  --tg-fg: #f4f4f1;
+  --tg-fg-2: #d7d8de;
+  --tg-hint: #b4b7c1;
+  --tg-section: #26272f;
+  --tg-secondary: #2c2d36;
+  --tg-chip: #2c2d36;
+  --tg-check: #7a7c87;
   --tg-accent: #C6A15B;
   --tg-accent-fg: #16233F;
-  --tg-accent-soft: #262d42;
+  --tg-accent-soft: #2f3a5c;
   --tg-link: #d8bc82;
   --tg-danger: #f87171;
   --tg-warn: #fdba74;
   --tg-warn-dot: #fb923c;
   --tg-ok: #4ade80;
-  --tg-sep: rgba(236,236,234,0.08);
-  --neo-dark: #16171b; --neo-light: #30313a;
+  --tg-sep: rgba(244,244,241,0.16);
+  --neo-dark: #0b0c0f; --neo-light: #3d3e4a;
   --tg-ring: var(--neo-raised);
   --tg-note-bg: #2a1f15;
   --tg-note-line: #5a3a1e;

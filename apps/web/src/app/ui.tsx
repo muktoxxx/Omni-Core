@@ -167,7 +167,7 @@ export function TaskCheck({ t, size = 24 }: { t: TaskCard; size?: number }) {
       style={common}
       className="flex items-center justify-center"
     >
-      <span style={{ width: size, height: size, borderRadius: 8, border: pct ? `2px solid var(--tg-accent)` : "0", background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "var(--tg-bg)", boxShadow: pct ? undefined : "var(--neo-raised-sm)" }} />
+      <span style={{ width: size, height: size, borderRadius: 8, border: pct ? `2px solid var(--tg-accent)` : "2px solid var(--tg-check)", background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "var(--tg-section)", boxShadow: pct ? undefined : "var(--neo-raised-sm)" }} />
     </button>
   );
 }
