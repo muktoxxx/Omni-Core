@@ -3,7 +3,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/manrope";
 
-/* One look for the web app and the Telegram Mini App: Paper (mockup B). The palette lives on
+/* One look for the web app and the Telegram Mini App: Neomorphism: one warm base surface everywhere; raised elements cast a soft light shadow top-left and dark shadow bottom-right, pressed/inset elements (inputs, active nav, tracks) reverse it. Hierarchy comes from shadow direction, not borders or white cards (antislop-ui R-12: shadow is the elevation system here, dosed by size; design-system tokens).. The palette lives on
    <html>; data-theme="dark" switches to Paper night and data-accent picks the accent colour
    (both come from Settings). The Tailwind colour names used by older screens (bg-panel,
    text-muted…) point at the same palette, so everything matches. */
@@ -34,13 +34,13 @@
 }
 
 :root {
-  --tg-bg: #f7f7f5;
+  --tg-bg: #e9e7e1;
   --tg-fg: #1c1d21;
   --tg-fg-2: #3a3d46;
   --tg-hint: #5e6270;
-  --tg-section: #ffffff;
-  --tg-secondary: #efefec;
-  --tg-chip: #eaeae6;
+  --tg-section: #e9e7e1;
+  --tg-secondary: #e9e7e1;
+  --tg-chip: #e9e7e1;
   --tg-check: #c9c9c3;
   --tg-accent: #16233F;
   --tg-accent-fg: #F2EAD8;
@@ -50,8 +50,13 @@
   --tg-warn: #c2410c;
   --tg-warn-dot: #ea580c;
   --tg-ok: #15803d;
-  --tg-sep: #f0f0ec;
-  --tg-ring: 0 1px 3px rgba(0, 0, 0, 0.06), 0 0 0 1px #e7e7e3;
+  --tg-sep: rgba(28,29,33,0.07);
+  --neo-dark: #c7c3ba; --neo-light: #ffffff;
+  --neo-raised: 7px 7px 14px var(--neo-dark), -7px -7px 14px var(--neo-light);
+  --neo-raised-sm: 4px 4px 8px var(--neo-dark), -4px -4px 8px var(--neo-light);
+  --neo-inset: inset 4px 4px 8px var(--neo-dark), inset -4px -4px 8px var(--neo-light);
+  --neo-inset-sm: inset 2px 2px 5px var(--neo-dark), inset -2px -2px 5px var(--neo-light);
+  --tg-ring: var(--neo-raised);
   --tg-note-bg: #fff7ed;
   --tg-note-line: #fed7aa;
   --tg-note-fg: #9a3412;
@@ -63,17 +68,17 @@
      ladder, one spacing rhythm. Screens use these steps, not ad-hoc sizes. */
   --text-caption: 12px; --text-small: 13px; --text-body: 15px;
   --text-title: 17px; --text-headline: 20px; --text-display: 28px;
-  --radius-sm: 10px; --radius-md: 14px; --radius-lg: 20px;
+  --radius-sm: 12px; --radius-md: 18px; --radius-lg: 24px;
   --space-page: 16px; --space-section: 20px;
 }
 :root[data-theme="dark"] {
-  --tg-bg: #16171a;
+  --tg-bg: #232429;
   --tg-fg: #ececea;
   --tg-fg-2: #c9cad0;
   --tg-hint: #9b9ea8;
-  --tg-section: #212227;
-  --tg-secondary: #2a2b31;
-  --tg-chip: #303139;
+  --tg-section: #232429;
+  --tg-secondary: #232429;
+  --tg-chip: #232429;
   --tg-check: #5a5c65;
   --tg-accent: #C6A15B;
   --tg-accent-fg: #16233F;
@@ -83,8 +88,9 @@
   --tg-warn: #fdba74;
   --tg-warn-dot: #fb923c;
   --tg-ok: #4ade80;
-  --tg-sep: #2c2d33;
-  --tg-ring: 0 0 0 1px #2c2d33;
+  --tg-sep: rgba(236,236,234,0.08);
+  --neo-dark: #16171b; --neo-light: #30313a;
+  --tg-ring: var(--neo-raised);
   --tg-note-bg: #2a1f15;
   --tg-note-line: #5a3a1e;
   --tg-note-fg: #fdba74;
@@ -94,7 +100,7 @@
   color-scheme: dark;
 }
 :root[data-accent="blue"] { --tg-accent: #2f6feb; --tg-accent-fg: #ffffff; --tg-accent-soft: #e8f0fe; --tg-link: #1f5fd6; }
-:root[data-accent="teal"] { --tg-accent: #0f766e; --tg-accent-fg: #ffffff; --tg-accent-soft: #e0f2f1; --tg-link: #0f766e; }
+:root[data-accent="teal"] { --tg-accent: #0f766e; --tg-accent-fg: #ffffff; --tg-accent-soft: #e0f2f1; --tg-link: #0a5c54; }
 :root[data-accent="violet"] { --tg-accent: #16233F; --tg-accent-fg: #F2EAD8; --tg-accent-soft: #e7eaf1; --tg-link: #7d6228; }
 :root[data-accent="pink"] { --tg-accent: #db2777; --tg-accent-fg: #ffffff; --tg-accent-soft: #fde8f1; --tg-link: #be185d; }
 :root[data-theme="dark"][data-accent="blue"] { --tg-accent: #5b8def; --tg-accent-fg: #16233F; --tg-accent-soft: #233150; --tg-link: #8ab0f5; }
@@ -199,3 +205,29 @@ textarea::placeholder, input::placeholder { color: var(--tg-hint); opacity: 1; }
      chip size. Switches keep their track. */
   button:not([role="switch"]), a[href] { min-height: 44px; }
 }
+
+/* ---- Neomorphism system (whole app) ---- */
+/* Inputs/selects/textareas are carved into the surface: inset shadow, no border. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+textarea, select {
+  background: var(--tg-bg) !important;
+  border: 0 !important;
+  border-radius: 14px;
+  box-shadow: var(--neo-inset-sm);
+  color: var(--tg-fg);
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--tg-link); outline-offset: 1px;
+  box-shadow: var(--neo-inset-sm);
+}
+/* Pressed = pushed into the surface. Inline shadows lose to !important here only while active. */
+button:active:not(:disabled), a[href]:active { box-shadow: var(--neo-inset-sm) !important; }
+button, a[href] { transition: box-shadow .15s ease, background-color .15s ease, color .15s ease; }
+/* Switches/tracks read as inset grooves; thumbs raised (components set colours inline). */
+[role="switch"] { box-shadow: var(--neo-inset-sm); }
+[role="switch"] > * { box-shadow: var(--neo-raised-sm); }
+[role="progressbar"], progress { box-shadow: var(--neo-inset-sm); border-radius: 999px; }
+/* Raised utility for surfaces that used flat chip/secondary fills inline via classes. */
+.neo-raised { background: var(--tg-bg); box-shadow: var(--neo-raised); border-radius: var(--radius-lg); }
+.neo-raised-sm { background: var(--tg-bg); box-shadow: var(--neo-raised-sm); }
+.neo-inset { background: var(--tg-bg); box-shadow: var(--neo-inset); }

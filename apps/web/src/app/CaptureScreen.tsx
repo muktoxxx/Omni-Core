@@ -240,7 +240,7 @@ export function CaptureScreen() {
         <Card>
           <div className="flex flex-col gap-3 px-4 py-4">
             <button type="button" onClick={() => (recording ? stopRecording() : void startRecording())}
-              className="flex h-14 items-center justify-center gap-2 rounded-[14px] text-[16px] font-semibold"
+              className="flex h-14 items-center justify-center gap-2 rounded-[18px] text-[16px] font-semibold"
               style={{ background: recording ? "var(--tg-danger)" : "var(--tg-accent)", color: "var(--tg-accent-fg)" }}
               aria-pressed={recording}>
               {recording ? <><Square size={18} aria-hidden />Stop & understand</> : <><Mic size={18} aria-hidden />Record a voice note</>}
@@ -250,7 +250,7 @@ export function CaptureScreen() {
               placeholder="…or type: Remind me tomorrow 9am to call the ISP. Buy milk. Note: gate code 1234. ذكرني غدا أدفع الفاتورة"
               aria-label="What do you want to capture?" />
             <button type="button" disabled={busy} onClick={understandClicked}
-              className="flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold disabled:opacity-50"
+              className="flex h-11 items-center justify-center gap-2 rounded-[16px] text-[15px] font-semibold disabled:opacity-50"
               style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
               <Sparkles size={16} aria-hidden />{busy ? "Understanding…" : recording ? "Stop & understand" : "Understand this"}
             </button>
@@ -298,7 +298,7 @@ export function CaptureScreen() {
             ))}
             <div className="flex flex-col gap-2 px-4 py-4">
               <button type="button" disabled={busy || !actions.length} onClick={() => void apply()}
-                className="h-12 rounded-[12px] text-[15.5px] font-semibold disabled:opacity-50"
+                className="h-12 rounded-[16px] text-[15.5px] font-semibold disabled:opacity-50"
                 style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
                 Add {actions.length} thing{actions.length === 1 ? "" : "s"}
               </button>

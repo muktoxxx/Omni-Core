@@ -5,7 +5,7 @@ import { connectDrive, exportSnapshotJson, importFromServer, importSnapshotJson,
 import { useToast } from "./ui";
 import { Button, Card } from "./ui";
 
-const input = "min-h-11 w-full rounded-[12px] border border-line bg-raised px-3 py-2 text-[16px] text-fg outline-none focus:border-accent";
+const input = "min-h-11 w-full rounded-[16px] border border-line bg-raised px-3 py-2 text-[16px] text-fg outline-none focus:border-accent";
 const noMangle = { autoComplete: "off", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } as const;
 const label = "text-[14px] font-semibold";
 const hint = "m-0 text-[13.5px] leading-snug text-muted";
@@ -77,7 +77,7 @@ export function StandaloneSection() {
           <h3 className={label}>Snapshot file</h3>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => void run("export", async () => { await saveBlob(new Blob([exportSnapshotJson()], { type: "application/json" }), "omnicore-standalone.json"); return "Snapshot saved. Keep it private — it contains all your tasks and notes."; })}>Export snapshot</Button>
-            <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[14px] px-4 text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}>
+            <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[18px] px-4 text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}>
               Import snapshot
               <input type="file" accept="application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return;
                 void run("snap-import", async () => { const r = importSnapshotJson(await f.text()); return `Snapshot merged${r.conflicts.length ? `; conflicts newest-wins: ${r.conflicts.join(", ")}` : ""}.`; }); }} />

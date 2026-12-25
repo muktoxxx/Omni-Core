@@ -303,28 +303,28 @@ export function NotificationsScreen() {
         <Card><div className="flex flex-col gap-2 px-4 py-3.5">
           {isNative() ? (
             <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await syncNativeNotifications().catch((e: unknown) => { toast.show({ text: errorText(e, "Couldn't sync phone notifications.") }); return "error"; }); setBusy(false); if (r === "error") return; toast.show({ text: r.startsWith("scheduled") ? `Phone notifications synced (${r.split(":")[1]} scheduled).` : r === "denied" ? "Notification permission denied — enable it in Android settings." : "Couldn't sync phone notifications." }); }}
-              className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+              className="h-11 rounded-[16px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
               Sync phone notifications
             </button>
           ) : (
             <>
               {push === null ? (
-                <button type="button" disabled className="h-11 rounded-[12px] text-[15px] font-semibold opacity-50" style={{ background: "var(--tg-chip)" }}>
+                <button type="button" disabled className="h-11 rounded-[16px] text-[15px] font-semibold opacity-50" style={{ background: "var(--tg-chip)" }}>
                   Checking this device…
                 </button>
               ) : !push.supported ? (
                 <span className="text-[13.5px] leading-snug" style={hint}>This browser doesn't support push notifications. Telegram and the Android app still alert you.</span>
               ) : pushOn ? (
                 <>
-                  <button type="button" disabled aria-pressed="true" className="flex h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+                  <button type="button" disabled aria-pressed="true" className="flex h-11 items-center justify-center gap-2 rounded-[16px] text-[15px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
                     <Check size={17} aria-hidden /> Browser notifications on
                   </button>
                   <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await disableWebPush() }); setPush(await syncWebPushSubscription()); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't turn browser notifications off.") }); } finally { setBusy(false); } }}
-                    className="h-10 rounded-[12px] text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
+                    className="h-10 rounded-[16px] text-[14.5px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>Turn off on this device</button>
                 </>
               ) : (
                 <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { toast.show({ text: await enableWebPush() }); setPush(await syncWebPushSubscription()); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't enable browser notifications.") }); } finally { setBusy(false); } }}
-                  className="h-11 rounded-[12px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+                  className="h-11 rounded-[16px] text-[15px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
                   Enable browser notifications
                 </button>
               )}
@@ -340,7 +340,7 @@ export function NotificationsScreen() {
             </>
           )}
           <button type="button" disabled={busy} onClick={async () => { let r; try { r = await api.testNotification(); } catch (e) { toast.show({ text: errorText(e, "Couldn't send a test notification.") }); return; } toast.show({ text: r.webPush.configured ? `Test sent to ${r.webPush.sent} browser(s).` : "Test sent to 0 browsers. Enable browser notifications above first." }); await refreshAll(); }}
-            className="h-10 rounded-[12px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Send test notification</button>
+            className="h-10 rounded-[16px] text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>Send test notification</button>
         </div></Card>
       </Group>
       {d && d.overdue.length > 0 && <Group title={`Overdue (${d.overdue.length})`} warn><Card>{d.overdue.map((t) => <TaskLine key={t.id} t={t} />)}</Card></Group>}

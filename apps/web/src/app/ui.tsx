@@ -27,7 +27,7 @@ export const hint = { color: "var(--tg-hint)" } as const;
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-[14px] [&>*+*]:border-t [&>*+*]:border-[var(--tg-sep)] ${className}`} style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+    <div className={`overflow-hidden rounded-[18px] [&>*+*]:border-t [&>*+*]:border-[var(--tg-sep)] ${className}`} style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
       {children}
     </div>
   );
@@ -114,7 +114,7 @@ export function Explain({ text, label = "What's this?" }: { text: string; label?
         <HelpCircle size={15} aria-hidden />
       </button>
       {open && (
-        <span ref={popRef} id={id} role="note" className={`anim-in absolute z-30 max-h-[60dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto break-words rounded-[12px] px-3 py-2.5 text-[13px] font-normal leading-snug shadow-lg ${above ? "bottom-6" : "top-6"}`} style={{ left: shift, background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
+        <span ref={popRef} id={id} role="note" className={`anim-in absolute z-30 max-h-[60dvh] w-64 max-w-[calc(100vw-16px)] overflow-y-auto break-words rounded-[16px] px-3 py-2.5 text-[13px] font-normal leading-snug shadow-lg ${above ? "bottom-6" : "top-6"}`} style={{ left: shift, background: "var(--tg-fg)", color: "var(--tg-bg)" }} onClick={() => setOpen(false)}>
           {text}
         </span>
       )}
@@ -167,7 +167,7 @@ export function TaskCheck({ t, size = 24 }: { t: TaskCard; size?: number }) {
       style={common}
       className="flex items-center justify-center"
     >
-      <span style={{ width: size, height: size, borderRadius: 8, border: `2px solid ${pct ? "var(--tg-accent)" : "var(--tg-check)"}`, background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "transparent" }} />
+      <span style={{ width: size, height: size, borderRadius: 8, border: pct ? `2px solid var(--tg-accent)` : "0", background: pct ? `linear-gradient(to top, var(--tg-accent) ${pct}%, transparent ${pct}%)` : "var(--tg-bg)", boxShadow: pct ? undefined : "var(--neo-raised-sm)" }} />
     </button>
   );
 }
@@ -326,7 +326,7 @@ export function DraggableList<T extends { id: string; title?: string; name?: str
 
 export function Empty({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="mx-4 flex flex-col items-center gap-1.5 rounded-[14px] px-6 py-8 text-center" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+    <div className="mx-4 flex flex-col items-center gap-1.5 rounded-[18px] px-6 py-8 text-center" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
       <span className="font-display text-[16px] font-bold">{title}</span>
       <span className="max-w-[42ch] text-[14px] leading-relaxed" style={hint}>{text}</span>
       {children}
@@ -394,7 +394,7 @@ export function Sheet({ title, onClose, children, side }: { title: string; onClo
   }, []);
   return (
     <div className="fixed inset-0 flex flex-col justify-end md:items-center md:justify-center" style={{ background: "var(--tg-overlay)", zIndex: 40 + Math.min(depth, 9) }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 outline-none md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-section)", boxShadow: "0 -8px 30px rgba(0,0,0,.12)" }}>
+      <div ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="anim-in flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-[24px] px-5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] pt-3 outline-none md:max-w-[520px] md:rounded-[24px] md:pb-5 md:pt-5" style={{ background: "var(--tg-bg)", boxShadow: "var(--neo-raised)" }}>
         <div className="mx-auto h-1 w-10 rounded-full md:hidden" style={{ background: "var(--tg-check)" }} aria-hidden />
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="m-0 min-w-0 flex-1 truncate font-display text-[19px] font-extrabold tracking-tight">{title}</h2>
@@ -409,12 +409,12 @@ export function Sheet({ title, onClose, children, side }: { title: string; onClo
 
 export function Button({ children, onClick, tone = "plain", disabled, className = "", type = "button" }: { children: ReactNode; onClick?: () => void; tone?: "accent" | "plain" | "danger" | "ghost"; disabled?: boolean; className?: string; type?: "button" | "submit" }) {
   const style =
-    tone === "accent" ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }
-    : tone === "danger" ? { background: "var(--tg-block-bg)", color: "var(--tg-danger)" }
+    tone === "accent" ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)", boxShadow: "var(--neo-raised-sm)" }
+    : tone === "danger" ? { background: "var(--tg-block-bg)", color: "var(--tg-danger)", boxShadow: "var(--neo-raised-sm)" }
     : tone === "ghost" ? { background: "transparent", color: "var(--tg-link)" }
-    : { background: "var(--tg-chip)", color: "var(--tg-fg)" };
+    : { background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-raised-sm)" };
   return (
-    <button type={type} disabled={disabled} onClick={onClick} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[14px] px-4 text-[15px] font-semibold transition hover:brightness-[1.04] active:brightness-95 disabled:opacity-50 ${className}`} style={style}>
+    <button type={type} disabled={disabled} onClick={onClick} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-[18px] px-4 text-[15px] font-semibold transition hover:brightness-[1.04] active:brightness-95 disabled:opacity-50 ${className}`} style={style}>
       {children}
     </button>
   );
@@ -605,7 +605,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
         onClick={() => (open ? close() : openList())}
         onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openList(); } }}
         className={`flex min-h-11 items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
-        style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
+        style={{ background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-inset-sm)" }}
       >
         <span className="min-w-0 truncate">{selected?.label ?? value}</span>
         <ChevronDown size={16} aria-hidden className="flex-none" style={hint} />
@@ -613,8 +613,8 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
       {open && pos && createPortal(
         <div
           ref={popRef}
-          className="anim-in fixed z-[60] flex flex-col overflow-hidden rounded-[14px] p-1.5"
-          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "var(--tg-ring), 0 12px 32px rgba(0,0,0,.18)" }}
+          className="anim-in fixed z-[60] flex flex-col overflow-hidden rounded-[18px] p-1.5"
+          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, background: "var(--tg-section)", color: "var(--tg-fg)", boxShadow: "var(--neo-raised)" }}
         >
           {searchable && (
             <input
@@ -625,7 +625,7 @@ export function Select({ id, value, options, onChange, ariaLabel, className = ""
               placeholder="Search…"
               aria-label={ariaLabel ? `Search ${ariaLabel}` : "Search options"}
               className="mb-1.5 min-h-11 w-full rounded-[10px] px-2.5 text-[16px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)]"
-              style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}
+              style={{ background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-inset-sm)" }}
             />
           )}
           <div
@@ -703,9 +703,9 @@ function Calendar({ value, min, onPick }: { value: string; min?: string; onPick:
   return (
     <div className="mx-auto w-full max-w-[360px]">
       <div className="mb-2 flex items-center justify-between">
-        <button type="button" aria-label="Previous month" onClick={() => move(-1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}><ChevronLeft size={18} /></button>
+        <button type="button" aria-label="Previous month" onClick={() => move(-1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-raised-sm)" }}><ChevronLeft size={18} /></button>
         <span className="font-display text-[16px] font-bold">{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</span>
-        <button type="button" aria-label="Next month" onClick={() => move(1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}><ChevronRight size={18} /></button>
+        <button type="button" aria-label="Next month" onClick={() => move(1)} className="flex h-11 w-11 items-center justify-center rounded-full" style={{ background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-raised-sm)" }}><ChevronRight size={18} /></button>
       </div>
       <div className="grid grid-cols-7 text-center text-[12px] font-semibold" style={hint} aria-hidden>
         {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => <span key={d} className="py-1">{d}</span>)}
@@ -749,7 +749,7 @@ function TimeColumn({ label, count, cur, pick }: { label: string; count: number;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="text-center text-[12px] font-semibold uppercase tracking-wide" style={hint}>{label}</span>
-      <div ref={listRef} className="h-52 overflow-y-auto overscroll-contain rounded-[14px] p-1.5" style={{ background: "var(--tg-secondary)" }} role="listbox" aria-label={label}>
+      <div ref={listRef} className="h-52 overflow-y-auto overscroll-contain rounded-[18px] p-1.5" style={{ background: "var(--tg-bg)", boxShadow: "var(--neo-inset-sm)" }} role="listbox" aria-label={label}>
         {Array.from({ length: count }, (_, n) => (
           <button key={n} type="button" role="option" aria-selected={n === cur} onClick={() => pick(n)}
             className="flex min-h-11 w-full items-center justify-center rounded-[10px] text-[16px] tabular-nums"
@@ -786,7 +786,7 @@ function PickerField({ id, display, icon, ariaLabel, className = "", onOpen }: {
   return (
     <button id={id} type="button" aria-label={ariaLabel} aria-haspopup="dialog" onClick={onOpen}
       className={`flex min-h-11 items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tg-accent)] ${className}`}
-      style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>
+      style={{ background: "var(--tg-bg)", color: "var(--tg-fg)", boxShadow: "var(--neo-inset-sm)" }}>
       <span aria-hidden className="flex h-5 w-5 flex-none items-center justify-center" style={hint}>{icon}</span>
       <span className="min-w-0 flex-1 truncate tabular-nums">{display}</span>
     </button>
@@ -855,7 +855,7 @@ export function DateTimeField({ id, value, onChange, ariaLabel = "Date and time"
       {open && (
         <Sheet title={ariaLabel} onClose={() => setOpen(false)}>
           <div className="text-center font-display text-[17px] font-bold tabular-nums">{fmtDate(dPart ?? "")} · {tPart ?? ""}</div>
-          <div className="mx-auto flex w-full max-w-[320px] gap-1 rounded-full p-1" style={{ background: "var(--tg-secondary)" }} role="tablist" aria-label="Date or time">
+          <div className="mx-auto flex w-full max-w-[320px] gap-1 rounded-full p-1" style={{ background: "var(--tg-bg)", boxShadow: "var(--neo-inset-sm)" }} role="tablist" aria-label="Date or time">
             {(["date", "time"] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                 className="min-h-11 flex-1 rounded-full text-[15px] font-semibold capitalize"

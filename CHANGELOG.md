@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.13] — 2026-12-25 · Neomorphism look
+- Whole app restyled neomorphic: one warm surface in light and dark,
+  cards and buttons raised with soft dual shadows, inputs and the
+  active tab carved in, pressed buttons sink. Same layout, same
+  accent colours, larger corner radius.
+
 ## [0.9.12] — 2026-12-23 · Prayer marking works, reminders persist
 - Marking a prayer (or Made up for qada) now fills instantly and stays:
   draggable lists were keeping stale row data, so taps looked ignored

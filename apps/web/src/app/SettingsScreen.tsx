@@ -125,7 +125,7 @@ export function SettingsScreen() {
             ))}
           </Card>
           {g.id === "reminders" && (
-            <details className="rounded-[14px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-secondary)" }}>
+            <details className="rounded-[18px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-secondary)" }}>
               <summary className="cursor-pointer font-semibold">How reminders work</summary>
               <ol className="mb-0 mt-2 flex flex-col gap-1.5 pl-5 leading-snug" style={{ color: "var(--tg-fg-2)" }}>
                 {howRemindersWork({ overdue: v("everyOverdue"), partial: v("everyPartial"), update: v("everyUpdate"), quiet: v("quietHours"), defaultTime: v("defaultTime") }).map((l) => <li key={l}>{l}</li>)}
@@ -735,7 +735,7 @@ function PlanImportSection() {
           {busy && <span role="status" className="text-[13.5px]" style={hint}>Working…</span>}
           {error && <span role="alert" className="text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</span>}
           {preview && (
-            <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+            <div className="flex flex-col gap-2 rounded-[16px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
               <span className="text-[15px] font-semibold">{preview.name}</span>
               <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
                 <li>Project: {preview.project}{preview.projectExists ? " (already exists)" : " (will be created)"}</li>
@@ -1042,7 +1042,7 @@ function AccountSection() {
                 type="button"
                 aria-pressed={tokenScope === scope}
                 onClick={() => setTokenScope(scope)}
-                className="min-h-11 flex-1 rounded-[12px] px-3 text-[14px] font-medium"
+                className="min-h-11 flex-1 rounded-[16px] px-3 text-[14px] font-medium"
                 style={tokenScope === scope ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}
               >
                 {scope === "read" ? "Read-only" : "Full access"}
@@ -1092,7 +1092,7 @@ function AccountSection() {
 
       {shownToken && (
         <Confirm title="Copy this token now" text={shownToken.label} confirm="" onConfirm={() => {}} onClose={() => setShownToken(null)}>
-          <code className="block break-all rounded-[12px] px-3.5 py-3 font-mono text-[13.5px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>{shownToken.token}</code>
+          <code className="block break-all rounded-[16px] px-3.5 py-3 font-mono text-[13.5px]" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>{shownToken.token}</code>
           {shownToken.warning && <p className="m-0 text-[14px] leading-snug" style={{ color: "var(--tg-danger)" }}>{shownToken.warning}</p>}
           <Button tone="accent" onClick={() => void copyToken()}>
             <Copy size={16} aria-hidden /> Copy token
@@ -1138,7 +1138,7 @@ function PlanFormatButtons() {
     } finally { setBusy(false); }
   };
   return (
-    <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+    <div className="flex flex-col gap-2 rounded-[16px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
       <span className="text-[14.5px] font-semibold">Make a plan file</span>
       <span className="text-[13px] leading-snug" style={hint}>
         The example, schema and AI prompt are generated from the current plan format, so they
@@ -1403,7 +1403,7 @@ function EncryptedBackupSection() {
         </label>
       </div>
       {keyFile && (
-        <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+        <div className="flex flex-col gap-2 rounded-[16px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
           <span className="text-[13.5px] leading-snug"><b>Save this key file now — it will not be shown again.</b> Anyone with it can decrypt your backups.</span>
           <div className="flex flex-wrap gap-2">
             <Button tone="accent" onClick={saveKeyFile}>Download key file</Button>
@@ -1570,7 +1570,7 @@ function DriveBackupSection() {
           ))}
         </div>
       )}
-      <div className="flex flex-col gap-2 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+      <div className="flex flex-col gap-2 rounded-[16px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
         <span className="text-[13.5px] font-semibold">Automatic backups {st?.autoEnabled ? `(on, every ${st.autoIntervalHours}h)` : "(off)"}</span>
         <span className="text-[13px] leading-snug" style={hint}>
           The server backs up on a timer without asking for your passphrase. To do that it keeps

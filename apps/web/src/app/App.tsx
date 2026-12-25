@@ -168,7 +168,7 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
           </div>
         )}
         {(updateReady || queued > 0) && (
-          <div className="fixed inset-x-0 bottom-[calc(150px+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[14px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
+          <div className="fixed inset-x-0 bottom-[calc(150px+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-[18px] px-4 py-3 text-[14px] font-medium shadow-lg" style={{ background: "var(--tg-fg)", color: "var(--tg-bg)" }} role="status">
             {updateReady ? (
               <>
                 <span>A new version of OmniCore is ready.</span>
@@ -253,7 +253,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
     return (
       <NavLink key={dest} to={to(dest)} end={dest === "/"} aria-current={on ? "page" : undefined} className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1 pt-1.5" style={{ color: on ? "var(--tg-fg)" : "var(--tg-hint)" }}>
         {on && <span aria-hidden className="absolute inset-x-5 top-0 h-[3px] rounded-b-full" style={{ background: "var(--tg-link)" }} />}
-        <span className="flex h-8 w-14 items-center justify-center rounded-full" style={on ? { background: "var(--tg-accent-soft)" } : undefined}>
+        <span className="flex h-8 w-14 items-center justify-center rounded-full" style={on ? { background: "var(--tg-bg)", boxShadow: "var(--neo-inset-sm)" } : undefined}>
           <Icon size={22} strokeWidth={on ? 2.4 : 1.9} aria-hidden />
         </span>
         <span className={`text-[11px] leading-none ${on ? "font-bold" : "font-medium"}`}>{label}</span>
@@ -261,7 +261,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
     );
   };
   return (
-    <nav aria-label="Main" aria-hidden={keyboard || undefined} className={`fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom,0px)] transition-transform duration-150 ${keyboard ? "pointer-events-none translate-y-full" : ""}`} style={{ background: "var(--tg-section)", borderColor: "var(--tg-sep)" }}>
+    <nav aria-label="Main" aria-hidden={keyboard || undefined} className={`fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom,0px)] transition-transform duration-150 ${keyboard ? "pointer-events-none translate-y-full" : ""}`} style={{ background: "var(--tg-bg)", boxShadow: "0 -6px 14px var(--neo-dark)" }}>
       <div className="mx-auto grid max-w-[560px] grid-cols-5">
         {item("/", "Today", Sun)}
         {item("/upcoming", "Upcoming", CalendarDays)}
@@ -274,7 +274,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
         {item("/notes", "Notes", NotebookPen)}
         <button type="button" onClick={onMore} aria-haspopup="dialog" aria-current={active === "/more" ? "page" : undefined} className="relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1 pt-1.5" style={{ color: active === "/more" ? "var(--tg-fg)" : "var(--tg-hint)" }}>
           {active === "/more" && <span aria-hidden className="absolute inset-x-5 top-0 h-[3px] rounded-b-full" style={{ background: "var(--tg-link)" }} />}
-          <span className="flex h-8 w-14 items-center justify-center rounded-full" style={active === "/more" ? { background: "var(--tg-accent-soft)" } : undefined}>
+          <span className="flex h-8 w-14 items-center justify-center rounded-full" style={active === "/more" ? { background: "var(--tg-bg)", boxShadow: "var(--neo-inset-sm)" } : undefined}>
             <MoreHorizontal size={22} strokeWidth={active === "/more" ? 2.4 : 1.9} aria-hidden />
           </span>
           <span className={`text-[11px] leading-none ${active === "/more" ? "font-bold" : "font-medium"}`}>More</span>
@@ -297,7 +297,7 @@ function MoreSheet({ onClose, onSignOut }: { onClose: () => void; onSignOut?: ()
           <h3 className="m-0 px-1 pt-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>{group}</h3>
           <div className="grid grid-cols-2 gap-1.5">
             {items.filter(([path]) => !(tg && path === "/map")).map(([path, label, , Icon]) => (
-              <button key={path} type="button" onClick={() => go(path)} className="flex min-h-12 items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>
+              <button key={path} type="button" onClick={() => go(path)} className="flex min-h-12 items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)" }}>
                 <Icon size={18} aria-hidden style={{ color: "var(--tg-link)" }} />
                 <span className="min-w-0 truncate">{label}</span>
               </button>
@@ -306,7 +306,7 @@ function MoreSheet({ onClose, onSignOut }: { onClose: () => void; onSignOut?: ()
         </section>
       ))}
       {onSignOut && (
-        <button type="button" onClick={() => { onClose(); onSignOut(); }} className="flex min-h-12 items-center gap-2.5 rounded-[12px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ ...hint, background: "var(--tg-chip)" }}>
+        <button type="button" onClick={() => { onClose(); onSignOut(); }} className="flex min-h-12 items-center gap-2.5 rounded-[16px] px-3 py-2 text-left text-[14.5px] font-semibold" style={{ ...hint, background: "var(--tg-chip)" }}>
           <LogOut size={18} aria-hidden />Sign out
         </button>
       )}
@@ -319,14 +319,14 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
   const version = useQuery({ queryKey: ["version"], queryFn: api.version, staleTime: 10 * 60_000 });
   const n = today.data ? today.data.attention.length + today.data.later.length : 0;
   const item = (to: string, label: string, Icon: typeof Sun, count?: number) => (
-    <NavLink to={to} end={to === "/"} title={label} aria-label={label} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={({ isActive }) => (isActive ? { background: "var(--tg-accent-soft)", color: "var(--tg-fg)", fontWeight: 600, boxShadow: "inset 3px 0 0 var(--tg-link)" } : { color: "var(--tg-fg-2)" })}>
+    <NavLink to={to} end={to === "/"} title={label} aria-label={label} className="flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={({ isActive }) => (isActive ? { background: "var(--tg-bg)", color: "var(--tg-fg)", fontWeight: 600, boxShadow: "var(--neo-inset-sm)" } : { color: "var(--tg-fg-2)" })}>
       <Icon size={17} aria-hidden style={{ color: "var(--tg-accent)" }} />
       <span className="hidden flex-1 truncate lg:inline">{label}</span>
       {count ? <span className="hidden rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold leading-none lg:inline" style={{ background: "var(--tg-chip)", color: "var(--tg-hint)" }}>{count}</span> : null}
     </NavLink>
   );
   return (
-    <aside className="flex h-full w-[68px] flex-none flex-col border-r px-2 pb-3 pt-5 lg:w-60 lg:px-3 xl:w-[272px]" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-secondary)" }}>
+    <aside className="flex h-full w-[68px] flex-none flex-col px-2 pb-3 pt-5 lg:w-60 lg:px-3 xl:w-[272px]" style={{ background: "var(--tg-bg)", boxShadow: "6px 0 14px var(--neo-dark)" }}>
       <div className="flex items-center justify-center gap-2.5 px-2 pb-5 lg:justify-start">
         <Logo size={32} />
         <span className="hidden font-display text-[18px] font-extrabold tracking-tight lg:inline">OmniCore</span>
@@ -334,7 +334,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
       <button type="button" onClick={onAdd} title="New task" aria-label="New task" className="mb-2 flex min-h-11 items-center justify-center gap-2 rounded-lg text-[14px] font-semibold shadow-sm transition hover:brightness-[1.04]" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
         <Plus size={17} aria-hidden /><span className="hidden lg:inline">New task</span>
       </button>
-      <button type="button" onClick={onSearch} title="Search or ask" aria-label="Search or ask" className="mb-4 flex min-h-11 items-center justify-center gap-2 rounded-lg border px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={{ borderColor: "var(--tg-sep)", background: "var(--tg-section)", color: "var(--tg-hint)" }}>
+      <button type="button" onClick={onSearch} title="Search or ask" aria-label="Search or ask" className="mb-4 flex min-h-11 items-center justify-center gap-2 rounded-full px-2.5 text-[13.5px] transition-colors hover:bg-[var(--tg-chip)] lg:justify-start" style={{ background: "var(--tg-bg)", color: "var(--tg-hint)", boxShadow: "var(--neo-inset-sm)" }}>
         <Search size={16} aria-hidden /><span className="hidden flex-1 text-left lg:inline">Search or ask</span><kbd className="hidden text-[12px] lg:inline">Ctrl K</kbd>
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
@@ -359,7 +359,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
         )}
       </nav>
       {version.data?.updateAvailable && (
-        <NavLink to="/settings" className="mt-2 hidden rounded-[12px] px-3 py-2 text-[13px] lg:block" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
+        <NavLink to="/settings" className="mt-2 hidden rounded-[16px] px-3 py-2 text-[13px] lg:block" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
           Version {version.data.latest?.version} is available. How to update ›
         </NavLink>
       )}

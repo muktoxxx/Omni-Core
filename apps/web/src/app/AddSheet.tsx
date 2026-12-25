@@ -139,7 +139,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (suggestions[0] && word) { const s = suggestions[0]; if (s.pickDate) setPickDate(true); else replaceWord(s.insert); } else void submit(); }
           }}
           placeholder="What needs doing?"
-          className="resize-none rounded-[14px] px-3.5 py-3 text-[16.5px] leading-snug outline-none"
+          className="resize-none rounded-[18px] px-3.5 py-3 text-[16.5px] leading-snug outline-none"
           style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)", boxShadow: "inset 0 0 0 1.5px transparent" }}
           onFocus={(e) => (e.currentTarget.style.boxShadow = "inset 0 0 0 1.5px var(--tg-accent)")}
           onBlur={(e) => (e.currentTarget.style.boxShadow = "inset 0 0 0 1.5px transparent")}
@@ -155,7 +155,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => (s.pickDate ? setPickDate(true) : replaceWord(s.insert))}
-                className="flex flex-none flex-col items-start rounded-[12px] px-3 py-2 text-left"
+                className="flex flex-none flex-col items-start rounded-[16px] px-3 py-2 text-left"
                 style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}
               >
                 <span className="text-[14px] font-semibold leading-tight">{s.label}</span>
@@ -179,7 +179,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
         )}
 
         {many && (
-          <div className="flex flex-col gap-1 rounded-[12px] px-3.5 py-2.5" style={{ background: "var(--tg-accent-soft)" }} aria-label="Tasks to add">
+          <div className="flex flex-col gap-1 rounded-[16px] px-3.5 py-2.5" style={{ background: "var(--tg-accent-soft)" }} aria-label="Tasks to add">
             <span className="text-[13px] font-semibold" style={{ color: "var(--tg-link)" }}>{`Adds ${many.length} separate tasks:`}</span>
             <ol className="m-0 flex list-decimal flex-col gap-0.5 pl-5 text-[14px]">
               {many.map((t, i) => <li key={i} className="truncate">{t || <i style={{ color: "var(--tg-hint)" }}>(empty)</i>}</li>)}
@@ -205,7 +205,7 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
         </div>
         {(error || problem) && <p role="alert" className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error || problem}</p>}
         {!tg && (
-          <button type="button" disabled={!text.trim() || !!problem || saving} onClick={() => void submit()} className="h-[52px] rounded-[14px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+          <button type="button" disabled={!text.trim() || !!problem || saving} onClick={() => void submit()} className="h-[52px] rounded-[18px] text-[16px] font-semibold disabled:opacity-50" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
             {addLabel}
           </button>
         )}

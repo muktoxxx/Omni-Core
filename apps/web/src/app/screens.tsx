@@ -31,26 +31,26 @@ export function TodayScreen() {
     <div className="screen-flow flex flex-col gap-5 pb-6">
       <PageTitle icon={<Sun size={28} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Today" sub={`${longDay(d.date)} · ${total ? `${d.counts.done} of ${total} done` : hello}`} />
       {prefs.data?.pausedUntil && (
-        <div className="mx-4 rounded-[14px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
+        <div className="mx-4 rounded-[18px] px-4 py-3 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
           Reminders are paused until {new Date(prefs.data.pausedUntil).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}.{" "}
           <button type="button" className="font-semibold underline" onClick={async () => { try { await api.pause(0); await refreshAll(); } catch (e) { toast.show({ text: errorText(e, "Couldn't resume reminders. Try again.") }); } }}>Resume now</button>
         </div>
       )}
       <div className="px-4">
-        <div className="flex items-center gap-3 rounded-[14px] px-4 py-3.5" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+        <div className="flex items-center gap-3 rounded-[18px] px-4 py-3.5" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-[15.5px] font-semibold">{d.attention.length} need you · {d.later.length} later · {d.done.length} done</span>
             <span className="truncate text-[13.5px]" style={hint}>{d.attention[0] ? `Next: ${d.attention[0].title}` : d.later[0] ? `Next: ${d.later[0].title}` : "All clear — say something to capture it."}</span>
           </span>
-          <button type="button" onClick={() => navigate(to("/capture"))} className="flex flex-none items-center gap-1.5 rounded-[12px] px-3.5 py-2.5 text-[14.5px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
+          <button type="button" onClick={() => navigate(to("/capture"))} className="flex flex-none items-center gap-1.5 rounded-[16px] px-3.5 py-2.5 text-[14.5px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
             <Mic size={16} aria-hidden />Voice
           </button>
-          <button type="button" onClick={() => navigate(to("/agenda"))} className="flex-none rounded-[12px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Agenda</button>
+          <button type="button" onClick={() => navigate(to("/agenda"))} className="flex-none rounded-[16px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Agenda</button>
         </div>
       </div>
       {(() => { const next = d.later.find((t) => t.dueTime); return next ? (
         <div className="px-4">
-          <button type="button" onClick={() => navigate(to(`/task/${next.id}`))} className="flex w-full items-center gap-3 rounded-[14px] px-4 py-3.5 text-left" style={{ background: "var(--tg-accent-soft)", boxShadow: "var(--tg-ring)" }}>
+          <button type="button" onClick={() => navigate(to(`/task/${next.id}`))} className="flex w-full items-center gap-3 rounded-[18px] px-4 py-3.5 text-left" style={{ background: "var(--tg-accent-soft)", boxShadow: "var(--tg-ring)" }}>
             <Target size={20} style={{ color: "var(--tg-accent)" }} aria-hidden />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-accent)" }}>Next up · {next.dueTime}</span>
@@ -79,7 +79,7 @@ export function TodayScreen() {
         </Empty>
       )}
       <div className="px-4">
-        <button type="button" onClick={() => navigate(to("/notes/daily"))} className="flex w-full items-center gap-3 rounded-[14px] px-4 py-3.5 text-left" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
+        <button type="button" onClick={() => navigate(to("/notes/daily"))} className="flex w-full items-center gap-3 rounded-[18px] px-4 py-3.5 text-left" style={{ background: "var(--tg-section)", boxShadow: "var(--tg-ring)" }}>
           <NotebookPen size={20} style={{ color: "var(--tg-accent)" }} aria-hidden />
           <span className="flex flex-1 flex-col">
             <span className="text-[15.5px] font-semibold">Today's note</span>
@@ -224,7 +224,7 @@ export function ProjectScreen() {
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1 text-[14px] font-semibold">Its {p.total} task{p.total > 1 ? "s" : ""}:</legend>
               {[[true, "Keep them (they stay in your lists, just not in a project)"], [false, "Delete them too"]].map(([v, label]) => (
-                <label key={String(v)} className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[15px]" style={{ background: keepTasks === v ? "var(--tg-accent-soft)" : "var(--tg-secondary)" }}>
+                <label key={String(v)} className="flex items-center gap-3 rounded-[16px] px-3 py-2.5 text-[15px]" style={{ background: keepTasks === v ? "var(--tg-accent-soft)" : "var(--tg-secondary)" }}>
                   <input type="radio" name="keep" checked={keepTasks === v} onChange={() => setKeepTasks(v as boolean)} />
                   {label as string}
                 </label>
@@ -265,12 +265,12 @@ function IdeasSection({ slug }: { slug: string }) {
         <div className="flex flex-col gap-2 px-4 py-3.5">
           <div className="flex gap-2">
             <label htmlFor="idea-text" className="sr-only">New idea</label>
-            <input id="idea-text" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add an idea…" className="min-w-0 flex-1 rounded-[12px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+            <input id="idea-text" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add an idea…" className="min-w-0 flex-1 rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
             <Button tone="accent" disabled={!text.trim()} onClick={add}><Lightbulb size={16} aria-hidden />Add</Button>
           </div>
           <label htmlFor="idea-topic" className="sr-only">Topic (optional)</label>
-          <input id="idea-topic" value={topic} maxLength={60} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Topic (optional) — e.g. Networking" className="rounded-[12px] px-3 py-2.5 text-[14px] outline-none" style={inputStyle} />
-          <div className="flex items-center gap-2 rounded-[12px] px-3 py-2" style={inputStyle}>
+          <input id="idea-topic" value={topic} maxLength={60} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Topic (optional) — e.g. Networking" className="rounded-[16px] px-3 py-2.5 text-[14px] outline-none" style={inputStyle} />
+          <div className="flex items-center gap-2 rounded-[16px] px-3 py-2" style={inputStyle}>
             <Search size={15} style={hint} aria-hidden />
             <label htmlFor="idea-search" className="sr-only">Search ideas</label>
             <input id="idea-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ideas" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none" />
@@ -305,9 +305,9 @@ function IdeasSection({ slug }: { slug: string }) {
       {editing && (
         <Sheet title="Edit idea" onClose={() => setEditing(null)}>
           <label htmlFor="idea-edit-text" className="sr-only">Idea</label>
-          <input id="idea-edit-text" autoFocus value={editText} maxLength={2000} onChange={(e) => setEditText(e.target.value)} className="rounded-[14px] px-3.5 py-3 text-[16px] outline-none" style={inputStyle} />
+          <input id="idea-edit-text" autoFocus value={editText} maxLength={2000} onChange={(e) => setEditText(e.target.value)} className="rounded-[18px] px-3.5 py-3 text-[16px] outline-none" style={inputStyle} />
           <label htmlFor="idea-edit-topic" className="sr-only">Topic (optional)</label>
-          <input id="idea-edit-topic" value={editTopic} maxLength={60} onChange={(e) => setEditTopic(e.target.value)} placeholder="Topic (optional)" className="rounded-[14px] px-3.5 py-3 text-[15px] outline-none" style={inputStyle} />
+          <input id="idea-edit-topic" value={editTopic} maxLength={60} onChange={(e) => setEditTopic(e.target.value)} placeholder="Topic (optional)" className="rounded-[18px] px-3.5 py-3 text-[15px] outline-none" style={inputStyle} />
           <Button tone="accent" disabled={!editText.trim()} onClick={() => { const id = editing.id; setEditing(null); void run(() => api.updateIdea(slug, id, { text: editText.trim(), topic: editTopic.trim() || null }), "Idea updated"); }}>Save idea</Button>
         </Sheet>
       )}
@@ -431,7 +431,7 @@ function VisitSheet({ slug, visit, onClose }: { slug: string; visit: ProjectVisi
   const [followUpDue, setFollowUpDue] = useState(visit?.followUpDue ?? "");
   const [listening, setListening] = useState(false);
   const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
-  const field = "w-full rounded-[12px] px-3.5 py-2.5 text-[15px] outline-none";
+  const field = "w-full rounded-[16px] px-3.5 py-2.5 text-[15px] outline-none";
   const label = "text-[13px] font-semibold";
   const save = async () => {
     if (!site.trim()) return;
@@ -542,7 +542,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="New project" onClose={onClose}>
       <label htmlFor="new-proj" className="sr-only">Project name</label>
-      <input id="new-proj" autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void submit()} placeholder="e.g. Home lab" className="rounded-[14px] px-3.5 py-3 text-[16.5px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+      <input id="new-proj" autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void submit()} placeholder="e.g. Home lab" className="rounded-[18px] px-3.5 py-3 text-[16.5px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
       <span className="text-[12.5px]" style={hint}>Creates <code>projects/{name.trim() ? name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "name"}.md</code> in your notes.</span>
       {error && <p className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error}</p>}
       {!tg && <Button tone="accent" disabled={!name.trim()} onClick={() => void submit()}>Create project</Button>}

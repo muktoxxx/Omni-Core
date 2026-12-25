@@ -229,7 +229,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
         </section>
       )}
       {t.notePath && (
-        <div className="flex flex-col gap-1.5 rounded-[14px] px-4 py-3 text-[13.5px]" style={{ background: "var(--tg-secondary)" }}>
+        <div className="flex flex-col gap-1.5 rounded-[18px] px-4 py-3 text-[13.5px]" style={{ background: "var(--tg-secondary)" }}>
           <span className="flex items-center gap-2" style={hint}><FileText size={14} aria-hidden />Saved in <code className="truncate">{t.notePath}</code>{t.sourceLine ? ` · line ${t.sourceLine}` : ""}</span>
           <span className="flex gap-4">
             {t.noteId && <Link to={to(`/notes/${t.noteId}`)} style={{ color: "var(--tg-link)" }}>Open the note</Link>}
@@ -247,9 +247,9 @@ function TaskBody({ t }: { t: TaskDetail }) {
           <button type="button" aria-label="Delete task" className="flex h-11 w-11 flex-none items-center justify-center rounded-full" style={{ background: "var(--tg-block-bg)", color: "var(--tg-danger)" }} onClick={() => setSheet("delete")}><Trash2 size={17} /></button>
         </div>
         {!tg && (open ? (
-          <button type="button" onClick={() => void done()} className="h-[52px] rounded-[14px] text-[16px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>✓ Done</button>
+          <button type="button" onClick={() => void done()} className="h-[52px] rounded-[18px] text-[16px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>✓ Done</button>
         ) : (
-          <button type="button" onClick={() => void act("reopen", "Back on your list")} className="h-[52px] rounded-[14px] text-[16px] font-semibold" style={soft}>Not done after all</button>
+          <button type="button" onClick={() => void act("reopen", "Back on your list")} className="h-[52px] rounded-[18px] text-[16px] font-semibold" style={soft}>Not done after all</button>
         ))}
       </div>
 

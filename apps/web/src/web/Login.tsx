@@ -6,7 +6,7 @@ import { setStandaloneMode } from "../lib/local/engine";
 import { importNativeConnection, isNative, nativeConnectionBackup, offerSaveCredential, pickNativeConnection, saveNativeConnection, savedPasswordCredential } from "../app/native";
 
 type Mode = "password" | "token" | "setup";
-const input = "min-h-12 w-full rounded-[12px] border border-line bg-raised px-4 py-3 text-[16px] text-fg outline-none focus:border-accent";
+const input = "min-h-12 w-full rounded-[16px] border border-line bg-raised px-4 py-3 text-[16px] text-fg outline-none focus:border-accent";
 const label = "text-[15px] font-semibold";
 
 export function Login({ onDone }: { onDone: () => void }) {
@@ -192,14 +192,14 @@ export function Login({ onDone }: { onDone: () => void }) {
             </p>
           </>
         )}
-        <button type="button" className="h-12 rounded-[14px] text-[15px] font-semibold" style={{ background: "var(--tg-chip)" }}
+        <button type="button" className="h-12 rounded-[18px] text-[15px] font-semibold" style={{ background: "var(--tg-chip)" }}
           onClick={async () => { setStandaloneMode(true); await refreshAll(); onDone(); }}>
           Use standalone on this device (no server)
         </button>
         <p className="m-0 text-[13.5px] leading-snug text-muted">Everything stays on this device and works offline. You can import from your server and sync with Google Drive or your server later in Settings → Standalone.</p>
         {error && <p role="alert" className="m-0 text-sm text-danger">{error}</p>}
         {isNative() && mode === "password" && (
-          <button type="button" className="h-11 rounded-[14px] text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}
+          <button type="button" className="h-11 rounded-[18px] text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}
             onClick={async () => {
               const cred = await savedPasswordCredential();
               if (cred) { setUsername(cred.username); setPassword(cred.password); setError(""); }
@@ -208,7 +208,7 @@ export function Login({ onDone }: { onDone: () => void }) {
             Use saved password
           </button>
         )}
-        <button type="submit" disabled={!canSubmit} className="h-12 rounded-[14px] bg-accent text-[16px] font-semibold text-[var(--tg-accent-fg)] disabled:opacity-50">
+        <button type="submit" disabled={!canSubmit} className="h-12 rounded-[18px] bg-accent text-[16px] font-semibold text-[var(--tg-accent-fg)] disabled:opacity-50">
           {mode === "setup" ? "Create account" : "Sign in"}
         </button>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -231,11 +231,11 @@ export function Login({ onDone }: { onDone: () => void }) {
         {isNative() && (
           <div className="flex flex-col gap-1.5">
             {backup.found && (
-              <p role="status" className="m-0 rounded-[12px] px-3.5 py-2.5 text-[13.5px] leading-snug" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
+              <p role="status" className="m-0 rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-snug" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
                 Found your saved login in Downloads{backup.server ? <> for <b>{backup.server}</b></> : null}. Restore it instead of typing the password.
               </p>
             )}
-            <button type="button" disabled={restoring} onClick={() => void restore()} className="h-11 rounded-[14px] text-[15px] font-medium disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>
+            <button type="button" disabled={restoring} onClick={() => void restore()} className="h-11 rounded-[18px] text-[15px] font-medium disabled:opacity-50" style={{ background: "var(--tg-chip)" }}>
               {restoring ? "Restoring…" : "Restore connection from Downloads"}
             </button>
             <p className="m-0 text-[13px] leading-snug text-muted">After a reinstall, Android may ask you to pick <code className="font-mono">omnicore-connection.json</code> in Downloads — the old install's file is hidden from the new app until you pick it.</p>

@@ -53,7 +53,7 @@ export function PlanCard({ taskId }: { taskId: string }) {
       <Card>
         <div className="flex flex-col gap-3 px-4 py-3.5">
           {plan.decisionDue && (
-            <p className="m-0 rounded-[12px] px-3 py-2.5 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
+            <p className="m-0 rounded-[16px] px-3 py-2.5 text-[14px]" style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
               Deferred {plan.snoozeCount} times. Real decision time: split it into steps below, book a start, park it with a review date, or drop it via Later.
             </p>
           )}

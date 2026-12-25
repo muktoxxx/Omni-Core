@@ -133,7 +133,7 @@ export function HabitsScreen() {
             {TEMPLATES.map((t) => (
               <button key={t.id} type="button" aria-pressed={setup === t.id}
                 onClick={() => setSetup(setup === t.id ? null : t.id)}
-                className="flex min-h-24 flex-col items-start gap-1.5 rounded-[14px] p-3.5 text-left"
+                className="flex min-h-24 flex-col items-start gap-1.5 rounded-[18px] p-3.5 text-left"
                 style={setup === t.id
                   ? { background: "var(--tg-accent-soft)", boxShadow: "0 0 0 2px var(--tg-accent)" }
                   : { background: "var(--tg-secondary)", boxShadow: "var(--tg-ring)" }}>
@@ -409,7 +409,7 @@ function PrayerHabit({ h, cities, run }: {
     <div className="flex flex-col gap-3 px-4 py-3.5">
       <HabitHeader h={h} run={run} sub={p.locationLabel ?? undefined} />
       {p.unmarkedAfterIsha && (
-        <div role="alert" className="rounded-[12px] px-3.5 py-3 text-[14px] font-medium"
+        <div role="alert" className="rounded-[16px] px-3.5 py-3 text-[14px] font-medium"
           style={{ background: "var(--tg-note-bg)", color: "var(--tg-note-fg)", boxShadow: "0 0 0 1px var(--tg-note-line)" }}>
           It's past Isha and {p.unmarked.length} prayer{p.unmarked.length === 1 ? " is" : "s are"} still unmarked
           ({p.times.filter((t) => !t.prayed).map((t) => t.label).join(", ")}). Mark them below — anything left becomes qada tomorrow.
@@ -442,7 +442,7 @@ function PrayerHabit({ h, cities, run }: {
       </div>
       <ProgressBar value={p.times.filter((t) => prayedOf(t)).length} target={5} />
       {p.qadaTotal > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-[12px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
+        <div className="flex flex-col gap-1.5 rounded-[16px] px-3.5 py-3" style={{ background: "var(--tg-secondary)" }}>
           <span className="text-[14.5px] font-semibold">Qada owed: {Math.max(0, p.qadaTotal - Object.values(pendingQada).reduce((a, b) => a + b, 0))}</span>
           <span className="text-[12.5px]" style={hint}>Missed prayers stay here until you make them up. Tap “Made up” after praying one.</span>
           {p.qada.filter((q) => q.count - (pendingQada[q.key] ?? 0) > 0).map((q) => (
