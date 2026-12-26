@@ -16,7 +16,13 @@ describe("inquiry kind", () => {
     const b = await service.create({ text: "Ask about spare filters", projectSlug: "jeddah-dc", kind: "inquiry", inquiryRole: "Engineer" });
     await service.create({ text: "Normal task", projectSlug: "riyadh-dc" });
     expect(a.kind).toBe("inquiry");
-    expect(a.inquiryContact).toBe("Ahmed");
+    // Legacy contact fields became a person in project info, not on the inquiry.
+    expect(a.inquiryContact).toBeNull();
+    expect(a.inquiryPersonId).toBeTruthy();
+    const people = await service.listPeople("riyadh-dc");
+    expect(people).toHaveLength(1);
+    expect(people[0]).toMatchObject({ name: "Ahmed", role: "Technician", phone: "+966500000000", location: "Room B2" });
+    expect(inquiries(db, nag).groups.flatMap((g) => g.open).find((t) => t.id === a.id)?.inquiryContact).toBe("Ahmed");
     expect(a.tags).toContain("inquiry");
 
     const view = inquiries(db, nag);
@@ -56,5 +62,56 @@ describe("inquiry kind", () => {
     await expect(service.answerInquiry(t.id, "x")).rejects.toThrow(/isn't an inquiry/);
     const i = await service.create({ text: "Check later", kind: "inquiry" });
     await expect(service.answerInquiry(i.id, "  ")).rejects.toThrow(/Write what you found/);
+  });
+});
+
+describe("project people (project info)", () => {
+  it("CRUD in ## People, inquiry picks person, edit reflects, wrong project rejected, delete unassigns", async () => {
+    const { db, service } = setup();
+    await service.createProject("Riyadh DC");
+    await service.createProject("Jeddah DC");
+    const ahmed = await service.addPerson("riyadh-dc", { name: "Ahmed", role: "Technician", phone: "+966500000000", location: "Room B2" });
+    const sara = await service.addPerson("jeddah-dc", { name: "Sara", role: "Engineer" });
+    expect(await service.listPeople("riyadh-dc")).toHaveLength(1);
+
+    const inq = await service.create({ text: "Check UPS", projectSlug: "riyadh-dc", kind: "inquiry", inquiryPersonId: ahmed.id });
+    expect(inq.inquiryPersonId).toBe(ahmed.id);
+    expect(inquiries(db, nag).groups[0]!.open[0]).toMatchObject({ inquiryContact: "Ahmed", inquiryPhone: "+966500000000" });
+
+    await expect(service.create({ text: "Wrong person", projectSlug: "riyadh-dc", kind: "inquiry", inquiryPersonId: sara.id }))
+      .rejects.toThrow(/different project/);
+    await expect(service.update(inq.id, { inquiryPersonId: sara.id })).rejects.toThrow(/different project/);
+    const noProject = await service.create({ text: "No project inquiry", kind: "inquiry" });
+    await expect(service.update(noProject.id, { inquiryPersonId: ahmed.id })).rejects.toThrow(/Pick the project first/);
+
+    await service.updatePerson("riyadh-dc", ahmed.id, { phone: "+966511111111", location: "Hall A" });
+    expect(inquiries(db, nag).groups.flatMap((g) => g.open).find((t) => t.id === inq.id))
+      .toMatchObject({ inquiryPhone: "+966511111111", inquiryLocation: "Hall A" });
+
+    await service.deletePerson("riyadh-dc", ahmed.id);
+    expect(await service.listPeople("riyadh-dc")).toHaveLength(0);
+    expect(service.get(inq.id).inquiryPersonId).toBeNull();
+  });
+
+  it("migrates legacy per-inquiry contacts into ## People once, deduped", async () => {
+    const { db, service } = setup();
+    await service.createProject("Riyadh DC");
+    // Simulate pre-0.9.16 rows: legacy fields, no person.
+    const a = await service.create({ text: "Check UPS", projectSlug: "riyadh-dc", kind: "inquiry" });
+    const b = await service.create({ text: "Check PDU", projectSlug: "riyadh-dc", kind: "inquiry" });
+    const { tasks } = await import("../src/index.js");
+    const { eq } = await import("drizzle-orm");
+    for (const t of [a, b])
+      db.update(tasks).set({ inquiryContact: "Ahmed", inquiryRole: "Technician", inquiryPhone: "+966500000000", inquiryLocation: "Room B2" })
+        .where(eq(tasks.id, t.id)).run();
+    expect(await service.migrateLegacyInquiryContacts()).toBe(2);
+    expect(await service.migrateLegacyInquiryContacts()).toBe(0); // idempotent
+    const people = await service.listPeople("riyadh-dc");
+    expect(people).toHaveLength(1);
+    for (const t of [a, b]) {
+      const row = service.get(t.id);
+      expect(row.inquiryPersonId).toBe(people[0]!.id);
+      expect(row.inquiryContact).toBeNull();
+    }
   });
 });

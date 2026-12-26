@@ -1,7 +1,7 @@
 import { eq, or } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import type { DB } from "../db/client.js";
-import { notes, projects, tasks, type Remark, type Task, type TaskKind, type TaskStatus } from "../db/schema.js";
+import { notes, projectPeople, projects, tasks, type Remark, type Task, type TaskKind, type TaskStatus } from "../db/schema.js";
 import { detectEol, splitLines } from "../markdown/parse.js";
 import {
   appendAnchor,
@@ -23,9 +23,11 @@ import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
+import { cleanPersonField, parsePeople, personLines, renderPersonLine, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
 export type { ProjectVisit } from "./visits.js";
+export type { ProjectPerson } from "./people.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
@@ -43,6 +45,8 @@ export class TaskLineConflictError extends Error {}
 
 export interface InquiryFields {
   kind?: TaskKind;
+  /** Person from the project's ## People (project info) to ask. */
+  inquiryPersonId?: string | null;
   inquiryContact?: string | null;
   inquiryRole?: string | null;
   inquiryPhone?: string | null;
@@ -70,6 +74,8 @@ export interface CreateTaskInput {
   projectSlug?: string;
   status?: TaskStatus;
   kind?: TaskKind;
+  inquiryPersonId?: string | null;
+  /** Legacy contact fields (old clients): converted into a project person. */
   inquiryContact?: string | null;
   inquiryRole?: string | null;
   inquiryPhone?: string | null;
@@ -126,6 +132,14 @@ export class TaskService {
     if (patch.dueDate && !isRealDate(patch.dueDate)) throw new ValidationError(`"${patch.dueDate}" is not a real calendar date`);
     if (patch.dueTime && !isRealTime(patch.dueTime)) throw new ValidationError(`"${patch.dueTime}" is not a real time (use HH:mm)`);
     const task = this.get(id);
+    if (patch.inquiryPersonId !== undefined) this.checkInquiryPerson(patch.inquiryPersonId, task.projectId);
+    const legacy = { contact: patch.inquiryContact, role: patch.inquiryRole, phone: patch.inquiryPhone, location: patch.inquiryLocation };
+    if (Object.values(legacy).some((v) => v !== undefined) && task.projectId) {
+      const { inquiryContact: _c, inquiryRole: _r, inquiryPhone: _p, inquiryLocation: _l, ...rest } = patch;
+      const out = Object.keys(rest).length ? await this.update(id, rest) : task;
+      await this.legacyToPerson(this.get(id), legacy);
+      return this.get(out.id);
+    }
     const note = task.noteId ? this.db.select().from(notes).where(eq(notes.id, task.noteId)).get() : undefined;
     const nowIso = new Date().toISOString();
     const statusChanged = patch.status !== undefined && patch.status !== task.status;
@@ -133,6 +147,7 @@ export class TaskService {
     const clean = (v: string | null | undefined, max: number) => v === undefined ? undefined : v === null ? null : singleLine(v).slice(0, max) || null;
     const inquiry = {
       ...(patch.kind !== undefined && { kind: patch.kind }),
+      ...(patch.inquiryPersonId !== undefined && { inquiryPersonId: patch.inquiryPersonId }),
       ...(patch.inquiryContact !== undefined && { inquiryContact: clean(patch.inquiryContact, 120) }),
       ...(patch.inquiryRole !== undefined && { inquiryRole: clean(patch.inquiryRole, 60) }),
       ...(patch.inquiryPhone !== undefined && { inquiryPhone: clean(patch.inquiryPhone, 40) }),
@@ -294,11 +309,14 @@ export class TaskService {
     const task = this.get(id);
     if (task.kind !== "inquiry") throw new ValidationError("That isn't an inquiry.");
     const project = task.projectId ? this.db.select().from(projects).where(eq(projects.id, task.projectId)).get() : undefined;
-    const who = [task.inquiryContact, task.inquiryRole ? `(${task.inquiryRole})` : "", task.inquiryPhone ?? ""].filter(Boolean).join(" ");
+    const person = task.inquiryPersonId ? this.db.select().from(projectPeople).where(eq(projectPeople.id, task.inquiryPersonId)).get() : undefined;
+    const contact = person?.name ?? task.inquiryContact, role = person?.role ?? task.inquiryRole;
+    const phone = person?.phone ?? task.inquiryPhone, location = person?.location ?? task.inquiryLocation;
+    const who = [contact, role ? `(${role})` : "", phone ?? ""].filter(Boolean).join(" ");
     const body = [
       project ? `Project: ${project.title}` : "",
       who ? `Ask: ${who}` : "",
-      task.inquiryLocation ? `Location: ${task.inquiryLocation}` : "",
+      location ? `Location: ${location}` : "",
       task.dueDate ? `When: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "",
       "",
       "## Question", task.title, "",
@@ -324,6 +342,11 @@ export class TaskService {
     if (meta.dueDate && !isRealDate(meta.dueDate)) throw new ValidationError(`"${meta.dueDate}" is not a real calendar date`);
     if (meta.dueTime && !isRealTime(meta.dueTime)) throw new ValidationError(`"${meta.dueTime}" is not a real time (use HH:mm)`);
     const today = todayInTz(this.timeZone);
+    if (input.inquiryPersonId) {
+      const slug = input.projectSlug ?? meta.tags.find((t) => t.startsWith("project/"))?.slice("project/".length);
+      const proj = slug ? this.db.select().from(projects).where(eq(projects.slug, slugify(slug))).get() : undefined;
+      this.checkInquiryPerson(input.inquiryPersonId, proj?.id ?? null);
+    }
     // A project with its own note (projects/<slug>.md) gets the task there; otherwise today's note + tag.
     const projectNote = input.projectSlug && !input.notePath ? `projects/${slugify(input.projectSlug)}.md` : undefined;
     const intoProjectNote = !!projectNote && (await this.indexer.vault.exists(projectNote));
@@ -342,11 +365,17 @@ export class TaskService {
     if (input.status && input.status !== created.status) extra.status = input.status;
     if (input.kind) extra.kind = input.kind;
     const clean = (v: string | null | undefined, max: number) => v ? singleLine(v).slice(0, max) || null : null;
-    if (input.inquiryContact !== undefined) extra.inquiryContact = clean(input.inquiryContact, 120);
-    if (input.inquiryRole !== undefined) extra.inquiryRole = clean(input.inquiryRole, 60);
-    if (input.inquiryPhone !== undefined) extra.inquiryPhone = clean(input.inquiryPhone, 40);
-    if (input.inquiryLocation !== undefined) extra.inquiryLocation = clean(input.inquiryLocation, 200);
+    if (input.inquiryPersonId !== undefined) extra.inquiryPersonId = input.inquiryPersonId;
+    const legacy = { contact: clean(input.inquiryContact, 120), role: clean(input.inquiryRole, 60), phone: clean(input.inquiryPhone, 40), location: clean(input.inquiryLocation, 200) };
+    const hasLegacy = Object.values(legacy).some(Boolean);
+    if (!hasLegacy || !created.projectId) {
+      if (legacy.contact) extra.inquiryContact = legacy.contact;
+      if (legacy.role) extra.inquiryRole = legacy.role;
+      if (legacy.phone) extra.inquiryPhone = legacy.phone;
+      if (legacy.location) extra.inquiryLocation = legacy.location;
+    }
     if (Object.keys(extra).length) this.db.update(tasks).set(extra).where(eq(tasks.id, created.id)).run();
+    if (hasLegacy && created.projectId && !input.inquiryPersonId) await this.legacyToPerson(this.get(created.id), legacy);
     return this.get(created.id);
   }
 
@@ -375,6 +404,125 @@ export class TaskService {
     await this.withNote(path, today, (raw) => replaceSection(raw, heading, body));
   }
 
+
+
+  // ---------- project people (## People in the project note = project info) ----------
+
+  private projectBySlug(slug: string) {
+    const p = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
+    if (!p) throw new TaskNotFoundError(`No project ${slug}`);
+    return p;
+  }
+
+  /** Move legacy per-inquiry contact fields into ## People, link, clear. Idempotent. */
+  async migrateLegacyInquiryContacts(slug?: string): Promise<number> {
+    const rows = this.db.select().from(tasks).where(eq(tasks.kind, "inquiry")).all()
+      .filter((t) => t.projectId && !t.inquiryPersonId && (t.inquiryContact || t.inquiryRole || t.inquiryPhone || t.inquiryLocation));
+    let moved = 0;
+    for (const t of rows) {
+      const project = this.db.select().from(projects).where(eq(projects.id, t.projectId!)).get();
+      if (!project || (slug && project.slug !== slug)) continue;
+      const fields = {
+        name: t.inquiryContact ?? t.inquiryRole ?? t.inquiryPhone ?? t.inquiryLocation ?? "Project contact",
+        role: t.inquiryRole, phone: t.inquiryPhone, location: t.inquiryLocation,
+      };
+      const existing = (await this.listPeople(project.slug, true)).find((x) =>
+        [x.name, x.role ?? "", x.phone ?? "", x.location ?? ""].join("|").toLowerCase() ===
+        [fields.name, fields.role ?? "", fields.phone ?? "", fields.location ?? ""].join("|").toLowerCase());
+      const person = existing ?? await this.addPerson(project.slug, fields);
+      this.db.update(tasks).set({ inquiryPersonId: person.id, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null })
+        .where(eq(tasks.id, t.id)).run();
+      moved++;
+    }
+    return moved;
+  }
+
+  async listPeople(slug: string, skipMigrate = false): Promise<ProjectPerson[]> {
+    if (!skipMigrate) await this.migrateLegacyInquiryContacts(slug);
+    const path = await this.projectNotePath(slug);
+    return parsePeople(await this.indexer.vault.read(path));
+  }
+
+  async addPerson(slug: string, input: { name: string; role?: string | null; phone?: string | null; location?: string | null }): Promise<ProjectPerson> {
+    const name = cleanPersonField(input.name, 120);
+    if (!name) throw new ValidationError("Add the person's name first.");
+    const path = await this.projectNotePath(slug);
+    const person: ProjectPerson = {
+      id: `person-${randomBytes(5).toString("hex")}`, name,
+      role: cleanPersonField(input.role, 60), phone: cleanPersonField(input.phone, 40), location: cleanPersonField(input.location, 200),
+    };
+    await this.withNote(path, todayInTz(this.timeZone), (raw) => insertUnderHeading(raw, "People", renderPersonLine(person)));
+    return person;
+  }
+
+  async updatePerson(slug: string, id: string, patch: { name?: string; role?: string | null; phone?: string | null; location?: string | null }): Promise<ProjectPerson> {
+    const path = await this.projectNotePath(slug);
+    let updated: ProjectPerson | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = personLines(lines).find((x) => x.person.id === id);
+      if (!hit) throw new TaskNotFoundError(`No person ${id} in ${slug}`);
+      const name = patch.name !== undefined ? cleanPersonField(patch.name, 120) : hit.person.name;
+      if (!name) throw new ValidationError("A person needs a name — delete them instead.");
+      updated = {
+        ...hit.person, name,
+        role: patch.role !== undefined ? cleanPersonField(patch.role, 60) : hit.person.role,
+        phone: patch.phone !== undefined ? cleanPersonField(patch.phone, 40) : hit.person.phone,
+        location: patch.location !== undefined ? cleanPersonField(patch.location, 200) : hit.person.location,
+      };
+      lines[hit.index] = renderPersonLine(updated);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return updated!;
+  }
+
+  async deletePerson(slug: string, id: string): Promise<{ name: string }> {
+    const path = await this.projectNotePath(slug);
+    let removed: ProjectPerson | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = personLines(lines).find((x) => x.person.id === id);
+      if (!hit) throw new TaskNotFoundError(`No person ${id} in ${slug}`);
+      removed = hit.person;
+      lines.splice(hit.index, 1);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    // Inquiries that pointed at them just become unassigned.
+    this.db.update(tasks).set({ inquiryPersonId: null }).where(eq(tasks.inquiryPersonId, id)).run();
+    return { name: removed!.name };
+  }
+
+  /** The picked person must belong to the inquiry's project. */
+  private checkInquiryPerson(personId: string | null | undefined, projectId: string | null) {
+    if (!personId) return;
+    const person = this.db.select().from(projectPeople).where(eq(projectPeople.id, personId)).get();
+    if (!person) throw new ValidationError("That person isn't in the project info any more — pick someone else.");
+    if (!projectId) throw new ValidationError("Pick the project first — people live in the project info.");
+    if (person.projectId !== projectId) throw new ValidationError("That person belongs to a different project. Pick someone from this project's info.");
+  }
+
+  /** Legacy contact fields from an old client become a project person. */
+  private async legacyToPerson(task: Task, fields: { contact?: string | null; role?: string | null; phone?: string | null; location?: string | null }) {
+    if (!task.projectId) return; // no project to hold them; fields stay until one is picked
+    const project = this.db.select().from(projects).where(eq(projects.id, task.projectId)).get();
+    if (!project) return;
+    const current = task.inquiryPersonId ? this.db.select().from(projectPeople).where(eq(projectPeople.id, task.inquiryPersonId)).get() : undefined;
+    const merged = {
+      name: fields.contact ?? current?.name ?? task.inquiryContact ?? fields.role ?? task.inquiryRole ?? fields.phone ?? task.inquiryPhone ?? "Project contact",
+      role: fields.role !== undefined ? fields.role : current?.role ?? task.inquiryRole,
+      phone: fields.phone !== undefined ? fields.phone : current?.phone ?? task.inquiryPhone,
+      location: fields.location !== undefined ? fields.location : current?.location ?? task.inquiryLocation,
+    };
+    const person = current
+      ? await this.updatePerson(project.slug, current.id, merged)
+      : await this.addPerson(project.slug, merged);
+    this.db.update(tasks).set({ inquiryPersonId: person.id, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null })
+      .where(eq(tasks.id, task.id)).run();
+  }
 
   // ---------- project ideas (## Ideas in the project note) ----------
 
@@ -858,7 +1006,7 @@ export class TaskService {
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Ideas\n\n## Visit reports\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);

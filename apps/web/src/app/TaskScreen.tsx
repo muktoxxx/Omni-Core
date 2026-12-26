@@ -41,7 +41,8 @@ function TaskBody({ t }: { t: TaskDetail }) {
   const [sheet, setSheet] = useState<null | "partly" | "later" | "delete">(null);
   const [drawing, setDrawing] = useState(false);
   const [answer, setAnswer] = useState(t.inquiryAnswer ?? "");
-  const [inq, setInq] = useState({ contact: t.inquiryContact ?? "", role: t.inquiryRole ?? "", phone: t.inquiryPhone ?? "", location: t.inquiryLocation ?? "" });
+  const peopleQ = useQuery({ queryKey: ["people", t.projectSlug], queryFn: () => api.people(t.projectSlug!), enabled: t.kind === "inquiry" && !!t.projectSlug });
+  const people = peopleQ.data?.people ?? [];
   useEffect(() => setTitle(t.title), [t.title]);
   const open = t.status !== "done" && t.status !== "cancelled";
   const pct = progressOf(t);
@@ -168,35 +169,35 @@ function TaskBody({ t }: { t: TaskDetail }) {
           </div>
           {t.kind === "inquiry" && (
             <div className="flex flex-col gap-2.5 px-4 py-3.5">
-              <div className="flex gap-2">
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <label htmlFor="inq-contact" className="text-[13px] font-semibold" style={hint}>Who to ask</label>
-                  <input id="inq-contact" value={inq.contact} maxLength={120} onChange={(e) => setInq({ ...inq, contact: e.target.value })}
-                    onBlur={() => inq.contact.trim() !== (t.inquiryContact ?? "") && void run(() => api.patch(t.id, { inquiryContact: inq.contact.trim() || null }), "Saved")}
-                    placeholder="Name or company" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-                </span>
-                <span className="flex w-[38%] flex-col gap-1">
-                  <label htmlFor="inq-role" className="text-[13px] font-semibold" style={hint}>Role</label>
-                  <input id="inq-role" value={inq.role} maxLength={60} list="inq-roles" onChange={(e) => setInq({ ...inq, role: e.target.value })}
-                    onBlur={() => inq.role.trim() !== (t.inquiryRole ?? "") && void run(() => api.patch(t.id, { inquiryRole: inq.role.trim() || null }), "Saved")}
-                    placeholder="Technician" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-                  <datalist id="inq-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <label htmlFor="inq-phone" className="text-[13px] font-semibold" style={hint}>Phone / WhatsApp</label>
-                  <input id="inq-phone" value={inq.phone} maxLength={40} inputMode="tel" onChange={(e) => setInq({ ...inq, phone: e.target.value })}
-                    onBlur={() => inq.phone.trim() !== (t.inquiryPhone ?? "") && void run(() => api.patch(t.id, { inquiryPhone: inq.phone.trim() || null }), "Saved")}
-                    placeholder="+966…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <label htmlFor="inq-location" className="text-[13px] font-semibold" style={hint}>Location</label>
-                  <input id="inq-location" value={inq.location} maxLength={200} onChange={(e) => setInq({ ...inq, location: e.target.value })}
-                    onBlur={() => inq.location.trim() !== (t.inquiryLocation ?? "") && void run(() => api.patch(t.id, { inquiryLocation: inq.location.trim() || null }), "Saved")}
-                    placeholder="Site / building / room" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-                </span>
-              </div>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="inq-person" className="text-[13px] font-semibold" style={hint}>Who to ask (from project info)</label>
+                {t.projectSlug ? (
+                  <>
+                    <select id="inq-person" value={t.inquiryPersonId ?? ""}
+                      onChange={(e) => void run(() => api.patch(t.id, { inquiryPersonId: e.target.value || null }), e.target.value ? "Person saved" : "Person cleared")}
+                      className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>
+                      <option value="">No one yet</option>
+                      {people.map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.name}{person.role ? ` · ${person.role}` : ""}{person.location ? ` · ${person.location}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[13px]" style={hint}>
+                      {t.inquiryContact
+                        ? <>{[t.inquiryContact, t.inquiryRole, t.inquiryPhone, t.inquiryLocation].filter(Boolean).join(" · ")} — </>
+                        : people.length === 0 ? "No people in this project yet — " : ""}
+                      <Link to={to(`/project/${t.projectSlug}`)} style={{ color: "var(--tg-link)" }}>edit contact details in Project info</Link>
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[13.5px]" style={hint}>
+                    {t.inquiryContact
+                      ? `${[t.inquiryContact, t.inquiryRole, t.inquiryPhone, t.inquiryLocation].filter(Boolean).join(" · ")} — put this inquiry in a project and the contact moves into that project's info.`
+                      : "Put this inquiry in a project first — people and their contact details live in the project info."}
+                  </span>
+                )}
+              </span>
               <span className="flex flex-col gap-1">
                 <label htmlFor="inq-answer" className="text-[13px] font-semibold" style={hint}>
                   {t.status === "done" ? `Answered${t.inquiryAnsweredAt ? ` · ${new Date(t.inquiryAnsweredAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""} — what you found (kept as the record)` : "What did you find?"}

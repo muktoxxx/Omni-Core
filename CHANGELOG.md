@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.16] — 2026-12-26 · Contact details in project info
+- People now live in **Project info** on each project screen (name,
+  role — technician, engineer… — phone/WhatsApp, location), not inside
+  each inquiry. Add them once per project; an inquiry just picks who to
+  ask, and editing a person updates every inquiry that points at them.
+- Contact details you already typed on inquiries move into the
+  project's info automatically the first time you open Inquiry or the
+  project. Inquiries without a project keep theirs until you put them
+  in a project.
+
 ## [0.9.15] — 2026-12-26 · Inquiry + simpler navigation
 - New Inquiry: things you need to check or ask about later, separate from
   tasks. Add one from the Add button (Task / Inquiry), or tick Inquiry on

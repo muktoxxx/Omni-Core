@@ -182,3 +182,15 @@ Answered = status done + answer record; converting to a task flips the
 kind back and keeps the finding as an update. Undated inquiries are
 excluded from Today/Inbox/Board/Focus/project counts so check-later
 items never crowd task lists; dated ones remind like tasks (meeting).
+
+## Contact details are project info, not inquiry fields (0.9.16)
+Owner correction: who/role/phone/location belong to the project, not to
+each inquiry/topic. People live under `## People` in the project note
+(Markdown source of truth, Obsidian-visible, vault-syncs), indexed into
+`project_people` (migration 0016) for card resolution. An inquiry stores
+only `inquiry_person_id`; the picked person must belong to the inquiry's
+project. Legacy per-inquiry contact columns migrate into `## People`
+(deduped) on first Inquiry/project read, then clear; no-project
+inquiries keep legacy fields until assigned a project. Standalone:
+`people[]` on the local project, same migration in state normalize,
+`## People` in vault export/import.

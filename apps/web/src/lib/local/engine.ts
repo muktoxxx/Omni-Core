@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -58,7 +58,7 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
+export interface LocalProject { id: string; title: string; slug: string; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
 export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
@@ -136,6 +136,21 @@ function normalizeState(raw: unknown): LocalState | null {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = [];
   for (const k of ["plans", "captures", "ink", "attachments"] as const)
     if (!isObj(s[k])) (s as unknown as Record<string, unknown>)[k] = {};
+  for (const proj of s.projects) { if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = []; }
+  // Legacy per-inquiry contact fields move into project info (people).
+  for (const task of s.tasks) {
+    if (task.kind !== "inquiry" || task.inquiryPersonId) continue;
+    if (!(task.inquiryContact || task.inquiryRole || task.inquiryPhone || task.inquiryLocation)) continue;
+    const proj = s.projects.find((x) => x.id === task.projectId || x.slug === task.projectSlug);
+    if (!proj) continue; // no project to hold them yet
+    const fields = { name: task.inquiryContact ?? task.inquiryRole ?? task.inquiryPhone ?? task.inquiryLocation ?? "Project contact",
+      role: task.inquiryRole ?? null, phone: task.inquiryPhone ?? null, location: task.inquiryLocation ?? null };
+    let person = proj.people.find((x) => [x.name, x.role ?? "", x.phone ?? "", x.location ?? ""].join("|").toLowerCase() ===
+      [fields.name, fields.role ?? "", fields.phone ?? "", fields.location ?? ""].join("|").toLowerCase());
+    if (!person) { person = { id: uid("person-"), ...fields }; proj.people.push(person); }
+    task.inquiryPersonId = person.id;
+    task.inquiryContact = task.inquiryRole = task.inquiryPhone = task.inquiryLocation = null;
+  }
   return s;
 }
 let cache: LocalState | null = null;
@@ -198,8 +213,10 @@ const today = () => todayStr(tz());
 /* ---------------- tasks ---------------- */
 function card(t: LocalTask): TaskCard {
   const kids = load().tasks.filter((x) => x.parentTaskId === t.id);
-  return { ...Object.assign({ kind: "task" as const, inquiryContact: null, inquiryRole: null, inquiryPhone: null,
+  const person = t.inquiryPersonId ? load().projects.flatMap((p) => p.people ?? []).find((x) => x.id === t.inquiryPersonId) : undefined;
+  return { ...Object.assign({ kind: "task" as const, inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null,
     inquiryLocation: null, inquiryAnswer: null, inquiryAnsweredAt: null }, t),
+    ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone, inquiryLocation: person.location } : {}),
     sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
     lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
 }
@@ -230,7 +247,7 @@ export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
 function ensureProject(titleOrSlug: string): LocalProject {
   const st = load(); const slug = slugify(titleOrSlug);
   let p = st.projects.find((x) => x.slug === slug);
-  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
   return p;
 }
 function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask> = {}): LocalTask {
@@ -241,7 +258,7 @@ function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask
     id: uid("task-"), title: parsed.cleanTitle, status: "ready", priority: parsed.priority ?? 3,
     dueDate: parsed.dueDate, dueTime: parsed.dueTime, tags: parsed.tags, rolloverCount: 0, remarks: [],
     pinned: false, progress: 0, snoozedUntil: null, recurrence: parsed.recurrence,
-    kind: "task", inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null,
+    kind: "task", inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null,
     inquiryAnswer: null, inquiryAnsweredAt: null,
     anchor: "oc-" + uid().slice(0, 8), noteId: null, projectId: proj?.id ?? null, parentTaskId: null,
     completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null,
@@ -282,6 +299,7 @@ export function vaultFiles(): { path: string; content: string }[] {
   for (const p of st.projects) {
     const tasks = st.tasks.filter((t) => t.projectId === p.id);
     let c = `# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
+    if (p.people?.length) c += `\n## People\n${p.people.map((x) => `- **${x.name}**${x.role ? ` (${x.role})` : ""}${x.phone ? ` · 📞 ${x.phone}` : ""}${x.location ? ` · 📍 ${x.location}` : ""} ^${x.id}`).join("\n")}\n`;
     if (p.ideas.length) c += `\n## Ideas\n${p.ideas.map((i) => `- ${i.topic ? `[${i.topic}] ` : ""}${i.text}${i.pinned ? " 📌" : ""}`).join("\n")}\n`;
     if (p.visits.length) c += `\n## Visit reports\n${p.visits.map((v) => `- ${v.date} · ${v.site}${v.comments ? " — " + v.comments : ""}${v.followUp ? ` (follow-up: ${v.followUp}${v.followUpDue ? " by " + v.followUpDue : ""})` : ""}`).join("\n")}\n`;
     files.push({ path: `projects/${p.slug}.md`, content: c });
@@ -319,6 +337,32 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
     const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
     const proj = projMatch ? ensureProject(projMatch[1]!) : null;
     if (projMatch) projects++;
+    if (proj) { // ## People lines -> project info
+      let inPeople = false;
+      for (const line of f.content.split("\n")) {
+        if (/^#{1,6}\s/.test(line)) { inPeople = /^##\s+People\s*$/i.test(line); continue; }
+        if (!inPeople) continue;
+        const m = line.match(/^\s*[-*+]\s+(.*\S)\s*$/); if (!m || /^\[[ xX/-]\]/.test(m[1]!)) continue;
+        let rest = m[1]!.trim();
+        const anchor = rest.match(/\s\^(person-[a-z0-9]+)\s*$/i);
+        const pid = anchor ? anchor[1]!.toLowerCase() : null;
+        if (anchor) rest = rest.slice(0, anchor.index).trim();
+        const segs = rest.split("·").map((x) => x.trim()).filter(Boolean);
+        const head = segs.shift() ?? "";
+        let phone: string | null = null, location: string | null = null;
+        for (const seg of segs) {
+          if (seg.startsWith("📞")) phone = seg.slice(2).trim() || null;
+          else if (seg.startsWith("📍")) location = seg.slice(2).trim() || null;
+          else if (!location) location = seg;
+        }
+        const rm = head.match(/^(.*?)\s*\(([^)]{1,60})\)\s*$/);
+        const name = (rm ? rm[1]! : head).replace(/\*\*/g, "").trim();
+        if (!name) continue;
+        const person: ProjectPerson = { id: pid ?? uid("person-"), name, role: rm ? rm[2]!.trim() : null, phone, location };
+        const at = proj.people.findIndex((x) => x.id === person.id);
+        if (at >= 0) proj.people[at] = person; else proj.people.push(person);
+      }
+    }
     for (const line of f.content.split("\n")) {
       const m = line.match(/^\s*- \[([ xX])\]\s+(.*)$/);
       if (!m) continue;
@@ -478,7 +522,7 @@ const optText = (v: unknown, field: string, max: number, nullable = true): strin
   return v.trim();
 };
 function validateTaskPatch(b: Body): Partial<LocalTask> {
-  const p = whitelist(b, ["status", "title", "priority", "dueDate", "dueTime", "pinned", "kind", "inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation", "inquiryAnswer"], "task");
+  const p = whitelist(b, ["status", "title", "priority", "dueDate", "dueTime", "pinned", "kind", "inquiryPersonId", "inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation", "inquiryAnswer"], "task");
   const out: Partial<LocalTask> = {};
   if ("status" in p) { if (!TASK_STATUSES.includes(String(p.status))) throw bad(`status must be one of: ${TASK_STATUSES.join(", ")}.`); out.status = p.status as LocalTask["status"]; }
   if ("title" in p) { const title = optText(p.title, "title", 2000, false)?.replace(/\s+/g, " "); if (!title) throw bad("Add a task title — it can't be blank."); out.title = title; }
@@ -487,6 +531,7 @@ function validateTaskPatch(b: Body): Partial<LocalTask> {
   if ("dueTime" in p) { if (p.dueTime !== null && !isRealTime(p.dueTime)) throw bad("dueTime must be HH:mm (24h) or null."); out.dueTime = p.dueTime as string | null; }
   if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
   if ("kind" in p) { if (p.kind !== "task" && p.kind !== "inquiry") throw bad("kind must be task or inquiry."); out.kind = p.kind; }
+  if ("inquiryPersonId" in p) out.inquiryPersonId = optText(p.inquiryPersonId, "inquiryPersonId", 80) || null;
   for (const [k, max] of [["inquiryContact", 120], ["inquiryRole", 60], ["inquiryPhone", 40], ["inquiryLocation", 200], ["inquiryAnswer", 4000]] as const)
     if (k in p) out[k] = optText(p[k], k, max) || null;
   return out;
@@ -496,6 +541,14 @@ function validateIdeaPatch(b: Body): Partial<ProjectIdea> {
   if ("text" in p) { const text = optText(p.text, "text", 2000, false); if (!text) throw bad("Idea text can't be blank."); out.text = text; }
   if ("topic" in p) out.topic = optText(p.topic, "topic", 60) || null;
   if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
+  return out;
+}
+function validatePersonPatch(b: Body): Partial<ProjectPerson> {
+  const p = whitelist(b, ["name", "role", "phone", "location"], "person"); const out: Partial<ProjectPerson> = {};
+  if ("name" in p) { const name = optText(p.name, "name", 120, false); if (!name) throw bad("Add the person's name first."); out.name = name; }
+  if ("role" in p) out.role = optText(p.role, "role", 60) || null;
+  if ("phone" in p) out.phone = optText(p.phone, "phone", 40) || null;
+  if ("location" in p) out.location = optText(p.location, "location", 200) || null;
   return out;
 }
 function validateVisitPatch(b: Body): Partial<ProjectVisit> {
@@ -517,6 +570,27 @@ function validatePlanPatch(b: Body): Partial<LocalPlan> {
   for (const k of ["triggerText", "firstStep", "stopNote", "parkReason"] as const) if (k in p) out[k] = optText(p[k], k, 500);
   if ("parkedUntil" in p) { if (p.parkedUntil !== null && !isRealDate(p.parkedUntil) && Number.isNaN(Date.parse(String(p.parkedUntil)))) throw bad("parkedUntil must be a date (YYYY-MM-DD) or null."); out.parkedUntil = p.parkedUntil as string | null; }
   return out;
+}
+
+/** Legacy contact fields on a task become a person in its project info. */
+function legacyToPerson(task: LocalTask) {
+  const st = load();
+  if (!(task.inquiryContact || task.inquiryRole || task.inquiryPhone || task.inquiryLocation)) return;
+  const proj = st.projects.find((x) => x.id === task.projectId);
+  if (!proj) return;
+  const current = task.inquiryPersonId ? proj.people.find((x) => x.id === task.inquiryPersonId) : undefined;
+  const fields = { name: task.inquiryContact ?? current?.name ?? task.inquiryRole ?? task.inquiryPhone ?? "Project contact",
+    role: task.inquiryRole ?? current?.role ?? null, phone: task.inquiryPhone ?? current?.phone ?? null,
+    location: task.inquiryLocation ?? current?.location ?? null };
+  if (current) Object.assign(current, fields);
+  else { const person = { id: uid("person-"), ...fields }; proj.people.push(person); task.inquiryPersonId = person.id; }
+  task.inquiryContact = task.inquiryRole = task.inquiryPhone = task.inquiryLocation = null;
+}
+function checkPerson(task: LocalTask, personId: string | null | undefined) {
+  if (!personId) return;
+  const proj = load().projects.find((x) => x.id === task.projectId);
+  if (!proj) throw bad("Pick the project first — people live in the project info.");
+  if (!proj.people.some((x) => x.id === personId)) throw bad("That person belongs to a different project. Pick someone from this project's info.");
 }
 
 /* ---------------- router ---------------- */
@@ -648,14 +722,18 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/tasks/many") { const lines = String(b?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
     const extra: Partial<LocalTask> = {};
     if (b?.kind === "inquiry") { extra.kind = "inquiry";
+      if (typeof b.inquiryPersonId === "string" && b.inquiryPersonId) extra.inquiryPersonId = b.inquiryPersonId;
       for (const k of ["inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation"] as const)
         extra[k] = typeof b[k] === "string" && (b[k] as string).trim() ? (b[k] as string).trim().slice(0, 200) : null; }
     const use = extra.kind === "inquiry" ? [lines.join(" ")] : lines;
-    return done({ tasks: use.map((l) => card(createTask(l, b?.projectSlug as string | undefined, extra))) }) as T; }
+    return done({ tasks: use.map((l) => { const task = createTask(l, b?.projectSlug as string | undefined, extra);
+      checkPerson(task, task.inquiryPersonId); if (!task.inquiryPersonId) legacyToPerson(task); save(); return card(task); }) }) as T; }
   if (seg[0] === "tasks" && seg[1]) {
     const task = findTask(seg[1]);
     if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
-    if (method === "PATCH") { const patch = validateTaskPatch(b); Object.assign(task, patch); task.updatedAt = new Date().toISOString();
+    if (method === "PATCH") { const patch = validateTaskPatch(b);
+      if (patch.inquiryPersonId !== undefined) checkPerson(task, patch.inquiryPersonId);
+      Object.assign(task, patch); legacyToPerson(task); task.updatedAt = new Date().toISOString();
       if (patch.dueDate !== undefined) task.snoozedUntil = null; // rescheduling clears snooze (server parity)
       if (task.status === "done" && !task.completedAt) { task.completedAt = new Date().toISOString(); task.progress = 100; }
       if (task.status !== "done") task.completedAt = null;
@@ -679,9 +757,10 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       task.updatedAt = new Date().toISOString(); save(); return done(card(task)) as T; }
     if (seg[2] === "inquiry" && seg[3] === "to-note") {
       if (task.kind !== "inquiry") throw bad("That isn't an inquiry.");
-      const who = [task.inquiryContact, task.inquiryRole ? `(${task.inquiryRole})` : "", task.inquiryPhone ?? ""].filter(Boolean).join(" ");
+      const c = card(task);
+      const who = [c.inquiryContact, c.inquiryRole ? `(${c.inquiryRole})` : "", c.inquiryPhone ?? ""].filter(Boolean).join(" ");
       const content = [`# Inquiry: ${task.title}`, "", task.projectTitle ? `Project: ${task.projectTitle}` : "",
-        who ? `Ask: ${who}` : "", task.inquiryLocation ? `Location: ${task.inquiryLocation}` : "",
+        who ? `Ask: ${who}` : "", c.inquiryLocation ? `Location: ${c.inquiryLocation}` : "",
         task.dueDate ? `When: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "",
         "", "## Question", task.title, "", "## Finding", task.inquiryAnswer ?? "(not answered yet)", ""]
         .filter((l, i, a) => l || a[i - 1]).join("\n");
@@ -761,13 +840,13 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (seg[0] === "projects" && seg[1]) {
     const p = st.projects.find((x) => x.slug === seg[1]); if (!p) throw new ApiError(404, { message: "That project isn't on this device." });
     if (method === "DELETE" && !seg[2]) { const ts = st.tasks.filter((x) => x.projectId === p.id);
-      if (q.get("keepTasks") === "true") ts.forEach((x) => { x.projectId = null; x.projectSlug = null; x.projectTitle = null; });
+      if (q.get("keepTasks") === "true") ts.forEach((x) => { x.projectId = null; x.projectSlug = null; x.projectTitle = null; x.inquiryPersonId = null; });
       else st.tasks = st.tasks.filter((x) => x.projectId !== p.id);
       if (q.get("keepTasks") !== "true") ts.forEach((x) => addTombstone({ kind: "task", id: x.id, anchor: x.anchor ?? undefined }));
       st.projects = st.projects.filter((x) => x.id !== p.id);
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
-    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card) }) as T;
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [] }) as T;
     if (seg[2] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       const openTasks = st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x));
@@ -781,6 +860,17 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.tasks = st.tasks.map((x) => (x.projectId === p.id && x.kind !== "inquiry" && open(x) ? byId.get(order[next++]!)! : x));
       save(); return done({ order }) as T;
     }
+    if (seg[2] === "people" && method === "GET" && !seg[3]) return done({ people: p.people ?? [] }) as T;
+    if (seg[2] === "people" && method === "POST" && !seg[3]) {
+      const v = validatePersonPatch(b); if (!v.name) throw bad("Add the person's name first.");
+      const person: ProjectPerson = { id: uid("person-"), name: v.name, role: v.role ?? null, phone: v.phone ?? null, location: v.location ?? null };
+      p.people.push(person); save(); return done(person) as T; }
+    if (seg[2] === "people" && seg[3]) { const person = p.people.find((x) => x.id === seg[3]);
+      if (!person) throw new ApiError(404, { message: "Person not found." });
+      if (method === "DELETE") { p.people = p.people.filter((x) => x.id !== person.id);
+        st.tasks.forEach((x) => { if (x.inquiryPersonId === person.id) x.inquiryPersonId = null; });
+        save(); return done({ name: person.name }) as T; }
+      Object.assign(person, validatePersonPatch(b)); save(); return done(person) as T; }
     if (seg[2] === "ideas" && seg[3] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       if (order.length !== p.ideas.length || new Set(order).size !== order.length || order.some((id) => !p.ideas.some((x) => x.id === id)))

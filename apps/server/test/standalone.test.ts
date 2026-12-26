@@ -437,7 +437,16 @@ describe("standalone manual order everywhere", () => {
     });
     const inq = tasks[0];
     expect(inq.kind).toBe("inquiry");
-    expect(inq.inquiryRole).toBe("Technician");
+    expect(inq.inquiryRole).toBe("Technician"); // resolved from project info
+    expect(inq.inquiryPersonId).toBeTruthy();
+    const people = (await engine.localReq("GET", "/projects/riyadh-dc/people")).people;
+    expect(people.some((x: any) => x.name === "Ahmed" && x.phone === "+966500000000")).toBe(true);
+    // Picking a person from another project is rejected with a real reason.
+    await engine.localReq("POST", "/projects", { name: "Jeddah DC" });
+    const other = await engine.localReq("POST", "/projects/jeddah-dc/people", { name: "Sara", role: "Engineer" });
+    await expect(engine.localReq("PATCH", `/tasks/${inq.id}`, { inquiryPersonId: other.id })).rejects.toThrow(/HTTP 400/);
+    const edited = await engine.localReq("PATCH", `/projects/riyadh-dc/people/${inq.inquiryPersonId}`, { phone: "+966522222222" });
+    expect(edited.phone).toBe("+966522222222");
     const view = await engine.localReq("GET", "/inquiries");
     expect(view.counts.open).toBeGreaterThanOrEqual(1);
     expect(view.groups.flatMap((g: any) => g.open).map((t: any) => t.id)).toContain(inq.id);

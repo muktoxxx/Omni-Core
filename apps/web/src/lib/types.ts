@@ -7,6 +7,7 @@ export interface Remark { at: string; text: string; source: string }
 export type TaskKind = "task" | "inquiry";
 export interface InquiryFields {
   kind?: TaskKind;
+  inquiryPersonId?: string | null;
   inquiryContact?: string | null;
   inquiryRole?: string | null;
   inquiryPhone?: string | null;
@@ -61,7 +62,8 @@ export interface TodayBoard {
 }
 
 export interface Project { id: string; title: string; slug: string; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
-export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[] }
+export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null; location: string | null }
+export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[] }
 export interface InquiryGroup { projectTitle: string | null; projectSlug: string | null; open: TaskCard[]; answered: TaskCard[] }
 export interface Inquiries { groups: InquiryGroup[]; counts: { open: number; answered: number } }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }

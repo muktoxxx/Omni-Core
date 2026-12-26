@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, Mic, NotebookPen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
+import { Bell, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, MessageCircle, Mic, NotebookPen, Phone, Users, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
-import type { ProjectIdea, ProjectVisit } from "../lib/types";
+import type { ProjectIdea, ProjectPerson, ProjectVisit } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -197,6 +197,7 @@ export function ProjectScreen() {
           <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
         </Group>
       )}
+      <PeopleSection slug={p.slug} />
       <IdeasSection slug={p.slug} />
       <VisitsSection slug={p.slug} />
       {p.doneTasks.length > 0 && (
@@ -242,6 +243,92 @@ export function ProjectScreen() {
   );
 }
 
+
+function PeopleSection({ slug }: { slug: string }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState<ProjectPerson | "new" | null>(null);
+  const [form, setForm] = useState({ name: "", role: "", phone: "", location: "" });
+  const q = useQuery({ queryKey: ["people", slug], queryFn: () => api.people(slug) });
+  const people = q.data?.people ?? [];
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); await refreshAll(); if (ok) toast.show({ text: ok }); }
+    catch (e) { toast.show({ text: errorText(e, "That didn't work. Try again.") }); }
+  };
+  const open = (person: ProjectPerson | "new") => {
+    setEditing(person);
+    setForm(person === "new" ? { name: "", role: "", phone: "", location: "" }
+      : { name: person.name, role: person.role ?? "", phone: person.phone ?? "", location: person.location ?? "" });
+  };
+  const save = () => {
+    if (!form.name.trim() || !editing) return;
+    const body = { name: form.name.trim(), role: form.role.trim() || null, phone: form.phone.trim() || null, location: form.location.trim() || null };
+    const target = editing;
+    setEditing(null);
+    void run(() => target === "new" ? api.addPerson(slug, body) : api.updatePerson(slug, target.id, body),
+      target === "new" ? "Person added to project info" : "Project info updated");
+  };
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  const field = (label: string, key: keyof typeof form, props: Record<string, string> = {}) => (
+    <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <label htmlFor={`person-${key}`} className="text-[13px] font-semibold" style={hint}>{label}</label>
+      <input id={`person-${key}`} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} {...props} />
+    </span>
+  );
+  return (
+    <Group title="Project info — people" help="Contact details live here, in the project info (## People in the project note), not inside each inquiry. An inquiry just picks a person; editing them here fixes every inquiry at once.">
+      <Card>
+        {people.map((person) => {
+          const digits = (person.phone ?? "").replace(/[^\d+]/g, "");
+          return (
+            <div key={person.id} className="flex items-start gap-2 px-4 py-3">
+              <Users size={17} className="mt-0.5 flex-none" style={{ color: "var(--tg-accent)" }} aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[15px] font-semibold leading-snug">{person.name}{person.role ? <span className="font-normal" style={hint}> · {person.role}</span> : null}</span>
+                {(person.phone || person.location) && (
+                  <span className="text-[13.5px]" style={hint}>{[person.phone, person.location].filter(Boolean).join(" · ")}</span>
+                )}
+              </span>
+              {digits && <>
+                <a href={`tel:${digits}`} aria-label={`Call ${person.name}`} className="rounded-full p-1.5" style={{ color: "var(--tg-link)" }}><Phone size={16} aria-hidden /></a>
+                <a href={`https://wa.me/${digits.replace(/^\+/, "")}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${person.name}`} className="rounded-full p-1.5" style={{ color: "var(--tg-link)" }}><MessageCircle size={16} aria-hidden /></a>
+              </>}
+              <button type="button" aria-label={`Edit ${person.name}`} className="rounded-full p-1.5" style={hint} onClick={() => open(person)}><Pencil size={16} /></button>
+              <button type="button" aria-label={`Delete ${person.name}`} className="rounded-full p-1.5" style={hint}
+                onClick={() => void run(() => api.deletePerson(slug, person.id), "Person removed from project info")}><Trash2 size={16} /></button>
+            </div>
+          );
+        })}
+        {q.isError && <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load people.")}</p>}
+        {!q.isError && people.length === 0 && (
+          <p className="m-0 px-4 py-3 text-[14px]" style={hint}>No people yet. Add the technician, engineer or vendor for this project — inquiries pick from here.</p>
+        )}
+        <div className="px-4 py-3">
+          <Button tone="accent" onClick={() => open("new")}><Plus size={16} aria-hidden />Add person</Button>
+        </div>
+      </Card>
+      {editing && (
+        <Sheet title={editing === "new" ? "Add person" : "Edit person"} onClose={() => setEditing(null)}>
+          <div className="flex gap-2">
+            {field("Name or company", "name", { placeholder: "Name or company", maxLength: "120" })}
+            <span className="flex w-[38%] flex-col gap-1">
+              <label htmlFor="person-role" className="text-[13px] font-semibold" style={hint}>Role</label>
+              <input id="person-role" value={form.role} maxLength={60} list="person-roles" placeholder="Technician"
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+              <datalist id="person-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
+            </span>
+          </div>
+          <div className="flex gap-2">
+            {field("Phone / WhatsApp", "phone", { placeholder: "+966…", maxLength: "40", inputMode: "tel", autoComplete: "tel" })}
+            {field("Location", "location", { placeholder: "Site / building / room", maxLength: "200" })}
+          </div>
+          <Button tone="accent" disabled={!form.name.trim()} onClick={save}>{editing === "new" ? "Add to project info" : "Save"}</Button>
+        </Sheet>
+      )}
+    </Group>
+  );
+}
 
 function IdeasSection({ slug }: { slug: string }) {
   const toast = useToast();

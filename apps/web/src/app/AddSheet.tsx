@@ -30,10 +30,7 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
   const navigate = useNavigate();
   const to = useTo();
   const [kind, setKind] = useState<"task" | "inquiry">(initialKind);
-  const [contact, setContact] = useState("");
-  const [role, setRole] = useState("");
-  const [phone, setPhone] = useState("");
-  const [location, setLocation] = useState("");
+  const [personId, setPersonId] = useState("");
   const { tg } = usePlatform();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -42,6 +39,10 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
   const [error, setError] = useState("");
   const today = useQuery({ queryKey: ["today"], queryFn: api.today });
   const sug = useQuery({ queryKey: ["suggest"], queryFn: api.suggest, staleTime: 30_000 });
+  const inquirySlug = project?.slug ?? parsed?.project ?? null;
+  const peopleQ = useQuery({ queryKey: ["people", inquirySlug], queryFn: () => api.people(inquirySlug!), enabled: kind === "inquiry" && !!inquirySlug });
+  const people = peopleQ.data?.people ?? [];
+  useEffect(() => { if (personId && !people.some((x) => x.id === personId)) setPersonId(""); }, [people, personId]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const [pickDate, setPickDate] = useState(false);
   /** Where the cursor goes after a suggestion or chip edits the text (set before the next paint). */
@@ -94,7 +95,7 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
     setSaving(true);
     tg?.MainButton.showProgress();
     try {
-      const extra = kind === "inquiry" ? { kind, inquiryContact: contact.trim() || null, inquiryRole: role.trim() || null, inquiryPhone: phone.trim() || null, inquiryLocation: location.trim() || null } : undefined;
+      const extra = kind === "inquiry" ? { kind, inquiryPersonId: personId || null } : undefined;
       const { tasks } = await api.createMany(text.trim(), project?.slug, extra);
       haptic.ok();
       await refreshAll();
@@ -116,7 +117,7 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
       setSaving(false);
       tg?.MainButton.hideProgress();
     }
-  }, [text, problem, saving, tg, onClose, project, toast, kind, contact, role, phone, location]);
+  }, [text, problem, saving, tg, onClose, project, toast, kind, personId]);
 
   const many = kind === "task" && parsed?.items && parsed.items.length > 1 ? parsed.items : null;
   const addLabel = kind === "inquiry" ? `Save inquiry${project ? ` in ${project.title}` : ""}` : many ? `Add ${many.length} tasks${project ? ` to ${project.title}` : ""}` : project ? `Add to ${project.title}` : "Add task";
@@ -170,27 +171,25 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
 
         {kind === "inquiry" && (
           <div className="flex flex-col gap-2">
-            <div className="flex gap-2">
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <label htmlFor="inq-contact" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Who to ask</label>
-                <input id="inq-contact" value={contact} maxLength={120} onChange={(e) => setContact(e.target.value)} placeholder="Name or company" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-              </span>
-              <span className="flex w-[38%] flex-col gap-1">
-                <label htmlFor="inq-role" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Role</label>
-                <input id="inq-role" value={role} maxLength={60} onChange={(e) => setRole(e.target.value)} placeholder="Technician" list="inq-roles" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-                <datalist id="inq-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <label htmlFor="inq-phone" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Phone / WhatsApp</label>
-                <input id="inq-phone" value={phone} maxLength={40} inputMode="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} placeholder="+966…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <label htmlFor="inq-location" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Location</label>
-                <input id="inq-location" value={location} maxLength={200} onChange={(e) => setLocation(e.target.value)} placeholder="Site / building / room" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-              </span>
-            </div>
+            <span className="flex flex-col gap-1">
+              <label htmlFor="inq-person" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Who to ask (from project info)</label>
+              {inquirySlug ? (
+                <select id="inq-person" value={personId} onChange={(e) => setPersonId(e.target.value)}
+                  className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }}>
+                  <option value="">No one yet</option>
+                  {people.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}{person.role ? ` · ${person.role}` : ""}{person.location ? ` · ${person.location}` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-[13.5px]" style={{ color: "var(--tg-hint)" }}>Add the project first (#project/…) — people and their contact details live in the project info, then you pick who to ask here.</span>
+              )}
+              {inquirySlug && people.length === 0 && !peopleQ.isLoading && (
+                <span className="text-[13.5px]" style={{ color: "var(--tg-hint)" }}>No people in this project yet — add them under Project info on the project screen.</span>
+              )}
+            </span>
             <span className="text-[12.5px]" style={{ color: "var(--tg-hint)" }}>Add a date below if you have a meeting — you'll be reminded then. Without a date it just waits in More → Inquiry.</span>
           </div>
         )}

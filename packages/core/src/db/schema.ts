@@ -20,6 +20,21 @@ export const projects = sqliteTable("projects", {
   createdAt: text("created_at").notNull().default(now),
 });
 
+/** Index of `## People` in the project note (Markdown is the source of truth). */
+export const projectPeople = sqliteTable(
+  "project_people",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    role: text("role"),
+    phone: text("phone"),
+    location: text("location"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("project_people_project_idx").on(t.projectId)],
+);
+
 export const milestones = sqliteTable(
   "milestones",
   {
@@ -56,6 +71,9 @@ export const tasks = sqliteTable(
     /** "task" (default) or "inquiry": something to check/ask later, grouped in More → Inquiry.
      *  An inquiry is answered when status is done; the answer record is kept. */
     kind: text("kind").$type<TaskKind>().notNull().default("task"),
+    /** Person in the project's ## People (project info); contact details live there, not here. */
+    inquiryPersonId: text("inquiry_person_id"),
+    /** Legacy pre-0.9.16 per-inquiry contact fields; migrated into ## People, then cleared. */
     inquiryContact: text("inquiry_contact"),
     /** Technician / Engineer / free text role of the person to ask. */
     inquiryRole: text("inquiry_role"),
@@ -134,6 +152,7 @@ export const remindersLog = sqliteTable(
 );
 
 export type Project = typeof projects.$inferSelect;
+export type ProjectPersonRow = typeof projectPeople.$inferSelect;
 export type Note = typeof notes.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type NewTask = typeof tasks.$inferInsert;

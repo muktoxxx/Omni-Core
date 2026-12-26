@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
 import type { DB } from "../db/client.js";
-import { noteLinks, notes, projects, remindersLog, tasks, type Remark, type Task, type TaskStatus } from "../db/schema.js";
+import { noteLinks, notes, projectPeople, projects, remindersLog, tasks, type Remark, type Task, type TaskStatus } from "../db/schema.js";
 import { evaluateNag, intervalFor, nagStateOf, type NagConfig, type NagState } from "../nag/engine.js";
 import { parseQuickAdd, splitTaskList } from "../markdown/tasks.js";
 import { addDays, todayInTz, zonedToInstant } from "../util/time.js";
@@ -59,6 +59,10 @@ export function toCards(db: DB, rows: Task[], cfg: NagConfig, now = new Date()):
       .all()
       .map((r) => [r.parent!, { done: Number(r.done), total: Number(r.total) }]),
   );
+  const personIds = [...new Set(rows.map((t) => t.inquiryPersonId).filter(Boolean))] as string[];
+  const personMap = new Map(
+    (personIds.length ? db.select().from(projectPeople).where(inArray(projectPeople.id, personIds)).all() : []).map((x) => [x.id, x]),
+  );
   const logs = new Map<string, Date[]>();
   for (const r of db.select({ taskId: remindersLog.taskId, sentAt: remindersLog.sentAt }).from(remindersLog).where(inArray(remindersLog.taskId, ids)).all()) {
     const arr = logs.get(r.taskId) ?? [];
@@ -71,8 +75,12 @@ export function toCards(db: DB, rows: Task[], cfg: NagConfig, now = new Date()):
     const sent = logs.get(t.id) ?? [];
     const last = sent.reduce<Date | null>((a, b) => (!a || b > a ? b : a), null);
     const p = t.projectId ? projectMap.get(t.projectId) : undefined;
+    const person = t.inquiryPersonId ? personMap.get(t.inquiryPersonId) : undefined;
     return {
       ...t,
+      // Contact details come from project info (## People), resolved here;
+      // legacy per-inquiry fields only show until migrated.
+      ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone, inquiryLocation: person.location } : {}),
       projectTitle: p?.title ?? null,
       projectSlug: p?.slug ?? null,
       notePath: t.noteId ? (noteMap.get(t.noteId) ?? null) : null,

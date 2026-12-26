@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { DB } from "../db/client.js";
-import { noteLinks, notes, projects, tasks, type Task } from "../db/schema.js";
+import { noteLinks, notes, projectPeople, projects, tasks, type Task } from "../db/schema.js";
+import { parsePeople } from "../tasks/people.js";
 import { parseNote, splitLines, type ParsedNote, type ParsedTask } from "../markdown/parse.js";
 import { appendAnchor, reconcileStatus, removeAnchor } from "../markdown/tasks.js";
 import { anchorId, sha256, slugify, uuid } from "../util/hash.js";
@@ -222,6 +223,16 @@ export class VaultIndexer {
       // --- project from frontmatter ---
       const fmProject = typeof parsed.frontmatter.project === "string" ? parsed.frontmatter.project : undefined;
       const noteProjectId = fmProject ? ensureProject(tx, fmProject) : null;
+
+      // --- project people (## People in the project note) ---
+      if (noteProjectId) {
+        tx.delete(projectPeople).where(eq(projectPeople.projectId, noteProjectId)).run();
+        parsePeople(raw).forEach((person, i) => {
+          tx.insert(projectPeople).values({ ...person, projectId: noteProjectId, sortOrder: i })
+            .onConflictDoUpdate({ target: projectPeople.id, set: { projectId: noteProjectId, name: person.name, role: person.role, phone: person.phone, location: person.location, sortOrder: i } })
+            .run();
+        });
+      }
 
       // --- tasks ---
       const idByOrdinal = new Map<number, string>();

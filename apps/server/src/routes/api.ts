@@ -130,6 +130,7 @@ const CreateTask = z.object({
   projectSlug: z.string().max(80).optional(),
   status: Status.optional(),
   kind: InquiryKind.optional(),
+  inquiryPersonId: z.string().max(80).nullable().optional(),
   inquiryContact: z.string().max(120).nullable().optional(),
   inquiryRole: z.string().max(60).nullable().optional(),
   inquiryPhone: z.string().max(40).nullable().optional(),
@@ -145,6 +146,7 @@ const PatchTask = z
     dueTime: Time.nullable(),
     pinned: z.boolean(),
     kind: InquiryKind,
+    inquiryPersonId: z.string().max(80).nullable(),
     inquiryContact: z.string().max(120).nullable(),
     inquiryRole: z.string().max(60).nullable(),
     inquiryPhone: z.string().max(40).nullable(),
@@ -527,7 +529,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return upcoming(db, nag(), days);
     });
     api.get("/inbox", async () => inbox(db, nag()));
-    api.get("/inquiries", async () => inquiries(db, nag()));
+    api.get("/inquiries", async () => { await ctx.tasks.migrateLegacyInquiryContacts(); return inquiries(db, nag()); });
     api.get("/board", async () => board(db, nag()));
     // Drag-reorder any manual task list (board column, today group, upcoming
     // day, agenda, focus, inbox). Scope is allow-listed; ids must exist.
@@ -597,6 +599,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.get<{ Params: { slug: string } }>("/projects/:slug", async (req, reply) => {
       const p = db.select().from(projects).where(eq(projects.slug, req.params.slug)).get();
       if (!p) return notFound(reply);
+      const people = await ctx.tasks.listPeople(p.slug);
       const rows = listTasks(db, { projectSlug: p.slug, limit: 2000, manualOrder: true }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
       const cards = toCards(db, rows, nag());
       return {
@@ -604,6 +607,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         openTasks: cards.filter((t) => t.kind === "task" && t.status !== "done"),
         doneTasks: cards.filter((t) => t.kind === "task" && t.status === "done").slice(0, 30),
         inquiries: cards.filter((t) => t.kind === "inquiry" && t.status !== "done"),
+        people,
       };
     });
 
@@ -613,6 +617,22 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.post<{ Params: { slug: string } }>("/projects/:slug/reorder", async (req) =>
       ctx.tasks.reorderProjectTasks(req.params.slug, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
     );
+
+    // --- project people (## People in the project note = project info)
+    const PersonBody = z.object({
+      name: z.string().trim().min(1).max(120),
+      role: z.string().trim().max(60).nullish(),
+      phone: z.string().trim().max(40).nullish(),
+      location: z.string().trim().max(200).nullish(),
+    });
+    api.get<{ Params: { slug: string } }>("/projects/:slug/people", async (req) =>
+      ({ people: await ctx.tasks.listPeople(req.params.slug) }));
+    api.post<{ Params: { slug: string } }>("/projects/:slug/people", async (req, reply) =>
+      reply.status(201).send(await ctx.tasks.addPerson(req.params.slug, PersonBody.parse(req.body))));
+    api.patch<{ Params: { slug: string; id: string } }>("/projects/:slug/people/:id", async (req) =>
+      ctx.tasks.updatePerson(req.params.slug, req.params.id, PersonBody.partial().parse(req.body)));
+    api.delete<{ Params: { slug: string; id: string } }>("/projects/:slug/people/:id", async (req) =>
+      ctx.tasks.deletePerson(req.params.slug, req.params.id));
 
     // --- project ideas (## Ideas in the project note)
     const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });
