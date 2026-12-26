@@ -66,6 +66,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
   const { db, config } = app;
   const tz = config.TIMEZONE;
+  const knownProjects = () => db.select({ slug: projects.slug, title: projects.title }).from(projects).all();
   /** chat id → what the next plain message answers (set by a prompt like "What needs doing?"). */
   const waiting = new Map<number, Waiting & { at: number; prompt: number }>();
 
@@ -150,7 +151,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
   const draftCard = (id: string, d: Draft, mode: "main" | "time" | "project" = "main") => {
     const lines = [
       ...(d.items
-        ? [`📝 <b>${d.items.length} new tasks</b>`, ...d.items.map((t, i) => `${i + 1}. ${esc(parseQuickAdd(t, tz).title)}`)]
+        ? [`📝 <b>${d.items.length} new tasks</b>`, ...d.items.map((t, i) => `${i + 1}. ${esc(parseQuickAdd(t, tz, new Date(), knownProjects()).title)}`)]
         : ["📝 <b>New task</b>", `<b>${esc(d.title)}</b>`]),
       "",
       `📅 ${dayLabel(d.date)}${d.time ? ` · ⏰ ${d.time}` : ""}`,
@@ -190,9 +191,10 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
 
   const startDraft = async (ctx: Context, raw: string, projectId?: string) => {
     const items = splitTaskList(raw);
-    const meta = parseQuickAdd(items.length > 1 ? items[0]! : raw, tz);
+    const meta = parseQuickAdd(items.length > 1 ? items[0]! : raw, tz, new Date(), knownProjects());
     if (!meta.title) return ctx.reply("That task has no title. Try again with ➕ New task.");
-    const proj = projectId ? db.select().from(projects).where(eq(projects.id, projectId)).get() : undefined;
+    const proj = projectId ? db.select().from(projects).where(eq(projects.id, projectId)).get()
+      : meta.projectSlug ? db.select().from(projects).where(eq(projects.slug, meta.projectSlug)).get() : undefined;
     const many = items.length > 1;
     const d: Draft = {
       raw,
@@ -202,7 +204,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
       time: many ? undefined : meta.dueTime,
       priority: many ? 4 : meta.priority ?? 4,
       projectId: proj?.id,
-      projectTitle: proj?.title,
+      projectTitle: proj?.title ?? meta.projectTitle,
     };
     const id = randomBytes(6).toString("hex");
     db.$client.prepare("DELETE FROM ai_pending WHERE kind = 'draft' AND created_at < ?").run(new Date(Date.now() - DRAFT_TTL_MS).toISOString());
@@ -219,7 +221,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
       // A list: the card's choices fill in what each item didn't say itself.
       const made: Task[] = [];
       for (const raw of d.items) {
-        const meta = parseQuickAdd(raw, tz);
+        const meta = parseQuickAdd(raw, tz, new Date(), knownProjects());
         const typed = meta.tags.some((t) => t.startsWith("project/"));
         let t = await app.tasks.create({ text: raw, notePath: typed ? undefined : projectNote, projectSlug: proj && !projectNote && !typed ? proj.slug : undefined });
         const patch: TaskPatch = {};
@@ -233,7 +235,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
       const { text, keyboard } = formatTasksCreated(made);
       return void (await show(ctx, `${text}${proj ? `\n📁 ${esc(proj.title)}` : ""}`, keyboard));
     }
-    const meta = parseQuickAdd(d.raw, tz);
+    const meta = parseQuickAdd(d.raw, tz, new Date(), knownProjects());
     const typedProject = meta.tags.some((t) => t.startsWith("project/"));
     let t = await app.tasks.create({ text: d.raw, notePath: projectNote, projectSlug: proj && !projectNote && !typedProject ? proj.slug : undefined });
     const patch: TaskPatch = {};
@@ -366,7 +368,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
     await ctx.answerCallbackQuery();
     await prompt(ctx, { kind: "task", projectId: ctx.match![1] }, "➕ What needs doing in this project?", "e.g. Order patch cables");
   });
-  bot.callbackQuery(/^pjc:([a-z0-9-]+)$/, async (ctx) => {
+  bot.callbackQuery(/^pjc:(.+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     await newProject(ctx, ctx.match![1]!);
   });
@@ -445,14 +447,25 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
         }
       }
     }
-    const tag = text.match(/^#project\/([a-z0-9][a-z0-9-]*)$/i);
+    const tag = text.match(/^#project\/(?:"([^"]+)"|'([^']+)'|([\p{L}\p{N}][\p{L}\p{N} _/-]*))$/iu);
     if (tag) {
-      const slug = tag[1]!.toLowerCase();
+      const name = (tag[1] ?? tag[2] ?? tag[3]!).trim();
+      const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
       const p = db.select().from(projects).where(eq(projects.slug, slug)).get();
       if (p) return (await openProject(ctx, p.id), true);
-      await ctx.reply(`There's no project <b>${esc(slug)}</b> yet.`, {
+      // Telegram callback data caps at 64 bytes: never truncate the name into the
+      // Create button (that would silently create a shortened project). Long names
+      // go through the new-project prompt, which takes the full name as plain text.
+      if (Buffer.byteLength(`pjc:${name}`) > 64) {
+        await ctx.reply(
+          `There's no project <b>${esc(name)}</b> yet. That name is too long for a Create button, so it has <b>not</b> been shortened or created — open 📁 Projects and create it there with its full name, or use a shorter name.`,
+          { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📁 Projects", "m:proj").text("✖ No", "m:menu") },
+        );
+        return true;
+      }
+      await ctx.reply(`There's no project <b>${esc(name)}</b> yet.`, {
         parse_mode: "HTML",
-        reply_markup: new InlineKeyboard().text(`➕ Create “${clip(slug, 24)}”`, `pjc:${slug.slice(0, 50)}`).text("✖ No", "m:menu"),
+        reply_markup: new InlineKeyboard().text(`➕ Create “${clip(name, 24)}”`, `pjc:${name}`).text("✖ No", "m:menu"),
       });
       return true;
     }

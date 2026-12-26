@@ -33,6 +33,53 @@ describe("standalone local engine", () => {
     expect(detail.status).toBe("done");
   });
 
+  it("spaced project names in quick-add (existing, quoted new, underscore)", async () => {
+    await engine.localReq("POST", "/projects", { name: "harbor view" });
+    const preview = await engine.localReq("POST", "/parse", { text: "#project/harbor view" });
+    expect(preview).toMatchObject({ title: "", project: "harbor-view", projectTitle: "harbor view" });
+    const t = await engine.localReq("POST", "/tasks", { text: "Call supplier #project/harbor view" });
+    expect(t).toMatchObject({ title: "Call supplier", projectSlug: "harbor-view", projectTitle: "harbor view" });
+    const u = await engine.localReq("POST", "/tasks", { text: "Email quote #project/harbor_view" });
+    expect(u).toMatchObject({ title: "Email quote", projectSlug: "harbor-view" });
+    const q = await engine.localReq("POST", "/tasks", { text: 'Site visit #project/"new site office"' });
+    expect(q).toMatchObject({ title: "Site visit", projectSlug: "new-site-office", projectTitle: "new site office" });
+    // Slug collision: hyphen/underscore variants are the same project,
+    // never a duplicate, and the original spaced title is kept.
+    await engine.localReq("POST", "/projects", { name: "harbor-view" });
+    await engine.localReq("POST", "/projects", { name: "harbor_view" });
+    const hv = engine.snapshot().projects.filter((p: any) => p.slug === "harbor-view");
+    expect(hv).toHaveLength(1);
+    expect(hv[0].title).toBe("harbor view");
+    // Empty/unterminated quotes assign no project and invent none.
+    const before = engine.snapshot().projects.length;
+    const e = await engine.localReq("POST", "/tasks", { text: 'Email quote #project/""' });
+    expect(e.title).toBe("Email quote");
+    expect(e.projectSlug ?? null).toBeNull();
+    const un = await engine.localReq("POST", "/parse", { text: 'Call #project/"harbor view' });
+    expect(un).toMatchObject({ title: "Call harbor view", project: null });
+    expect(engine.snapshot().projects).toHaveLength(before);
+    // Edit preserves the spaced project.
+    const edited = await engine.localReq("PATCH", `/tasks/${t.id}`, { title: "Call supplier about the view" });
+    expect(edited).toMatchObject({ title: "Call supplier about the view", projectSlug: "harbor-view" });
+    // Standalone quoted-create syncs by slug: the vault file is
+    // projects/<slug>.md (the server's project identity), and a snapshot
+    // carrying the same slug under a different id merges into the one
+    // existing project instead of duplicating it.
+    const file = engine.vaultFiles().find((f: any) => f.path === "projects/new-site-office.md");
+    expect(file).toBeTruthy();
+    expect(file.content).toContain("# new site office");
+    const remote = engine.snapshot();
+    const rp = remote.projects.find((p: any) => p.slug === "new-site-office");
+    rp.id = "proj-from-server";
+    sync.mergeSnapshot(remote);
+    expect(engine.snapshot().projects.filter((p: any) => p.slug === "new-site-office")).toHaveLength(1);
+    // Vault import of a spaced project's file merges by slug path too:
+    // re-importing the exported file creates no second project.
+    const countBefore = engine.snapshot().projects.length;
+    engine.importVaultFiles([file]);
+    expect(engine.snapshot().projects).toHaveLength(countBefore);
+  });
+
   it("rejects a tag-only task with a human message", async () => {
     await expect(engine.localReq("POST", "/tasks", { text: "#only-a-tag" })).rejects.toMatchObject({ status: 400 });
   });
@@ -361,8 +408,8 @@ describe("standalone engine/sync hardening", () => {
         days: { "2026-12-16": 8 }, prayers: {}, qadaCleared: {} }],
       health: [{ day: "2026-12-16", source: "health-connect", steps: 9000, sleepHours: 7,
         updatedAt: "2026-12-16T20:00:00.000Z" }],
-      prefs: { name: "Sabbir", pausedUntil: null },
-      settings: { name: "Sabbir", timezone: "Asia/Riyadh", quietHours: "22:00-06:00", theme: "dark",
+      prefs: { name: "mukto", pausedUntil: null },
+      settings: { name: "mukto", timezone: "Asia/Riyadh", quietHours: "22:00-06:00", theme: "dark",
         accent: "violet", apiToken: "should-never-import", clientSecret: "nope" },
       ai: { baseUrl: "http://192.168.1.10:11434", model: "qwen3:4b-instruct", apiKey: "secret-key" },
       drive: { clientId: "abc.apps.googleusercontent.com", clientSecret: "drive-secret" },
@@ -373,7 +420,7 @@ describe("standalone engine/sync hardening", () => {
     expect(st.habits.find((h: any) => h.id === "hab-prayer").qadaCleared.fajr).toBe(2);
     expect(st.habits.find((h: any) => h.id === "hab-prayer").config.lat).toBe(21.4);
     expect(st.health[0].steps).toBe(9000);
-    expect(st.prefs.name).toBe("Sabbir"); expect(st.prefs.theme).toBe("dark");
+    expect(st.prefs.name).toBe("mukto"); expect(st.prefs.theme).toBe("dark");
     expect(st.settings.QUIET_HOURS).toBe("22:00-06:00");
     expect(st.ai.baseUrl).toContain("192.168.1.10"); expect(st.ai.apiKey).toBe("");
     expect(JSON.stringify(st)).not.toContain("secret-key");
@@ -433,14 +480,14 @@ describe("standalone manual order everywhere", () => {
   it("inquiry: grouped by project, answered record, convert to task/note", async () => {
     const { tasks } = await engine.localReq("POST", "/tasks/many", {
       text: "Check generator fuel", projectSlug: "riyadh-dc", kind: "inquiry",
-      inquiryContact: "Ahmed", inquiryRole: "Technician", inquiryPhone: "+966500000000", inquiryLocation: "Yard",
+      inquiryContact: "Harbor", inquiryRole: "Technician", inquiryPhone: "+966500000000", inquiryLocation: "Yard",
     });
     const inq = tasks[0];
     expect(inq.kind).toBe("inquiry");
     expect(inq.inquiryRole).toBe("Technician"); // resolved from project info
     expect(inq.inquiryPersonId).toBeTruthy();
     const people = (await engine.localReq("GET", "/projects/riyadh-dc/people")).people;
-    expect(people.some((x: any) => x.name === "Ahmed" && x.phone === "+966500000000" && !("location" in x))).toBe(true);
+    expect(people.some((x: any) => x.name === "Harbor" && x.phone === "+966500000000" && !("location" in x))).toBe(true);
     // Legacy inquiry location became the project location; maps URL round-trips.
     expect(await engine.localReq("GET", "/projects/riyadh-dc/location")).toEqual({ label: "Yard", url: null });
     expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Yard gate", url: "https://maps.app.goo.gl/example" }))

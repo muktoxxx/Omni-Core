@@ -7,7 +7,8 @@
  * first and validates its answer into the same shape; this parser is the fallback and the
  * safety net, so capture always works offline.
  */
-import { singleLine } from "../markdown/tasks.js";
+import { resolveProjectTag, singleLine } from "../markdown/tasks.js";
+import { slugify } from "../util/hash.js";
 import { addDays, isRealDate, localTimeHHMM, todayInTz } from "../util/time.js";
 
 export type CaptureActionKind = "task" | "reminder" | "project" | "note" | "log";
@@ -259,7 +260,9 @@ export function understandCapture(text: string, opts: UnderstandOptions): Unders
   const projects = opts.projects ?? [];
   const actions: CaptureAction[] = [];
 
-  for (const segment of splitSegments(input)) {
+  for (const rawSegment of splitSegments(input)) {
+    // Spaced/quoted project names resolve first, so "view" never leaks into the title.
+    const segment = resolveProjectTag(rawSegment, projects).text;
     const tags = [...segment.matchAll(/(?:^|\s)#([\p{L}\p{N}_/-]+)/gu)].map((m) => m[1]!).filter((t) => !t.startsWith("project/"));
     let work = segment.replace(/(?:^|\s)#[\p{L}\p{N}_/-]+/gu, " ");
 
@@ -276,7 +279,11 @@ export function understandCapture(text: string, opts: UnderstandOptions): Unders
     let projectSlug: string | undefined;
     let projectName: string | undefined;
     const tagProj = segment.match(/#project\/([\p{L}\p{N}_/-]+)/u);
-    if (tagProj) projectSlug = tagProj[1];
+    if (tagProj) {
+      projectSlug = slugify(tagProj[1]!);
+      const hit = projects.find((p) => p.slug === projectSlug);
+      if (!hit && resolveProjectTag(rawSegment, projects).projectTitle) projectName = resolveProjectTag(rawSegment, projects).projectTitle;
+    }
     const known = [...projects].sort((a, b) => b.title.length - a.title.length)
       .find((p) => p.title.length >= 3 && work.toLowerCase().includes(p.title.toLowerCase()));
     if (!projectSlug && known) {

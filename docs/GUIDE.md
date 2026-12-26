@@ -114,7 +114,7 @@ It's **one app**: the same screens, words and colours on the web and in Telegram
 
 **Delete & undo**: deleting a task removes its line (and its steps) from the note; *Undo* puts it back exactly, for 15 minutes. A deleted note or project note goes to the vault's `.trash/` folder, which Obsidian shows too.
 
-The quick-add box understands `!p1`, `@tomorrow 10:00`, `#tag` and `#project/slug`, suggests them as you type and previews them as chips.
+The quick-add box understands `!p1`, `@tomorrow 10:00`, `#tag` and `#project/slug`, suggests them as you type and previews them as chips. Project names with spaces work too: `#project/harbor view` (existing project), `#project/harbor-view` or `#project/harbor_view`, and `#project/"new site office"` to create a new spaced project with its full name.
 
 **Ink drawings**: open a note and tap **Draw** to sketch with a stylus (pressure and tilt shape the line; **Pen only** ignores touch so your palm does not draw). Pen, highlighter, eraser, colours, sizes, undo and clear are in the toolbar. Saving puts a picture plus the editable strokes in `assets/ink/` in your vault and embeds the picture in the note, so Obsidian shows it too; **Edit ink** under the picture reopens the same drawing.
 

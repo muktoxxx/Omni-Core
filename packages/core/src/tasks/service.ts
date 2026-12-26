@@ -339,10 +339,16 @@ export class TaskService {
 
   /** Create a task by writing it into a note, then indexing — the file stays the source of truth. */
   async create(input: CreateTaskInput): Promise<Task> {
-    const meta = parseQuickAdd(input.text, this.timeZone);
+    const knownProjects = this.db.select({ slug: projects.slug, title: projects.title }).from(projects).all();
+    const meta = parseQuickAdd(input.text, this.timeZone, new Date(), knownProjects);
     if (!meta.title) throw new ValidationError("Add a task title — tags like #project/personal, dates and priorities only set details, they are not a task by themselves.");
     if (meta.dueDate && !isRealDate(meta.dueDate)) throw new ValidationError(`"${meta.dueDate}" is not a real calendar date`);
     if (meta.dueTime && !isRealTime(meta.dueTime)) throw new ValidationError(`"${meta.dueTime}" is not a real time (use HH:mm)`);
+    // A quoted new spaced name (#project/"harbor view") creates the project
+    // with its full name, so it is never silently truncated to one word.
+    if (meta.projectSlug && meta.projectTitle && !knownProjects.some((p) => p.slug === meta.projectSlug)) {
+      await this.createProject(meta.projectTitle);
+    }
     const today = todayInTz(this.timeZone);
     if (input.inquiryPersonId) {
       const slug = input.projectSlug ?? meta.tags.find((t) => t.startsWith("project/"))?.slice("project/".length);

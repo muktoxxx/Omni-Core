@@ -21,6 +21,12 @@ describe("quick-add suggestions (Mini App)", () => {
     expect(ins("#home")).toEqual(["#project/home-lab", "#homelab", "#project/home"]);
     expect(suggestFor("#project/garden", ctx).map((s) => s.label)).toEqual(["New project “garden”"]);
   });
+  it("spaced project names keep suggesting and create quoted", () => {
+    const spaced = { ...ctx, projects: [...ctx.projects, { slug: "harbor-view", title: "harbor view" }] };
+    expect(suggestFor("#project/harbor vi", spaced).map((x) => x.insert)).toContain("#project/harbor-view");
+    expect(suggestFor("#project/harbor_vi", spaced).map((x) => x.insert)).toContain("#project/harbor-view");
+    expect(suggestFor("#project/new site", ctx)[0]).toMatchObject({ label: "New project “new site”", insert: '#project/"new site"' });
+  });
   it("numbers → times; every → repeats; plain words → nothing", () => {
     expect(ins("9")).toEqual(["09:00", "09:30", "21:00", "21:30"]);
     expect(ins("18:3")).toEqual(["18:30"]);

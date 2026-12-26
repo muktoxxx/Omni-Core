@@ -548,7 +548,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       reorderHabits(ctx, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
     );
     api.get("/search", async (req) => search(db, z.object({ q: z.string().max(200) }).parse(req.query).q, nag()));
-    api.post("/parse", async (req) => parsePreview(Text(2000).parse(req.body).text, config.TIMEZONE));
+    api.post("/parse", async (req) => parsePreview(Text(2000).parse(req.body).text, config.TIMEZONE, new Date(), db.select({ slug: projects.slug, title: projects.title }).from(projects).all()));
     api.get("/config", async () => ({
       timezone: config.TIMEZONE,
       nag: { intervals: config.NAG_INTERVALS, quietHours: config.NAG_QUIET_HOURS, defaultDueTime: config.NAG_DEFAULT_DUE_TIME },

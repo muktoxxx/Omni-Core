@@ -238,13 +238,45 @@ const open = (t: LocalTask) => t.status !== "done" && t.status !== "cancelled";
 const byDue = (a: LocalTask, b: LocalTask) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority;
 
 export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
-  let s = " " + text.trim() + " ";
-  const tags = [...s.matchAll(/#([\w/-]+)/g)].map((m) => m[1]!);
-  s = s.replace(/#[\w/-]+/g, " ");
+  // Spaced project names (server parity): #project/"harbor view" quoted,
+  // #project/harbor view when that project exists (longest match, title
+  // words after it stay), #project/harbor_view / harbor-view as the slug.
+  const known = load().projects;
+  let projectTitle: string | null = null;
+  let resolved = text.replace(/(^|\s)#project\/(?:"([^"]*)"|'([^']*)')(?=\s|$|[.,!?;:)\]}])/giu, (m, sp: string, dq?: string, sq?: string) => {
+    const name = (dq ?? sq ?? "").trim();
+    // Empty/punctuation-only quotes assign no project (core parity); the
+    // local slugify fallback would otherwise invent a "project" project.
+    if (!/[\p{L}\p{N}]/u.test(name)) return sp;
+    projectTitle = known.find((p) => p.slug === slugify(name))?.title ?? name;
+    return `${sp}#project/${slugify(name)}`;
+  });
+  // Unterminated/malformed quote: strip marker + opening quote, words stay
+  // in the title, no project assigned (core parity).
+  resolved = resolved.replace(/(^|\s)#project\/["']/giu, "$1");
+  resolved = resolved.replace(/(^|\s)#project\/([\p{L}\p{N}_/-]+)((?:\s+[\p{L}\p{N}_-]+){0,5})/giu,
+    (m, sp: string, first: string, rest: string) => {
+      const words = [first, ...rest.trim().split(/\s+/).filter(Boolean)];
+      for (let k = words.length; k >= 1; k--) {
+        const hit = known.find((p) => p.slug === slugify(words.slice(0, k).join(" ")) || slugify(p.title) === slugify(words.slice(0, k).join(" ")));
+        if (hit) { projectTitle = hit.title; const tail = words.slice(k).join(" "); return `${sp}#project/${hit.slug}${tail ? ` ${tail}` : ""}`; }
+      }
+      if (words.length >= 2) {
+        const typed = slugify(words.join(" "));
+        const hits = known.filter((p) => p.slug.startsWith(typed) && p.slug !== typed);
+        if (hits.length === 1) { projectTitle = hits[0]!.title; return `${sp}#project/${hits[0]!.slug}`; }
+      }
+      return `${sp}#project/${slugify(first)}${rest}`;
+    });
+  let s = " " + resolved.trim() + " ";
+  const allTags = [...s.matchAll(/#([\p{L}\p{N}_/-]+)/gu)].map((m) => m[1]!);
+  const tags = allTags.filter((t) => !t.startsWith("project/"));
+  s = s.replace(/#[\p{L}\p{N}_/-]+/gu, " ");
   let priority: number | null = null;
   const pm = s.match(/!p([1-4])\b/i); if (pm) { priority = Number(pm[1]); s = s.replace(pm[0], " "); }
-  let project: string | null = null;
-  const pr = s.match(/\B@([\w-]+)/); if (pr) { project = pr[1] ?? null; s = s.replace(pr[0], " "); }
+  let project: string | null = allTags.find((t) => t.startsWith("project/"))?.slice("project/".length) || null;
+  if (project && !projectTitle) projectTitle = known.find((p) => p.slug === project)?.title ?? null;
+  if (!project) { const pr = s.match(/\B@([\w-]+)/); if (pr && !/^(today|tomorrow)$/i.test(pr[1]!)) { project = pr[1] ?? null; s = s.replace(pr[0], " "); } }
   let dueDate: string | null = null, dueTime: string | null = null, recurrence: string | null = null;
   const iso = s.match(/\b(20\d\d-\d\d-\d\d)(?:[T ](\d{1,2}:\d{2}))?\b/);
   if (iso) { dueDate = iso[1] ?? null; dueTime = iso[2] ?? null; s = s.replace(iso[0], " "); }
@@ -255,7 +287,7 @@ export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
   const rec = s.match(/\bevery\s+(day|weekday|week|month)\b/i);
   if (rec) { recurrence = `every ${rec[1]!.toLowerCase()}`; s = s.replace(rec[0], " "); }
   const cleanTitle = s.replace(/\s+/g, " ").trim();
-  return { title: cleanTitle, cleanTitle, priority, dueDate, dueTime, recurrence, project, tags };
+  return { title: cleanTitle, cleanTitle, priority, dueDate, dueTime, recurrence, project, projectTitle, tags };
 }
 
 function ensureProject(titleOrSlug: string): LocalProject {
@@ -297,7 +329,7 @@ function absorbLocation(proj: LocalProject, values: (string | null | undefined)[
 function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask> = {}): LocalTask {
   const st = load(); const parsed = parseTaskText(text);
   if (!parsed.cleanTitle) throw new ApiError(400, { message: "Add a task title — a project or tag alone isn't a task." });
-  const proj = projectSlug ? ensureProject(projectSlug) : parsed.project ? ensureProject(parsed.project) : null;
+  const proj = projectSlug ? ensureProject(projectSlug) : parsed.project ? ensureProject(parsed.projectTitle ?? parsed.project) : null;
   const t: LocalTask = {
     id: uid("task-"), title: parsed.cleanTitle, status: "ready", priority: parsed.priority ?? 3,
     dueDate: parsed.dueDate, dueTime: parsed.dueTime, tags: parsed.tags, rolloverCount: 0, remarks: [],

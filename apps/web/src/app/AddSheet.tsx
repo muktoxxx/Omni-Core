@@ -21,8 +21,9 @@ import { DatePickerDialog, Sheet, useToast } from "./ui";
 /** The word right before the cursor ("" after a space). */
 function wordAt(text: string, caret: number) {
   const before = text.slice(0, caret);
-  // "every w…" is one phrase, so "every week" can be finished in place.
-  const m = before.match(/(?:^|\s)(every \S*)$/i) ?? before.match(/(\S+)$/);
+  // "every w…" and "#project/harbor vi…" are one phrase, so spaced project
+  // names keep their suggestions instead of dying at the first space.
+  const m = before.match(/(?:^|\s)(every \S*)$/i) ?? before.match(/(?:^|\s)(#project\/[\p{L}\p{N}_/-]*(?:\s[\p{L}\p{N}_-]*){0,3})$/iu) ?? before.match(/(\S+)$/);
   return m ? { word: m[1]!, start: caret - m[1]!.length } : { word: "", start: caret };
 }
 
@@ -129,7 +130,7 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
         parsed.dueDate && today.data ? { k: "date", v: `${dayLabel(parsed.dueDate, today.data.date)}${parsed.dueTime ? ` · ${parsed.dueTime}` : ""}` } : null,
         parsed.priority && parsed.priority < 4 ? { k: "pri", v: ["", "Urgent", "High", "Medium"][parsed.priority]! } : null,
         parsed.recurrence ? { k: "rep", v: `🔁 ${parsed.recurrence}` } : null,
-        project ? { k: "proj", v: project.title } : parsed.project ? { k: "proj", v: parsed.project } : null,
+        project ? { k: "proj", v: project.title } : parsed.project ? { k: "proj", v: parsed.projectTitle ?? parsed.project } : null,
         ...parsed.tags.filter((t) => !t.startsWith("project/")).map((t) => ({ k: `t${t}`, v: `#${t}` })),
       ].filter((c): c is { k: string; v: string } => !!c)
     : [];

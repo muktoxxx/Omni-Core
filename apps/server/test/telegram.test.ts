@@ -1,4 +1,4 @@
-import { runNagTick, tasks } from "@omnicore/core";
+import { projects, runNagTick, tasks } from "@omnicore/core";
 import { eq } from "drizzle-orm";
 import type { Update } from "grammy/types";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -255,6 +255,36 @@ describe("telegram buttons", () => {
     // a lone #project/emo now opens it
     await h.send("#project/emo");
     expect(h.last("sendMessage").payload.text).toContain("📁 emo");
+  });
+
+  it("a too-long project name is never truncated into the Create button", async () => {
+    // 61 chars: "pjc:" + name would exceed Telegram's 64-byte callback cap.
+    const long = "a".repeat(61);
+    await h.send(`#project/${long}`);
+    const msg = h.last("sendMessage");
+    expect(msg.payload.text).toContain("too long for a Create button");
+    expect(msg.payload.text).toContain("not</b> been shortened or created");
+    expect(buttons(msg).some((b) => b.callback_data?.startsWith("pjc:"))).toBe(false);
+    expect(h.ctx.db.select().from(projects).all()).toHaveLength(0);
+
+    // Same guard on /project <name>.
+    await h.send(`/project ${long}`);
+    const msg2 = h.last("sendMessage");
+    expect(msg2.payload.text).toContain("too long for a Create button");
+    expect(buttons(msg2).some((b) => b.callback_data?.startsWith("pjc:"))).toBe(false);
+    expect(h.ctx.db.select().from(projects).all()).toHaveLength(0);
+
+    // Multibyte: 31 Arabic chars = 62 bytes + "pjc:" > 64, though only 31 chars.
+    await h.send(`#project/${"ب".repeat(31)}`);
+    expect(h.last("sendMessage").payload.text).toContain("too long for a Create button");
+    expect(buttons(h.last("sendMessage")).some((b) => b.callback_data?.startsWith("pjc:"))).toBe(false);
+
+    // Exactly at the cap (60 chars + "pjc:" = 64 bytes) still creates in full.
+    const exact = "b".repeat(60);
+    await h.send(`#project/${exact}`);
+    expect(data(h.last("sendMessage"), "Create")).toBe(`pjc:${exact}`);
+    await h.tap(`pjc:${exact}`);
+    expect(h.vaultFile(`projects/${exact}.md`)).toContain(`project: "${exact}"`);
   });
 
   it("search from the menu; a prompt doesn't swallow commands", async () => {

@@ -149,7 +149,16 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
       .from(projects)
       .where(or(eq(projects.slug, slugify(q)), sql`lower(${projects.title}) like ${`%${q.toLowerCase()}%`}`))
       .get();
-    if (!p) return html(ctx, `No project matching <b>${esc(q)}</b>.`, { reply_markup: new InlineKeyboard().text(`➕ Create “${q.slice(0, 24)}”`, `pjc:${slugify(q).slice(0, 50)}`).text("📁 All projects", "m:proj") });
+    if (!p) {
+      // Same 64-byte callback cap as the lone #project/name flow: refuse rather
+      // than truncate the slug into a silently shortened project.
+      const slug = slugify(q);
+      if (Buffer.byteLength(`pjc:${slug}`) > 64)
+        return html(ctx, `No project matching <b>${esc(q)}</b>. That name is too long for a Create button, so it has <b>not</b> been shortened or created — create it from 📁 Projects with its full name, or use a shorter name.`, {
+          reply_markup: new InlineKeyboard().text("📁 All projects", "m:proj"),
+        });
+      return html(ctx, `No project matching <b>${esc(q)}</b>.`, { reply_markup: new InlineKeyboard().text(`➕ Create “${q.slice(0, 24)}”`, `pjc:${slug}`).text("📁 All projects", "m:proj") });
+    }
     await menus.openProject(ctx, p.id);
   });
 

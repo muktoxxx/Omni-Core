@@ -1,4 +1,5 @@
 import type { TaskStatus } from "../db/schema.js";
+import { slugify } from "../util/hash.js";
 import { addDays, ISO_DATE_RE, todayInTz } from "../util/time.js";
 
 /**
@@ -57,8 +58,14 @@ export function reconcileStatus(fromFile: TaskStatus, inDb: TaskStatus | undefin
   return fromFile;
 }
 
+export interface KnownProject { slug: string; title: string }
+
 export interface TaskMeta {
   title: string;
+  /** Slug from a #project/… token, normalised (spaces/underscores → hyphens). */
+  projectSlug?: string;
+  /** Full project name when known (existing project or quoted new name). */
+  projectTitle?: string;
   priority?: number;
   dueDate?: string;
   dueTime?: string;
@@ -68,9 +75,70 @@ export interface TaskMeta {
   doneDate?: string;
 }
 
+
+/**
+ * Normalise a #project/… token so spaced project names work in quick-add:
+ *   #project/"harbor view"   quoted — existing or brand-new spaced name
+ *   #project/harbor view     unquoted — consumed only when the words together
+ *                            name an existing project (longest match wins, so
+ *                            title words after it stay in the title)
+ *   #project/harbor_view     underscores normalise to the slug's hyphens
+ *   #project/harbor-view     already a slug, unchanged
+ * Returns the rewritten text plus the full name when it is known. An unknown
+ * unquoted name is never silently extended: only its first word is the
+ * project, exactly as before. Longest match wins, so with both "harbor" and
+ * "harbor view" existing, "#project/harbor view …" is the spaced project
+ * (quote the one-word name or reword to mean the other). A unique
+ * mid-typing prefix ("#project/harbor vi") resolves to that one project in
+ * preview and on save alike; quote it ("#project/\"harbor vi\"") to create
+ * the literal partial name instead. Slug is identity: space, hyphen and
+ * underscore forms are the same project and cannot coexist as distinct
+ * projects. Empty quotes are dropped; an unterminated or malformed quote
+ * (including a quote inside the name) assigns no project and keeps the
+ * words in the title — never an empty or concatenated slug.
+ */
+export function resolveProjectTag(input: string, projects: KnownProject[] = []): { text: string; projectTitle?: string } {
+  let projectTitle: string | undefined;
+  let text = input.replace(/(^|\s)#project\/(?:"([^"]*)"|'([^']*)')(?=\s|$|[.,!?;:)\]}])/giu, (m, sp: string, dq?: string, sq?: string) => {
+    const name = (dq ?? sq ?? "").trim();
+    const slug = slugify(name);
+    if (!slug) return sp;
+    projectTitle = projects.find((p) => p.slug === slug || slugify(p.title) === slug)?.title ?? name;
+    return `${sp}#project/${slug}`;
+  });
+  // Unterminated/malformed quoted token left over: strip the marker and the
+  // opening quote only, so the words stay visible in the title.
+  text = text.replace(/(^|\s)#project\/["']/giu, "$1");
+  text = text.replace(/(^|\s)#project\/([\p{L}\p{N}_/-]+)((?:\s+[\p{L}\p{N}_-]+){0,5})/giu,
+    (m, sp: string, first: string, rest: string) => {
+      const words = [first, ...rest.trim().split(/\s+/).filter(Boolean)];
+      for (let k = words.length; k >= 1; k--) {
+        const cand = slugify(words.slice(0, k).join(" "));
+        const hit = projects.find((p) => p.slug === cand || slugify(p.title) === cand);
+        if (hit) {
+          projectTitle = hit.title;
+          const tail = words.slice(k).join(" ");
+          return `${sp}#project/${hit.slug}${tail ? ` ${tail}` : ""}`;
+        }
+      }
+      // Still typing the spaced name ("#project/harbor vi"): when the words
+      // so far are a prefix of exactly one known spaced project, preview and
+      // save already mean that project instead of leaking "vi" to the title.
+      if (words.length >= 2) {
+        const typed = slugify(words.join(" "));
+        const hits = projects.filter((p) => p.slug.startsWith(typed) && p.slug !== typed);
+        if (hits.length === 1) { projectTitle = hits[0]!.title; return `${sp}#project/${hits[0]!.slug}`; }
+      }
+      const slug = slugify(first);
+      return slug ? `${sp}#project/${slug}${rest}` : m;
+    });
+  return { text, projectTitle };
+}
+
 /** Extracts inline metadata from the text portion of a task line. */
-export function parseTaskText(text: string): TaskMeta {
-  let rest = text;
+export function parseTaskText(text: string, projects: KnownProject[] = []): TaskMeta {
+  const resolved = resolveProjectTag(text, projects);
+  let rest = resolved.text;
   let anchor: string | undefined;
   const a = rest.match(ANCHOR_RE);
   if (a) {
@@ -103,9 +171,12 @@ export function parseTaskText(text: string): TaskMeta {
     recurrence = rc[1]!.trim().toLowerCase();
     rest = rest.replace(RECUR_RE, " ");
   }
-  const tags = [...rest.matchAll(TAG_RE)].map((m) => m[1]!);
+  // A bare "#project/" (hand-written line, malformed quote) is not a project:
+  // never let an empty slug reach the indexer, which would create it.
+  const tags = [...rest.matchAll(TAG_RE)].map((m) => m[1]!).filter((t) => t !== "project/");
   const title = rest.replace(TAG_RE, " ").replace(/\s+/g, " ").trim();
-  return { title, priority, dueDate, dueTime, tags, anchor, recurrence, doneDate };
+  const projectSlug = tags.find((t) => t.startsWith("project/"))?.slice("project/".length) || undefined;
+  return { title, projectSlug, projectTitle: resolved.projectTitle, priority, dueDate, dueTime, tags, anchor, recurrence, doneDate };
 }
 
 /** Replace only the checkbox character, leaving every other byte of the line untouched. */
@@ -127,13 +198,13 @@ export function appendAnchor(line: string, anchor: string): string {
  *   "Call ISP @tomorrow 14:30"
  * Relative dates are resolved here so the file always stores an absolute date.
  */
-export function parseQuickAdd(input: string, timeZone: string, now = new Date()): TaskMeta {
+export function parseQuickAdd(input: string, timeZone: string, now = new Date(), projects: KnownProject[] = []): TaskMeta {
   const today = todayInTz(timeZone, now);
   const resolved = input
     .replace(/(^|\s)@today\b/i, `$1📅 ${today}`)
     .replace(/(^|\s)@tomorrow\b/i, `$1📅 ${addDays(today, 1)}`)
     .replace(/(^|\s)@\+(\d{1,3})d\b/i, (_m, sp: string, n: string) => `${sp}📅 ${addDays(today, Number(n))}`);
-  const meta = parseTaskText(resolved);
+  const meta = parseTaskText(resolved, projects);
   if (meta.dueDate && !ISO_DATE_RE.test(meta.dueDate)) meta.dueDate = undefined;
   return meta;
 }

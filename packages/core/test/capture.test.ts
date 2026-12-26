@@ -27,6 +27,25 @@ describe("capture parser (no AI, no keys)", () => {
     expect(a!.tags).toContain("infra");
   });
 
+  it("spaced project tag does not leak into the title", () => {
+    const spaced = { ...opts, projects: [{ slug: "harbor-view", title: "harbor view" }] };
+    const [a] = understandCapture("Call supplier #project/harbor view", spaced).actions;
+    expect(a).toMatchObject({ projectSlug: "harbor-view" });
+    expect(a!.title.toLowerCase()).toContain("call supplier");
+    expect(a!.title.toLowerCase()).not.toContain("view");
+    const [b] = understandCapture('Call supplier #project/"new site office"', spaced).actions;
+    expect(b).toMatchObject({ projectSlug: "new-site-office", projectName: "new site office" });
+    // Voice/capture punctuation around the tag does not break it.
+    const [c] = understandCapture('Call supplier #project/"new site office".', spaced).actions;
+    expect(c).toMatchObject({ projectSlug: "new-site-office", projectName: "new site office" });
+    expect(c!.title.toLowerCase()).toContain("call supplier");
+    const [d] = understandCapture("Call supplier, #project/harbor view, tomorrow!", spaced).actions;
+    expect(d).toMatchObject({ projectSlug: "harbor-view", dueDate: "2026-12-13" });
+    expect(d!.title.toLowerCase()).not.toContain("view");
+    const [e] = understandCapture('Remind me tomorrow to call supplier #project/"new site office"!', spaced).actions;
+    expect(e).toMatchObject({ kind: "reminder", projectSlug: "new-site-office", projectName: "new site office" });
+  });
+
   it("names a new project instead of inventing a slug", () => {
     const [a] = one("Buy paint for project Kitchen Renovation tomorrow");
     expect(a!.projectName).toBe("Kitchen Renovation");

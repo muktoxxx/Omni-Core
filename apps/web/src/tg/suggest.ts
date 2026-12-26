@@ -42,12 +42,16 @@ export function suggestFor(word: string, ctx: { today: string; projects: { slug:
   if (w.startsWith("#")) {
     const q = w.slice(1).replace(/^project\/?/, "");
     const asProject = w.startsWith("#project/") || w === "#p" || w === "#pr" || "#project".startsWith(w);
+    const qSlug = q.replace(/[^\p{L}\p{N}]+/gu, "-");
     const projects = ctx.projects
-      .filter((p) => !q || p.slug.includes(q) || p.title.toLowerCase().includes(q))
+      .filter((p) => !q || p.slug.includes(qSlug) || p.title.toLowerCase().includes(q))
       .map((p) => ({ label: p.title, hint: "project", insert: `#project/${p.slug}` }));
     const tags = asProject && w.startsWith("#project/") ? [] : ctx.tags.filter((t) => !q || t.toLowerCase().startsWith(q)).map((t) => ({ label: `#${t}`, hint: "tag", insert: `#${t}` }));
-    const slug = q.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-    const fresh = slug && !ctx.projects.some((p) => p.slug === slug) ? [{ label: `New project “${slug}”`, hint: "create", insert: `#project/${slug}` }] : [];
+    const slug = qSlug.replace(/^-+|-+$/g, "");
+    const spaced = q.trim().includes(" ");
+    const fresh = slug && !(spaced && projects.length > 0) && !ctx.projects.some((p) => p.slug === slug)
+      ? [{ label: `New project “${spaced ? q.trim() : slug}”`, hint: "create", insert: spaced ? `#project/"${q.trim()}"` : `#project/${slug}` }]
+      : [];
     return [...projects, ...tags, ...fresh].slice(0, 12);
   }
   const time = w.match(/^(\d{1,2})(?::(\d{0,2}))?$/);

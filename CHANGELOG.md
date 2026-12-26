@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.18] — 2026-12-26 · Project names with spaces in quick-add
+- Project names with spaces now work in quick-add. For a project that
+  already exists, type `#project/harbor view` and the whole name is
+  taken as the project — the second word no longer becomes the task
+  title. The hyphen and underscore forms (`#project/harbor-view`,
+  `#project/harbor_view`) match the same project, suggestions keep
+  showing while you type the spaced name, and the preview chip shows
+  the full project name.
+- A brand-new spaced project can be created from quick-add with quotes:
+  `#project/"new site office"`. It is created with its full name, never
+  silently shortened to one word.
+
 ## [0.9.17] — 2026-12-26 · Location belongs to the project
 - Location is no longer a field on a person. Each project now has its
   own location in **Project info — location**: paste the maps share

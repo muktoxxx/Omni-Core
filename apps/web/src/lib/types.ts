@@ -85,7 +85,7 @@ export interface NoteDetail extends NoteListItem {
   outgoing: { title: string; heading: string | null; targetId: string | null }[];
   tasks: TaskCard[];
 }
-export interface Parsed { title: string; priority: number | null; dueDate: string | null; dueTime: string | null; recurrence: string | null; project: string | null; tags: string[]; items?: string[] | null }
+export interface Parsed { title: string; priority: number | null; dueDate: string | null; dueTime: string | null; recurrence: string | null; project: string | null; projectTitle?: string | null; tags: string[]; items?: string[] | null }
 export interface GraphData { nodes: { id: string; title: string; path: string; orphan: boolean }[]; edges: { source: string; target: string }[]; dangling: { source: string; targetTitle: string }[] }
 
 export interface AiStatus {
