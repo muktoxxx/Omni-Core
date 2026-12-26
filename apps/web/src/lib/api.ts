@@ -336,7 +336,11 @@ export const api = {
     return "downloaded" as const;
   },
   suggest: () => req<{ projects: { slug: string; title: string }[]; tags: string[] }>("GET", "/suggest"),
-  createMany: (text: string, projectSlug?: string) => req<{ tasks: TaskCard[] }>("POST", "/tasks/many", projectSlug ? { text, projectSlug } : { text }),
+  createMany: (text: string, projectSlug?: string, extra?: Record<string, unknown>) => req<{ tasks: TaskCard[] }>("POST", "/tasks/many", { text, ...(projectSlug ? { projectSlug } : {}), ...(extra ?? {}) }),
+  inquiries: () => req<import("./types").Inquiries>("GET", "/inquiries"),
+  answerInquiry: (id: string, text: string) => req<TaskCard>("POST", `/tasks/${encodeURIComponent(id)}/inquiry/answer`, { text }),
+  inquiryToTask: (id: string) => req<TaskCard>("POST", `/tasks/${encodeURIComponent(id)}/inquiry/to-task`),
+  inquiryToNote: (id: string) => req<{ task: TaskCard; path: string }>("POST", `/tasks/${encodeURIComponent(id)}/inquiry/to-note`),
   createIn: (text: string, projectSlug?: string) => req<TaskCard>("POST", "/tasks", projectSlug ? { text, projectSlug } : { text }),
   notes: () => req<NoteListItem[]>("GET", "/notes"),
   note: (id: string) => req<NoteDetail>("GET", `/notes/${encodeURIComponent(id)}`),

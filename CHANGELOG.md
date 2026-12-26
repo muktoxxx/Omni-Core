@@ -3,6 +3,22 @@
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 
+## [0.9.15] — 2026-12-26 · Inquiry + simpler navigation
+- New Inquiry: things you need to check or ask about later, separate from
+  tasks. Add one from the Add button (Task / Inquiry), or tick Inquiry on
+  any task. Each inquiry can carry who to ask, their role (technician,
+  engineer…), phone/WhatsApp, location, project, and a date/time for a
+  meeting reminder. More → Inquiry shows every project's inquiries in
+  one place, grouped by project, with call/WhatsApp shortcuts.
+- Answer an inquiry with what you found; the record stays under
+  "answered". From there, make it a task (the finding is kept as an
+  update) or save it as a note.
+- Simpler, more professional navigation: bottom bar is now Today ·
+  Projects · Add · Notes · More. Upcoming, Agenda, Triage and Review
+  live as tabs inside Today; Board and Map as tabs inside Notes; Voice
+  is in the Add sheet; Habits, Focus and Notifications live in More.
+  Nothing was removed — old links still open the same screens.
+
 ## [0.9.14] — 2026-12-25 · Neomorphism with contrast
 - The neomorphic look gets its contrast back: a deeper base with cards
   lifted above it, stronger dual shadows, and darker secondary text in

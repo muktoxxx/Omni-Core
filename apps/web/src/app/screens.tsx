@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, BookOpen, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, LayoutGrid, Lightbulb, ListChecks, MapPin, Mic, MoonStar, Network, NotebookPen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
+import { Bell, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, Mic, NotebookPen, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
@@ -45,7 +45,7 @@ export function TodayScreen() {
           <button type="button" onClick={() => navigate(to("/capture"))} className="flex flex-none items-center gap-1.5 rounded-[16px] px-3.5 py-2.5 text-[14.5px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>
             <Mic size={16} aria-hidden />Voice
           </button>
-          <button type="button" onClick={() => navigate(to("/agenda"))} className="flex-none rounded-[16px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Agenda</button>
+          <button type="button" onClick={() => navigate(to("/inquiry"))} className="flex-none rounded-[16px] px-3 py-2.5 text-[14px] font-semibold" style={{ background: "var(--tg-chip)" }}>Inquiry</button>
         </div>
       </div>
       {(() => { const next = d.later.find((t) => t.dueTime); return next ? (
@@ -145,7 +145,7 @@ export function ProjectsScreen() {
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[16px] font-semibold">{p.title}</span>
                   <span className="text-[13.5px]" style={{ color: p.overdue || p.blocked ? "var(--tg-warn)" : "var(--tg-hint)" }}>
-                    {p.total ? [`${p.done} of ${p.total} done`, p.overdue ? `${p.overdue} late` : "", p.blocked ? `${p.blocked} waiting` : "", p.dueToday ? `${p.dueToday} today` : ""].filter(Boolean).join(" · ") : "No tasks yet"}
+                    {p.total ? [`${p.done} of ${p.total} done`, p.overdue ? `${p.overdue} late` : "", p.blocked ? `${p.blocked} waiting` : "", p.dueToday ? `${p.dueToday} today` : "", p.inquiryCount ? `${p.inquiryCount} inquiry` : ""].filter(Boolean).join(" · ") : p.inquiryCount ? `${p.inquiryCount} inquiry to check` : "No tasks yet"}
                   </span>
                 </span>
                 <ChevronRight size={16} style={hint} aria-hidden />
@@ -191,6 +191,11 @@ export function ProjectScreen() {
         </Group>
       ) : (
         <Empty title={p.total ? "All done here" : "No tasks yet"} text={p.total ? "Nice. Add the next thing when it comes up." : "Add the first one with the button below."} />
+      )}
+      {!!p.inquiries?.length && (
+        <Group title="Inquiry — to check" help="Questions for this project. Answer one and the finding stays as a record; see all projects together in More → Inquiry.">
+          <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
+        </Group>
       )}
       <IdeasSection slug={p.slug} />
       <VisitsSection slug={p.slug} />
@@ -555,21 +560,14 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
  * screen and the phone bottom-bar More sheet so nothing is reachable
  * in one and lost in the other. */
 export const MORE_GROUPS: [string, [string, string, string, typeof Sun][]][] = [
-  ["Plan", [
-    ["/projects", "Projects", "Your projects, ideas and site visits", FolderOpen],
-    ["/capture", "Voice & quick add", "Say it — tasks, reminders, projects and notes, checked by you first", Mic],
-    ["/agenda", "Agenda", "Your week at a glance", CalendarDays],
+  ["Check & daily", [
+    ["/inquiry", "Inquiry", "Things to check or ask later, grouped by project", HelpCircle],
+    ["/habits", "Habits", "Daily streaks and prayer times", Flame],
     ["/focus", "Focus", "Today's top 3 and a focus timer", Target],
-    ["/habits", "Habits", "Daily streaks", Flame],
-    ["/triage", "Overdue triage", "Clear the backlog in a few taps", ListChecks],
-    ["/review", "Daily review", "Done today, still open, tomorrow's first things", MoonStar],
   ]],
-  ["Knowledge", [
-    ["/notes", "Notes", "Your Markdown notes (the same files Obsidian sees)", BookOpen],
-    ["/notes/daily", "Today's note", "Everything you sent today, and the daily summaries", NotebookPen],
+  ["Find", [
     ["/search", "Search", "Find tasks and notes, or ask a question about them", Search],
-    ["/board", "Board", "All tasks as columns: To do, Doing, Waiting, Done", LayoutGrid],
-    ["/map", "Map", "How your notes link to each other", Network],
+    ["/notes/daily", "Today's note", "Everything you sent today, and the daily summaries", NotebookPen],
   ]],
   ["System", [
     ["/notifications", "Notifications", "Due, overdue, upcoming, and this device's alerts", Bell],

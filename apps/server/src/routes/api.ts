@@ -8,6 +8,7 @@ import {
   board,
   graph,
   inbox,
+  inquiries,
   listTasks,
   ORDER_SCOPE_RE,
   saveTaskOrder,
@@ -122,11 +123,17 @@ const TaskQuery = z.object({
   limit: z.coerce.number().int().min(1).max(2000).optional(),
 });
 
+const InquiryKind = z.enum(["task", "inquiry"]);
 const CreateTask = z.object({
   text: z.string().trim().min(1).max(2000),
   notePath: VaultPath.optional(),
   projectSlug: z.string().max(80).optional(),
   status: Status.optional(),
+  kind: InquiryKind.optional(),
+  inquiryContact: z.string().max(120).nullable().optional(),
+  inquiryRole: z.string().max(60).nullable().optional(),
+  inquiryPhone: z.string().max(40).nullable().optional(),
+  inquiryLocation: z.string().max(200).nullable().optional(),
 });
 
 const PatchTask = z
@@ -137,6 +144,12 @@ const PatchTask = z
     dueDate: IsoDate.nullable(),
     dueTime: Time.nullable(),
     pinned: z.boolean(),
+    kind: InquiryKind,
+    inquiryContact: z.string().max(120).nullable(),
+    inquiryRole: z.string().max(60).nullable(),
+    inquiryPhone: z.string().max(40).nullable(),
+    inquiryLocation: z.string().max(200).nullable(),
+    inquiryAnswer: z.string().max(4000).nullable(),
   })
   .partial()
   .refine((p) => Object.keys(p).length > 0, "Empty patch");
@@ -514,6 +527,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return upcoming(db, nag(), days);
     });
     api.get("/inbox", async () => inbox(db, nag()));
+    api.get("/inquiries", async () => inquiries(db, nag()));
     api.get("/board", async () => board(db, nag()));
     // Drag-reorder any manual task list (board column, today group, upcoming
     // day, agenda, focus, inbox). Scope is allow-listed; ids must exist.
@@ -556,6 +570,15 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     });
     api.delete<{ Params: { id: string } }>("/tasks/:id", async (req) => ctx.tasks.delete(req.params.id));
     api.post("/undo", async (req) => ctx.tasks.restore(z.object({ token: z.string().min(8).max(64) }).parse(req.body).token));
+    api.post<{ Params: { id: string } }>("/tasks/:id/inquiry/answer", async (req) =>
+      ctx.tasks.answerInquiry(req.params.id, Text(4000).parse(req.body).text),
+    );
+    api.post<{ Params: { id: string } }>("/tasks/:id/inquiry/to-task", async (req) =>
+      ctx.tasks.convertInquiryToTask(req.params.id),
+    );
+    api.post<{ Params: { id: string } }>("/tasks/:id/inquiry/to-note", async (req) =>
+      ctx.tasks.convertInquiryToNote(req.params.id),
+    );
     api.post<{ Params: { id: string } }>("/tasks/:id/remarks", async (req) =>
       ctx.tasks.addRemark(req.params.id, Text(4000).parse(req.body).text, req.session?.k === "tg" ? "telegram" : "web"),
     );
@@ -578,8 +601,9 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const cards = toCards(db, rows, nag());
       return {
         ...projectStats(db, nag()).find((x) => x.slug === p.slug),
-        openTasks: cards.filter((t) => t.status !== "done"),
-        doneTasks: cards.filter((t) => t.status === "done").slice(0, 30),
+        openTasks: cards.filter((t) => t.kind === "task" && t.status !== "done"),
+        doneTasks: cards.filter((t) => t.kind === "task" && t.status === "done").slice(0, 30),
+        inquiries: cards.filter((t) => t.kind === "inquiry" && t.status !== "done"),
       };
     });
 

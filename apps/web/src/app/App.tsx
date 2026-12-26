@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, HelpCircle as InquiryIcon, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../lib/api";
@@ -12,6 +12,7 @@ import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
 import { MORE_GROUPS, MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
 import { TaskScreen } from "./TaskScreen";
+import { InquiryScreen } from "./InquiryScreen";
 import { hint, Logo, Sheet, ToastHost } from "./ui";
 
 // Heavy routes load on first visit, not in the first paint bundle.
@@ -21,6 +22,32 @@ const Graph = lazy(() => import("../web/Graph").then((m) => ({ default: m.Graph 
 const Notes = lazy(() => import("../web/Notes").then((m) => ({ default: m.Notes })));
 const CaptureScreen = lazy(() => import("./CaptureScreen").then((m) => ({ default: m.CaptureScreen })));
 const SettingsScreen = lazy(() => import("./SettingsScreen").then((m) => ({ default: m.SettingsScreen })));
+
+/** Merged destinations as one segmented row (professional declutter, 2026-12-26):
+ *  Today holds Upcoming/Agenda/Triage/Review; Notes holds Board/Map.
+ *  Old routes stay as the tab targets, so deep links/widgets keep working. */
+function Tabs({ items }: { items: [string, string][] }) {
+  const to = useTo();
+  const { base } = usePlatform();
+  const loc = useLocation();
+  const path = loc.pathname.slice(base.length) || "/";
+  return (
+    <nav aria-label="Views" className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 pt-3">
+      {items.map(([dest, label]) => {
+        const on = dest === "/" ? path === "/" : path === dest || (dest === "/notes" && path.startsWith("/notes"));
+        return (
+          <NavLink key={dest} to={to(dest)} aria-current={on ? "page" : undefined}
+            className="flex min-h-10 flex-none items-center rounded-full px-3.5 text-[13.5px] font-semibold"
+            style={on ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+            {label}
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+}
+const TodayTabs = () => <Tabs items={[["/", "Today"], ["/upcoming", "Upcoming"], ["/agenda", "Agenda"], ["/triage", "Triage"], ["/review", "Review"]]} />;
+const NotesTabs = () => <Tabs items={[["/notes", "Notes"], ["/board", "Board"], ["/map", "Map"]]} />;
 
 function ScreenFallback() {
   return (
@@ -35,7 +62,7 @@ function ScreenFallback() {
 /**
  * The one app: same screens and words on the web and in Telegram.
  *   wide browser   → sidebar + content
- *   phone/Telegram → bottom bar (Today · Upcoming · Add · Notes · More)
+ *   phone/Telegram → bottom bar (Today · Projects · Add · Notes · More)
  * The screen's main action is Telegram's big button in the Mini App, or a button at the bottom here.
  */
 export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
@@ -116,9 +143,9 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
   const content = (
     <Suspense fallback={<ScreenFallback />}>
     <Routes>
-      <Route index element={<TodayScreen />} />
+      <Route index element={<><TodayTabs /><TodayScreen /></>} />
       <Route path="today" element={<Navigate to={to("/")} replace />} />
-      <Route path="upcoming" element={<UpcomingScreen />} />
+      <Route path="upcoming" element={<><TodayTabs /><UpcomingScreen /></>} />
       <Route path="projects" element={<ProjectsScreen />} />
       <Route path="project/:slug" element={<ProjectScreen />} />
       <Route path="task/:id" element={<TaskScreen />} />
@@ -126,15 +153,16 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       <Route path="settings" element={<SettingsScreen />} />
       <Route path="help" element={<HelpScreen />} />
       <Route path="notes/daily" element={<DailyScreen />} />
-      <Route path="notes/:id?" element={<Page title="Notes" icon={<NotebookPen size={24} />} flush><Notes /></Page>} />
-      <Route path="board" element={<Page title="Board" icon={<LayoutGrid size={24} />} sub="Drag a card to change it. Tap one to open it."><Board /></Page>} />
-      <Route path="map" element={<Page title="Map" icon={<Network size={24} />} sub="Your notes and the links between them."><Graph /></Page>} />
+      <Route path="notes/:id?" element={<><NotesTabs /><Page title="Notes" icon={<NotebookPen size={24} />} flush><Notes /></Page></>} />
+      <Route path="board" element={<><NotesTabs /><Page title="Board" icon={<LayoutGrid size={24} />} sub="Drag a card to change it. Tap one to open it."><Board /></Page></>} />
+      <Route path="map" element={<><NotesTabs /><Page title="Map" icon={<Network size={24} />} sub="Your notes and the links between them."><Graph /></Page></>} />
       <Route path="search" element={<SearchScreen />} />
       <Route path="capture" element={<CaptureScreen />} />
-      <Route path="agenda" element={<AgendaScreen />} />
+      <Route path="agenda" element={<><TodayTabs /><AgendaScreen /></>} />
       <Route path="focus" element={<FocusScreen />} />
-      <Route path="triage" element={<TriageScreen />} />
-      <Route path="review" element={<ReviewScreen />} />
+      <Route path="triage" element={<><TodayTabs /><TriageScreen /></>} />
+      <Route path="review" element={<><TodayTabs /><ReviewScreen /></>} />
+      <Route path="inquiry" element={<InquiryScreen />} />
       <Route path="habits" element={<HabitsScreen />} />
       <Route path="notifications" element={<NotificationsScreen />} />
       {/* old addresses */}
@@ -247,7 +275,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
   const loc = useLocation();
   const keyboard = useKeyboardOpen();
   const path = loc.pathname.slice(base.length) || "/";
-  const active = path === "/" ? "/" : path.startsWith("/upcoming") ? "/upcoming" : path.startsWith("/notes") ? "/notes" : "/more";
+  const active = ["/", "/upcoming", "/agenda", "/triage", "/review"].includes(path) ? "/" : path.startsWith("/project") ? "/projects" : path.startsWith("/notes") || path === "/board" || path === "/map" ? "/notes" : "/more";
   const item = (dest: string, label: string, Icon: typeof Sun) => {
     const on = active === dest;
     return (
@@ -264,7 +292,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
     <nav aria-label="Main" aria-hidden={keyboard || undefined} className={`fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom,0px)] transition-transform duration-150 ${keyboard ? "pointer-events-none translate-y-full" : ""}`} style={{ background: "var(--tg-bg)", boxShadow: "0 -6px 14px var(--neo-dark)" }}>
       <div className="mx-auto grid max-w-[560px] grid-cols-5">
         {item("/", "Today", Sun)}
-        {item("/upcoming", "Upcoming", CalendarDays)}
+        {item("/projects", "Projects", FolderOpen)}
         <button type="button" onClick={onAdd} aria-label="New task" className="flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 pb-1">
           <span className="-mt-4 flex h-12 w-12 items-center justify-center rounded-full shadow-md" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)", boxShadow: "0 4px 14px rgba(0,0,0,.25), 0 0 0 3px var(--tg-section)" }}>
             <Plus size={24} strokeWidth={2.4} aria-hidden />
@@ -339,9 +367,8 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
         {([
-          ["Main", [["/", "Today", Sun, n], ["/upcoming", "Upcoming", CalendarDays], ["/projects", "Projects", FolderOpen], ["/capture", "Voice & quick add", Mic]]],
-          ["Daily", [["/agenda", "Agenda", CalendarDays], ["/focus", "Focus", Target], ["/notifications", "Notifications", Bell], ["/habits", "Habits", Flame], ["/review", "Daily review", MoonStar], ["/triage", "Overdue triage", ListChecks]]],
-          ["Workspace", [["/notes", "Notes", NotebookPen], ["/board", "Board", LayoutGrid], ["/map", "Map", Network]]],
+          ["Main", [["/", "Today", Sun, n], ["/projects", "Projects", FolderOpen], ["/notes", "Notes", NotebookPen]]],
+          ["More", [["/inquiry", "Inquiry", InquiryIcon], ["/habits", "Habits", Flame], ["/focus", "Focus", Target], ["/notifications", "Notifications", Bell]]],
         ] as [string, [string, string, typeof Sun, number?][]][]).map(([group, items]) => (
           <div key={group} className="flex flex-col gap-0.5">
             <h2 className="m-0 hidden px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em] lg:block" style={{ color: "var(--tg-hint)" }}>{group}</h2>

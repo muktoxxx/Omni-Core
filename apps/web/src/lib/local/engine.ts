@@ -198,7 +198,9 @@ const today = () => todayStr(tz());
 /* ---------------- tasks ---------------- */
 function card(t: LocalTask): TaskCard {
   const kids = load().tasks.filter((x) => x.parentTaskId === t.id);
-  return { ...t, sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
+  return { ...Object.assign({ kind: "task" as const, inquiryContact: null, inquiryRole: null, inquiryPhone: null,
+    inquiryLocation: null, inquiryAnswer: null, inquiryAnsweredAt: null }, t),
+    sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
     lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
 }
 const open = (t: LocalTask) => t.status !== "done" && t.status !== "cancelled";
@@ -239,6 +241,8 @@ function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask
     id: uid("task-"), title: parsed.cleanTitle, status: "ready", priority: parsed.priority ?? 3,
     dueDate: parsed.dueDate, dueTime: parsed.dueTime, tags: parsed.tags, rolloverCount: 0, remarks: [],
     pinned: false, progress: 0, snoozedUntil: null, recurrence: parsed.recurrence,
+    kind: "task", inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null,
+    inquiryAnswer: null, inquiryAnsweredAt: null,
     anchor: "oc-" + uid().slice(0, 8), noteId: null, projectId: proj?.id ?? null, parentTaskId: null,
     completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null,
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
@@ -267,6 +271,7 @@ export function taskLine(t: LocalTask): string {
   if (t.dueDate) bits.push(`📅 ${t.dueDate}${t.dueTime ? " " + t.dueTime : ""}`);
   if (t.recurrence) bits.push(`🔁 ${t.recurrence}`);
   for (const tag of t.tags) bits.push(`#${tag}`);
+  if (t.kind === "inquiry" && !t.tags.includes("inquiry")) bits.push("#inquiry");
   if (t.completedAt) bits.push(`✅ ${t.completedAt.slice(0, 10)}`);
   bits.push(`^${t.anchor}`);
   return bits.join(" ");
@@ -473,7 +478,7 @@ const optText = (v: unknown, field: string, max: number, nullable = true): strin
   return v.trim();
 };
 function validateTaskPatch(b: Body): Partial<LocalTask> {
-  const p = whitelist(b, ["status", "title", "priority", "dueDate", "dueTime", "pinned"], "task");
+  const p = whitelist(b, ["status", "title", "priority", "dueDate", "dueTime", "pinned", "kind", "inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation", "inquiryAnswer"], "task");
   const out: Partial<LocalTask> = {};
   if ("status" in p) { if (!TASK_STATUSES.includes(String(p.status))) throw bad(`status must be one of: ${TASK_STATUSES.join(", ")}.`); out.status = p.status as LocalTask["status"]; }
   if ("title" in p) { const title = optText(p.title, "title", 2000, false)?.replace(/\s+/g, " "); if (!title) throw bad("Add a task title — it can't be blank."); out.title = title; }
@@ -481,6 +486,9 @@ function validateTaskPatch(b: Body): Partial<LocalTask> {
   if ("dueDate" in p) { if (p.dueDate !== null && !isRealDate(p.dueDate)) throw bad("dueDate must be a real calendar date (YYYY-MM-DD) or null."); out.dueDate = p.dueDate as string | null; }
   if ("dueTime" in p) { if (p.dueTime !== null && !isRealTime(p.dueTime)) throw bad("dueTime must be HH:mm (24h) or null."); out.dueTime = p.dueTime as string | null; }
   if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
+  if ("kind" in p) { if (p.kind !== "task" && p.kind !== "inquiry") throw bad("kind must be task or inquiry."); out.kind = p.kind; }
+  for (const [k, max] of [["inquiryContact", 120], ["inquiryRole", 60], ["inquiryPhone", 40], ["inquiryLocation", 200], ["inquiryAnswer", 4000]] as const)
+    if (k in p) out[k] = optText(p[k], k, max) || null;
   return out;
 }
 function validateIdeaPatch(b: Body): Partial<ProjectIdea> {
@@ -549,22 +557,33 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/today/board") {
     const due = openTasks().filter((x) => x.dueDate && x.dueDate <= t);
     return done({ date: t, dailyNotePath: `daily/${t}.md`, attention: applyOrder("today:attention", due).map(card),
-      later: applyOrder("today:later", openTasks().filter((x) => !due.includes(x))).slice(0, 20).map(card),
+      later: applyOrder("today:later", openTasks().filter((x) => !due.includes(x) && !(x.kind === "inquiry" && !x.dueDate))).slice(0, 20).map(card),
       pinned: applyOrder("today:pinned", openTasks().filter((x) => x.pinned)).map(card),
-      done: st.tasks.filter((x) => x.status === "done" && x.completedAt?.slice(0, 10) === t).map(card),
-      counts: { open: openTasks().length, done: st.tasks.filter((x) => x.status === "done").length } }) as T;
+      done: st.tasks.filter((x) => x.kind !== "inquiry" && x.status === "done" && x.completedAt?.slice(0, 10) === t).map(card),
+      counts: { open: openTasks().filter((x) => !(x.kind === "inquiry" && !x.dueDate)).length, done: st.tasks.filter((x) => x.status === "done" && x.kind !== "inquiry").length } }) as T;
   }
   if (path === "/upcoming") { const days = Number(q.get("days") ?? 14);
     return done(Array.from({ length: days }, (_, i) => { const d = addDays(t, i); return { date: d, tasks: applyOrder(`upcoming:${d}`, openTasks().filter((x) => x.dueDate === d)).map(card) }; })) as T; }
-  if (path === "/inbox") return done({ tasks: applyOrder("inbox", openTasks().filter((x) => !x.projectId)).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
+  if (path === "/inquiries") {
+    const all = st.tasks.filter((x) => x.kind === "inquiry" && !x.parentTaskId);
+    const openI = all.filter(open).sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority);
+    const answered = all.filter((x) => x.status === "done").sort((a, b) => (b.inquiryAnsweredAt ?? b.completedAt ?? "").localeCompare(a.inquiryAnsweredAt ?? a.completedAt ?? ""));
+    const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; open: ReturnType<typeof card>[]; answered: ReturnType<typeof card>[] }>();
+    const put = (x: LocalTask, k: "open" | "answered") => { const key = x.projectSlug ?? "";
+      if (!groups.has(key)) groups.set(key, { projectTitle: x.projectTitle, projectSlug: x.projectSlug, open: [], answered: [] });
+      groups.get(key)![k].push(card(x)); };
+    openI.forEach((x) => put(x, "open")); answered.forEach((x) => put(x, "answered"));
+    return done({ groups: [...groups.values()].sort((a, b) => (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
+      counts: { open: openI.length, answered: answered.length } }) as T; }
+  if (path === "/inbox") return done({ tasks: applyOrder("inbox", openTasks().filter((x) => !x.projectId && x.kind !== "inquiry")).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
   if (path === "/board") { const cols = ["backlog", "ready", "in_progress", "blocked", "done"] as const;
-    return done(Object.fromEntries(cols.map((c) => [c, applyOrder(`board:${c}`, st.tasks.filter((x) => x.status === c).sort(byDue)).map(card)]))) as T; }
+    return done(Object.fromEntries(cols.map((c) => [c, applyOrder(`board:${c}`, st.tasks.filter((x) => x.kind !== "inquiry" && x.status === c).sort(byDue)).map(card)]))) as T; }
   if (path === "/agenda") { const days = Number(q.get("days") ?? 7);
     return done({ today: t, overdue: applyOrder("agenda:overdue", openTasks().filter((x) => x.dueDate && x.dueDate < t)).map(mini),
       days: Array.from({ length: days }, (_, i) => { const d = addDays(t, i); const ts = openTasks().filter((x) => x.dueDate === d);
         return { date: d, timed: ts.filter((x) => x.dueTime).map(mini), untimed: applyOrder(`agenda:${d}`, ts.filter((x) => !x.dueTime)).map(mini) }; }) }) as T; }
   if (path === "/focus") { if (st.focus.day !== t) { st.focus = { day: t, minutes: 0, sessions: [] }; save(); }
-    const ranked = applyOrder("focus", openTasks());
+    const ranked = applyOrder("focus", openTasks().filter((x) => x.kind !== "inquiry"));
     const top = ranked.slice(0, 3).map((x) => ({ ...mini(x), why: x.dueDate && x.dueDate <= t ? "Due now" : x.pinned ? "Pinned" : "Next up" }));
     return done({ today: t, top, next: ranked.slice(3, 8).map(mini), focusMinutesToday: st.focus.minutes }) as T; }
   if (path === "/focus/session") { const mins = Number(b?.minutes ?? 0); if (b?.completed) st.focus.minutes += mins; save(); return done({ focusMinutesToday: st.focus.minutes }) as T; }
@@ -627,7 +646,12 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   /* tasks */
   if (path === "/tasks" && method === "POST") return done(card(createTask(String(b?.text ?? ""), b?.projectSlug as string | undefined))) as T;
   if (path === "/tasks/many") { const lines = String(b?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-    return done({ tasks: lines.map((l) => card(createTask(l, b?.projectSlug as string | undefined))) }) as T; }
+    const extra: Partial<LocalTask> = {};
+    if (b?.kind === "inquiry") { extra.kind = "inquiry";
+      for (const k of ["inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation"] as const)
+        extra[k] = typeof b[k] === "string" && (b[k] as string).trim() ? (b[k] as string).trim().slice(0, 200) : null; }
+    const use = extra.kind === "inquiry" ? [lines.join(" ")] : lines;
+    return done({ tasks: use.map((l) => card(createTask(l, b?.projectSlug as string | undefined, extra))) }) as T; }
   if (seg[0] === "tasks" && seg[1]) {
     const task = findTask(seg[1]);
     if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
@@ -640,6 +664,32 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       addTombstone({ kind: "task", id: task.id, anchor: task.anchor ?? undefined });
       const token = uid("undo-"); st.trash.push({ kind: "task", path: task.title, payload: task, at: token }); save();
       return done({ title: task.title, removed: 1, undo: token }) as T; }
+    if (seg[2] === "inquiry" && seg[3] === "answer") {
+      if (task.kind !== "inquiry") throw bad("That isn't an inquiry — tick Inquiry on it first.");
+      const text = String(b?.text ?? "").trim().slice(0, 4000);
+      if (!text) throw bad("Write what you found first, then mark it answered.");
+      task.inquiryAnswer = text; task.inquiryAnsweredAt = new Date().toISOString();
+      task.status = "done"; task.progress = 100; task.completedAt = task.completedAt ?? new Date().toISOString();
+      task.updatedAt = new Date().toISOString(); save(); return done(card(task)) as T; }
+    if (seg[2] === "inquiry" && seg[3] === "to-task") {
+      if (task.kind !== "inquiry") throw bad("That isn't an inquiry.");
+      if (task.inquiryAnswer) task.remarks.push({ at: new Date().toISOString(), text: `Inquiry answer: ${task.inquiryAnswer}`, source: "system" });
+      task.kind = "task"; task.status = "ready"; task.completedAt = null; task.progress = 0;
+      task.tags = task.tags.filter((x) => x !== "inquiry");
+      task.updatedAt = new Date().toISOString(); save(); return done(card(task)) as T; }
+    if (seg[2] === "inquiry" && seg[3] === "to-note") {
+      if (task.kind !== "inquiry") throw bad("That isn't an inquiry.");
+      const who = [task.inquiryContact, task.inquiryRole ? `(${task.inquiryRole})` : "", task.inquiryPhone ?? ""].filter(Boolean).join(" ");
+      const content = [`# Inquiry: ${task.title}`, "", task.projectTitle ? `Project: ${task.projectTitle}` : "",
+        who ? `Ask: ${who}` : "", task.inquiryLocation ? `Location: ${task.inquiryLocation}` : "",
+        task.dueDate ? `When: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "",
+        "", "## Question", task.title, "", "## Finding", task.inquiryAnswer ?? "(not answered yet)", ""]
+        .filter((l, i, a) => l || a[i - 1]).join("\n");
+      const notePath = `inbox/inquiry-${slugify(task.title)}.md`;
+      let note = st.notes.find((x) => x.path === notePath);
+      if (note) { note.content += `\n---\n${content}`; note.updatedAt = new Date().toISOString(); }
+      else { note = { id: uid("note-"), title: `Inquiry: ${task.title}`, path: notePath, content, updatedAt: new Date().toISOString() }; st.notes.push(note); }
+      save(); return done({ task: card(task), path: notePath }) as T; }
     if (seg[2] === "actions") { const a = seg[3] ?? "";
       if (a === "done") { const wasDone = task.status === "done";
         task.status = "done"; task.progress = 100; task.completedAt = task.completedAt ?? new Date().toISOString();
@@ -698,10 +748,13 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     save(); return done({ kind: item.kind, path: item.path }) as T; }
 
   /* projects / ideas / visits */
-  const projView = (p: LocalProject): Project => { const ts = st.tasks.filter((x) => x.projectId === p.id);
+  const projView = (p: LocalProject): Project => { const all = st.tasks.filter((x) => x.projectId === p.id);
+    const ts = all.filter((x) => x.kind !== "inquiry");
     return { id: p.id, title: p.title, slug: p.slug, total: ts.length, done: ts.filter((x) => x.status === "done").length,
       blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
-      dueToday: ts.filter((x) => open(x) && x.dueDate === t).length, percent: ts.length ? Math.round((ts.filter((x) => x.status === "done").length / ts.length) * 100) : 0 }; };
+      dueToday: ts.filter((x) => open(x) && x.dueDate === t).length,
+      inquiryCount: all.filter((x) => x.kind === "inquiry" && open(x)).length,
+      percent: ts.length ? Math.round((ts.filter((x) => x.status === "done").length / ts.length) * 100) : 0 }; };
   if (path === "/projects" && method === "GET") return done(st.projects.map(projView)) as T;
   if (path === "/projects" && method === "POST") { const existed = st.projects.some((p) => p.slug === slugify(String(b?.name ?? "")));
     const p = ensureProject(String(b?.name ?? "")); save(); return done({ ...projView(p), path: `projects/${p.slug}.md`, created: !existed }) as T; }
@@ -714,10 +767,10 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.projects = st.projects.filter((x) => x.id !== p.id);
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
-    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.status === "done").map(card) }) as T;
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card) }) as T;
     if (seg[2] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
-      const openTasks = st.tasks.filter((x) => x.projectId === p.id && open(x));
+      const openTasks = st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x));
       const ids = new Set(openTasks.map((x) => x.id));
       if (order.length !== openTasks.length || new Set(order).size !== order.length || order.some((id) => !ids.has(id)))
         throw bad("That list changed while you were dragging — refresh and try again.");
@@ -725,7 +778,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       // project note (vaultFiles) both follow array order.
       const byId = new Map(openTasks.map((x) => [x.id, x]));
       let next = 0;
-      st.tasks = st.tasks.map((x) => (x.projectId === p.id && open(x) ? byId.get(order[next++]!)! : x));
+      st.tasks = st.tasks.map((x) => (x.projectId === p.id && x.kind !== "inquiry" && open(x) ? byId.get(order[next++]!)! : x));
       save(); return done({ order }) as T;
     }
     if (seg[2] === "ideas" && seg[3] === "reorder" && method === "POST") {

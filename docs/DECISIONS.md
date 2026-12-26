@@ -170,3 +170,15 @@ Obsidian Markdown for vault sync. Sync: Google Drive appData snapshot
 (two-way, conflict copies). Server stays optional for Telegram control.
 AI is an Ollama-compatible endpoint config; native llama.cpp with a
 downloadable Qwen2.5-1.5B GGUF is a later phase (not bundled/faked).
+
+## Inquiry is a task kind, not a new entity (0.9.15)
+An inquiry reuses the task row/line (`kind='inquiry'`, `#inquiry` tag so
+Obsidian and vault sync carry it) instead of a separate table: project,
+date/time, reminders, search and conversion then come for free.
+Contact/role/phone/location/answer are DB-only columns (standalone:
+state fields) — they do not round-trip through Markdown, so a vault
+sync to a fresh server keeps the inquiry + date but not who/where.
+Answered = status done + answer record; converting to a task flips the
+kind back and keeps the finding as an update. Undated inquiries are
+excluded from Today/Inbox/Board/Focus/project counts so check-later
+items never crowd task lists; dated ones remind like tasks (meeting).

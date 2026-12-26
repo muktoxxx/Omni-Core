@@ -4,9 +4,20 @@ export type TaskAction = "done" | "start" | "p25" | "p50" | "p75" | "snooze1h" |
 
 export interface Remark { at: string; text: string; source: string }
 
-export interface TaskCard {
+export type TaskKind = "task" | "inquiry";
+export interface InquiryFields {
+  kind?: TaskKind;
+  inquiryContact?: string | null;
+  inquiryRole?: string | null;
+  inquiryPhone?: string | null;
+  inquiryLocation?: string | null;
+  inquiryAnswer?: string | null;
+}
+export interface TaskCard extends Required<Omit<InquiryFields, "kind">> {
   id: string;
   title: string;
+  kind: TaskKind;
+  inquiryAnsweredAt: string | null;
   status: TaskStatus;
   priority: number;
   dueDate: string | null;
@@ -49,8 +60,10 @@ export interface TodayBoard {
   counts: { open: number; done: number };
 }
 
-export interface Project { id: string; title: string; slug: string; total: number; done: number; blocked: number; overdue: number; dueToday: number; percent: number }
-export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[] }
+export interface Project { id: string; title: string; slug: string; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
+export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[] }
+export interface InquiryGroup { projectTitle: string | null; projectSlug: string | null; open: TaskCard[]; answered: TaskCard[] }
+export interface Inquiries { groups: InquiryGroup[]; counts: { open: number; answered: number } }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
 export interface ProjectVisit {
   id: string; date: string; site: string; who: string | null; purpose: string | null;

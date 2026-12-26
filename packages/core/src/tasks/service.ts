@@ -1,7 +1,7 @@
 import { eq, or } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import type { DB } from "../db/client.js";
-import { notes, projects, tasks, type Remark, type Task, type TaskStatus } from "../db/schema.js";
+import { notes, projects, tasks, type Remark, type Task, type TaskKind, type TaskStatus } from "../db/schema.js";
 import { detectEol, splitLines } from "../markdown/parse.js";
 import {
   appendAnchor,
@@ -41,7 +41,15 @@ export class UndoExpiredError extends Error {}
 
 export class TaskLineConflictError extends Error {}
 
-export interface TaskPatch {
+export interface InquiryFields {
+  kind?: TaskKind;
+  inquiryContact?: string | null;
+  inquiryRole?: string | null;
+  inquiryPhone?: string | null;
+  inquiryLocation?: string | null;
+  inquiryAnswer?: string | null;
+}
+export interface TaskPatch extends InquiryFields {
   status?: TaskStatus;
   title?: string;
   priority?: number;
@@ -61,6 +69,11 @@ export interface CreateTaskInput {
   notePath?: string;
   projectSlug?: string;
   status?: TaskStatus;
+  kind?: TaskKind;
+  inquiryContact?: string | null;
+  inquiryRole?: string | null;
+  inquiryPhone?: string | null;
+  inquiryLocation?: string | null;
 }
 
 export interface TaskServiceOptions {
@@ -117,7 +130,17 @@ export class TaskService {
     const nowIso = new Date().toISOString();
     const statusChanged = patch.status !== undefined && patch.status !== task.status;
 
+    const clean = (v: string | null | undefined, max: number) => v === undefined ? undefined : v === null ? null : singleLine(v).slice(0, max) || null;
+    const inquiry = {
+      ...(patch.kind !== undefined && { kind: patch.kind }),
+      ...(patch.inquiryContact !== undefined && { inquiryContact: clean(patch.inquiryContact, 120) }),
+      ...(patch.inquiryRole !== undefined && { inquiryRole: clean(patch.inquiryRole, 60) }),
+      ...(patch.inquiryPhone !== undefined && { inquiryPhone: clean(patch.inquiryPhone, 40) }),
+      ...(patch.inquiryLocation !== undefined && { inquiryLocation: clean(patch.inquiryLocation, 200) }),
+      ...(patch.inquiryAnswer !== undefined && { inquiryAnswer: patch.inquiryAnswer?.trim().slice(0, 4000) || null }),
+    };
     const dbOnly = {
+      ...inquiry,
       ...(patch.pinned !== undefined && { pinned: patch.pinned }),
       ...(patch.rolloverCount !== undefined && { rolloverCount: patch.rolloverCount }),
       ...(patch.progress !== undefined && { progress: Math.max(0, Math.min(100, Math.round(patch.progress))) }),
@@ -135,7 +158,7 @@ export class TaskService {
       return this.get(id);
     }
 
-    const touchesLine = patch.status !== undefined || LINE_FIELDS.some((f) => patch[f] !== undefined);
+    const touchesLine = patch.status !== undefined || (patch.kind !== undefined && patch.kind !== task.kind) || LINE_FIELDS.some((f) => patch[f] !== undefined);
     if (!touchesLine) {
       this.db.update(tasks).set({ ...dbOnly, updatedAt: nowIso }).where(eq(tasks.id, id)).run();
       return this.get(id);
@@ -155,7 +178,11 @@ export class TaskService {
       const m = line.match(TASK_LINE_RE)!;
       const current = parseTaskText(m[4]!);
 
-      if (LINE_FIELDS.some((f) => patch[f] !== undefined)) {
+      if (LINE_FIELDS.some((f) => patch[f] !== undefined) || (patch.kind !== undefined && patch.kind !== task.kind)) {
+        const kind = patch.kind ?? task.kind;
+        const tags = kind === "inquiry"
+          ? [...new Set([...current.tags, "inquiry"])]
+          : current.tags.filter((t) => t !== "inquiry");
         line = `${m[1]}${m[2]} [${m[3]}] ${renderTaskLine({
           title: patch.title ?? current.title,
           priority: patch.priority ?? current.priority,
@@ -163,7 +190,7 @@ export class TaskService {
           dueTime: patch.dueTime === undefined ? current.dueTime : patch.dueTime,
           recurrence: current.recurrence,
           doneDate: current.doneDate,
-          tags: current.tags,
+          tags,
           anchor: current.anchor ?? task.anchor,
         }).replace(/^- \[.\] /, "")}`;
       }
@@ -242,6 +269,45 @@ export class TaskService {
     return anchors.map((a) => this.db.select().from(tasks).where(eq(tasks.anchor, a)).get()).filter((t): t is Task => !!t);
   }
 
+  /** Mark an inquiry answered: status done, answer + time kept as the record. Reopen clears neither. */
+  async answerInquiry(id: string, answer: string): Promise<Task> {
+    const task = this.get(id);
+    if (task.kind !== "inquiry") throw new ValidationError("That isn't an inquiry — tick Inquiry on it first.");
+    const text = answer.trim().slice(0, 4000);
+    if (!text) throw new ValidationError("Write what you found first, then mark it answered.");
+    const nowIso = new Date().toISOString();
+    this.db.update(tasks).set({ inquiryAnswer: text, inquiryAnsweredAt: nowIso }).where(eq(tasks.id, id)).run();
+    return this.update(id, { status: "done" });
+  }
+
+  /** Answered (or open) inquiry becomes a normal task; the finding stays as an update on it. */
+  async convertInquiryToTask(id: string): Promise<Task> {
+    const task = this.get(id);
+    if (task.kind !== "inquiry") throw new ValidationError("That isn't an inquiry.");
+    const out = await this.update(id, { kind: "task", status: "ready" });
+    if (task.inquiryAnswer) this.addRemark(id, `Inquiry answer: ${task.inquiryAnswer}`, "system");
+    return this.get(out.id);
+  }
+
+  /** Keep the inquiry record and also save question + finding as a note. Returns the note path. */
+  async convertInquiryToNote(id: string): Promise<{ task: Task; path: string }> {
+    const task = this.get(id);
+    if (task.kind !== "inquiry") throw new ValidationError("That isn't an inquiry.");
+    const project = task.projectId ? this.db.select().from(projects).where(eq(projects.id, task.projectId)).get() : undefined;
+    const who = [task.inquiryContact, task.inquiryRole ? `(${task.inquiryRole})` : "", task.inquiryPhone ?? ""].filter(Boolean).join(" ");
+    const body = [
+      project ? `Project: ${project.title}` : "",
+      who ? `Ask: ${who}` : "",
+      task.inquiryLocation ? `Location: ${task.inquiryLocation}` : "",
+      task.dueDate ? `When: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "",
+      "",
+      "## Question", task.title, "",
+      "## Finding", task.inquiryAnswer ?? "(not answered yet)",
+    ].filter((l, i, a) => l || a[i - 1]).join("\n");
+    const path = await this.captureNote(`Inquiry: ${task.title}`, body);
+    return { task: this.get(id), path };
+  }
+
   addRemark(id: string, text: string, source: Remark["source"]): Task {
     if (!text.trim()) throw new ValidationError("Write the update first, then save.");
     const task = this.get(id);
@@ -264,6 +330,7 @@ export class TaskService {
     const path = input.notePath ?? (intoProjectNote ? projectNote! : `daily/${today}.md`);
     const anchor = anchorId();
     const tags = [...meta.tags];
+    if (input.kind === "inquiry" && !tags.includes("inquiry")) tags.push("inquiry");
     if (input.projectSlug && !intoProjectNote && !tags.some((t) => t.startsWith("project/"))) tags.push(`project/${slugify(input.projectSlug)}`);
     const line = renderTaskLine({ ...meta, tags, anchor, status: input.status });
 
@@ -271,9 +338,15 @@ export class TaskService {
 
     const created = this.db.select().from(tasks).where(eq(tasks.anchor, anchor)).get();
     if (!created) throw new Error("Task was written but not indexed");
-    if (input.status && input.status !== created.status) {
-      this.db.update(tasks).set({ status: input.status }).where(eq(tasks.id, created.id)).run();
-    }
+    const extra: Record<string, unknown> = {};
+    if (input.status && input.status !== created.status) extra.status = input.status;
+    if (input.kind) extra.kind = input.kind;
+    const clean = (v: string | null | undefined, max: number) => v ? singleLine(v).slice(0, max) || null : null;
+    if (input.inquiryContact !== undefined) extra.inquiryContact = clean(input.inquiryContact, 120);
+    if (input.inquiryRole !== undefined) extra.inquiryRole = clean(input.inquiryRole, 60);
+    if (input.inquiryPhone !== undefined) extra.inquiryPhone = clean(input.inquiryPhone, 40);
+    if (input.inquiryLocation !== undefined) extra.inquiryLocation = clean(input.inquiryLocation, 200);
+    if (Object.keys(extra).length) this.db.update(tasks).set(extra).where(eq(tasks.id, created.id)).run();
     return this.get(created.id);
   }
 
@@ -623,7 +696,7 @@ export class TaskService {
     const p = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
     if (!p) throw new TaskNotFoundError(`No project ${slug}`);
     const open = this.db.select().from(tasks).where(eq(tasks.projectId, p.id)).all()
-      .filter((t) => !t.parentTaskId && t.status !== "done" && t.status !== "cancelled");
+      .filter((t) => !t.parentTaskId && t.kind === "task" && t.status !== "done" && t.status !== "cancelled");
     const openIds = new Set(open.map((t) => t.id));
     if (orderedIds.length !== open.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !openIds.has(id)))
       throw new ValidationError("That list changed while you were dragging — refresh and try again.");

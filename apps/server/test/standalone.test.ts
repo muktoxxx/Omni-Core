@@ -429,4 +429,27 @@ describe("standalone manual order everywhere", () => {
       expect((await engine.localReq("GET", "/habits")).habits.map((h: any) => h.id)).toEqual(reversed);
     }
   });
+
+  it("inquiry: grouped by project, answered record, convert to task/note", async () => {
+    const { tasks } = await engine.localReq("POST", "/tasks/many", {
+      text: "Check generator fuel", projectSlug: "riyadh-dc", kind: "inquiry",
+      inquiryContact: "Ahmed", inquiryRole: "Technician", inquiryPhone: "+966500000000", inquiryLocation: "Yard",
+    });
+    const inq = tasks[0];
+    expect(inq.kind).toBe("inquiry");
+    expect(inq.inquiryRole).toBe("Technician");
+    const view = await engine.localReq("GET", "/inquiries");
+    expect(view.counts.open).toBeGreaterThanOrEqual(1);
+    expect(view.groups.flatMap((g: any) => g.open).map((t: any) => t.id)).toContain(inq.id);
+    const board = await engine.localReq("GET", "/board");
+    expect(Object.values(board).flat().map((t: any) => t.id)).not.toContain(inq.id);
+    const answered = await engine.localReq("POST", `/tasks/${inq.id}/inquiry/answer`, { text: "Fuel at 60%" });
+    expect(answered.status).toBe("done");
+    expect(answered.inquiryAnswer).toContain("60%");
+    const note = await engine.localReq("POST", `/tasks/${inq.id}/inquiry/to-note`);
+    expect(note.path).toContain("inquiry");
+    const task = await engine.localReq("POST", `/tasks/${inq.id}/inquiry/to-task`);
+    expect(task.kind).toBe("task");
+    expect(task.status).toBe("ready");
+  });
 });

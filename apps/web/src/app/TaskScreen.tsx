@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, ExternalLink, FileText, PenLine, Pin, Plus, Trash2 } from "lucide-react";
+import { Clock, ExternalLink, FileText, HelpCircle, ListChecks, NotebookPen, PenLine, Pin, Plus, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
@@ -40,6 +40,8 @@ function TaskBody({ t }: { t: TaskDetail }) {
   const [step, setStep] = useState("");
   const [sheet, setSheet] = useState<null | "partly" | "later" | "delete">(null);
   const [drawing, setDrawing] = useState(false);
+  const [answer, setAnswer] = useState(t.inquiryAnswer ?? "");
+  const [inq, setInq] = useState({ contact: t.inquiryContact ?? "", role: t.inquiryRole ?? "", phone: t.inquiryPhone ?? "", location: t.inquiryLocation ?? "" });
   useEffect(() => setTitle(t.title), [t.title]);
   const open = t.status !== "done" && t.status !== "cancelled";
   const pct = progressOf(t);
@@ -61,7 +63,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
     run(() => api.action(t.id, "done"), `Done: ${t.title}`, () => api.action(t.id, "reopen")).then(() => setTimeout(() => navigate(-1), 350));
 
   // In Telegram, Done is Telegram's big button; on the web it's in the action bar below.
-  usePrimary(!tg || sheet ? null : open ? { label: "✓ Done", onClick: () => void done() } : { label: "Not done after all", onClick: () => void act("reopen", "Back on your list") }, [tg, sheet, open, t.id]);
+  usePrimary(!tg || sheet ? null : open ? { label: t.kind === "inquiry" ? "✓ Answered" : "✓ Done", onClick: () => void done() } : { label: "Not done after all", onClick: () => void act("reopen", "Back on your list") }, [tg, sheet, open, t.id]);
 
   const item = (k: string) => settings.data?.groups.flatMap((g) => g.items).find((i) => i.key === k)?.value;
   const nag = t.nag;
@@ -149,7 +151,74 @@ function TaskBody({ t }: { t: TaskDetail }) {
         </div>
       </Card>
 
-      {open && <PlanCard taskId={t.id} />}
+      {/* Inquiry: who/where, answer record, convert */}
+      <section aria-label="Inquiry" className="flex flex-col gap-2">
+        <Card>
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <HelpCircle size={19} style={{ color: "var(--tg-accent)" }} aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15.5px] font-semibold">{t.kind === "inquiry" ? "Inquiry — to check later" : "Is this an inquiry?"}</span>
+              <span className="text-[13.5px]" style={hint}>{t.kind === "inquiry" ? "Shows in More → Inquiry, grouped by project. A date above reminds you (meeting, call)." : "Tick it and it moves to More → Inquiry, grouped by project, instead of your task lists."}</span>
+            </span>
+            <button type="button" role="switch" aria-checked={t.kind === "inquiry"} aria-label="This is an inquiry"
+              onClick={() => void run(() => api.patch(t.id, { kind: t.kind === "inquiry" ? "task" : "inquiry" }), t.kind === "inquiry" ? "Back to a normal task" : "Saved as inquiry — find it in More → Inquiry")}
+              className="flex h-8 w-14 flex-none items-center rounded-full px-1 transition-colors" style={{ background: t.kind === "inquiry" ? "var(--tg-accent)" : "var(--tg-chip)" }}>
+              <span className="h-6 w-6 rounded-full bg-white shadow transition-transform" style={{ transform: t.kind === "inquiry" ? "translateX(24px)" : "translateX(0)" }} />
+            </button>
+          </div>
+          {t.kind === "inquiry" && (
+            <div className="flex flex-col gap-2.5 px-4 py-3.5">
+              <div className="flex gap-2">
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <label htmlFor="inq-contact" className="text-[13px] font-semibold" style={hint}>Who to ask</label>
+                  <input id="inq-contact" value={inq.contact} maxLength={120} onChange={(e) => setInq({ ...inq, contact: e.target.value })}
+                    onBlur={() => inq.contact.trim() !== (t.inquiryContact ?? "") && void run(() => api.patch(t.id, { inquiryContact: inq.contact.trim() || null }), "Saved")}
+                    placeholder="Name or company" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+                </span>
+                <span className="flex w-[38%] flex-col gap-1">
+                  <label htmlFor="inq-role" className="text-[13px] font-semibold" style={hint}>Role</label>
+                  <input id="inq-role" value={inq.role} maxLength={60} list="inq-roles" onChange={(e) => setInq({ ...inq, role: e.target.value })}
+                    onBlur={() => inq.role.trim() !== (t.inquiryRole ?? "") && void run(() => api.patch(t.id, { inquiryRole: inq.role.trim() || null }), "Saved")}
+                    placeholder="Technician" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+                  <datalist id="inq-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <label htmlFor="inq-phone" className="text-[13px] font-semibold" style={hint}>Phone / WhatsApp</label>
+                  <input id="inq-phone" value={inq.phone} maxLength={40} inputMode="tel" onChange={(e) => setInq({ ...inq, phone: e.target.value })}
+                    onBlur={() => inq.phone.trim() !== (t.inquiryPhone ?? "") && void run(() => api.patch(t.id, { inquiryPhone: inq.phone.trim() || null }), "Saved")}
+                    placeholder="+966…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <label htmlFor="inq-location" className="text-[13px] font-semibold" style={hint}>Location</label>
+                  <input id="inq-location" value={inq.location} maxLength={200} onChange={(e) => setInq({ ...inq, location: e.target.value })}
+                    onBlur={() => inq.location.trim() !== (t.inquiryLocation ?? "") && void run(() => api.patch(t.id, { inquiryLocation: inq.location.trim() || null }), "Saved")}
+                    placeholder="Site / building / room" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+                </span>
+              </div>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="inq-answer" className="text-[13px] font-semibold" style={hint}>
+                  {t.status === "done" ? `Answered${t.inquiryAnsweredAt ? ` · ${new Date(t.inquiryAnsweredAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""} — what you found (kept as the record)` : "What did you find?"}
+                </label>
+                <textarea id="inq-answer" value={answer} maxLength={4000} rows={3} onChange={(e) => setAnswer(e.target.value)}
+                  placeholder="Write the answer / finding here…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {open ? (
+                  <Button tone="accent" disabled={!answer.trim()} onClick={() => void run(() => api.answerInquiry(t.id, answer.trim()), "Answered — record kept in Inquiry")}>Mark answered</Button>
+                ) : (
+                  <Button disabled={!answer.trim() || answer.trim() === (t.inquiryAnswer ?? "")} onClick={() => void run(() => api.answerInquiry(t.id, answer.trim()), "Answer updated")}>Save answer</Button>
+                )}
+                <Button onClick={() => void run(() => api.inquiryToTask(t.id), "Now a task — the finding is saved as an update on it")}><ListChecks size={15} aria-hidden />Make task</Button>
+                <Button onClick={() => void run(async () => { const r = await api.inquiryToNote(t.id); toast.show({ text: `Note saved: ${r.path}` }); })}><NotebookPen size={15} aria-hidden />Make note</Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </section>
+
+      {open && t.kind !== "inquiry" && <PlanCard taskId={t.id} />}
 
       {/* Steps */}
       <section aria-label="Steps" className="flex flex-col gap-2">
@@ -247,7 +316,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
           <button type="button" aria-label="Delete task" className="flex h-11 w-11 flex-none items-center justify-center rounded-full" style={{ background: "var(--tg-block-bg)", color: "var(--tg-danger)" }} onClick={() => setSheet("delete")}><Trash2 size={17} /></button>
         </div>
         {!tg && (open ? (
-          <button type="button" onClick={() => void done()} className="h-[52px] rounded-[18px] text-[16px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>✓ Done</button>
+          <button type="button" onClick={() => void done()} className="h-[52px] rounded-[18px] text-[16px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>{t.kind === "inquiry" ? "✓ Answered" : "✓ Done"}</button>
         ) : (
           <button type="button" onClick={() => void act("reopen", "Back on your list")} className="h-[52px] rounded-[18px] text-[16px] font-semibold" style={soft}>Not done after all</button>
         ))}

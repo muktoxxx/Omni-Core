@@ -2,6 +2,19 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.9.15 Inquiry + simpler navigation (2026-12-26)
+Inquiry kind on tasks (migration 0015; `#inquiry` tag in Markdown):
+contact/role/phone/location, date+reminder, More → Inquiry grouped by
+project, answered record, convert to task (finding as update) or note.
+Excluded from Board/Inbox/Focus/project counts; dated inquiries remind
+via the normal nag/local schedule. Server + standalone parity.
+Navigation declutter: bottom Today·Projects·Add·Notes·More;
+Upcoming/Agenda/Triage/Review tabs in Today, Board/Map tabs in Notes,
+Voice in Add, Habits/Focus/Notifications in More. Old routes kept.
+Tests: core inquiry 2, standalone inquiry, ui-regressions updated.
+Screenshots: your_files/omni-inquiry (standalone seeded, headless).
+NOT verified: on-device, Telegram Mini App, real server migration.
+
 ## 0.8.36 Drive backup/restore times (2026-12-16)
 Settings Drive card shows last backup / last restore (`HH:mm dd-MM-yy`
 local, "never" if none) beside Disconnect. `last_restore_at` (migration

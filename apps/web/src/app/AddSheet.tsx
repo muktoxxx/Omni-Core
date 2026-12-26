@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, Clock, Flag, FolderOpen, Repeat } from "lucide-react";
+import { CalendarDays, Clock, Flag, FolderOpen, HelpCircle, ListChecks, Mic, Repeat } from "lucide-react";
+import { useNavigate } from "react-router";
+import { useTo } from "./platform";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, refreshAll } from "../lib/api";
 import { taskInputProblem } from "../lib/taskInput";
@@ -24,7 +26,14 @@ function wordAt(text: string, caret: number) {
   return m ? { word: m[1]!, start: caret - m[1]!.length } : { word: "", start: caret };
 }
 
-export function AddSheet({ onClose, project }: { onClose: () => void; project?: { slug: string; title: string } }) {
+export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: () => void; project?: { slug: string; title: string }; initialKind?: "task" | "inquiry" }) {
+  const navigate = useNavigate();
+  const to = useTo();
+  const [kind, setKind] = useState<"task" | "inquiry">(initialKind);
+  const [contact, setContact] = useState("");
+  const [role, setRole] = useState("");
+  const [phone, setPhone] = useState("");
+  const [location, setLocation] = useState("");
   const { tg } = usePlatform();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -85,13 +94,14 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
     setSaving(true);
     tg?.MainButton.showProgress();
     try {
-      const { tasks } = await api.createMany(text.trim(), project?.slug);
+      const extra = kind === "inquiry" ? { kind, inquiryContact: contact.trim() || null, inquiryRole: role.trim() || null, inquiryPhone: phone.trim() || null, inquiryLocation: location.trim() || null } : undefined;
+      const { tasks } = await api.createMany(text.trim(), project?.slug, extra);
       haptic.ok();
       await refreshAll();
       onClose();
       const first = tasks[0]!;
       toast.show({
-        text: tasks.length > 1 ? `Added ${tasks.length} tasks` : `Added: ${first.title}`,
+        text: kind === "inquiry" ? `Inquiry saved: ${first.title}` : tasks.length > 1 ? `Added ${tasks.length} tasks` : `Added: ${first.title}`,
         undo: async () => {
           let r = await api.deleteTask(first.id);
           for (const t of tasks.slice(1)) r = await api.deleteTask(t.id);
@@ -106,10 +116,10 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
       setSaving(false);
       tg?.MainButton.hideProgress();
     }
-  }, [text, problem, saving, tg, onClose, project, toast]);
+  }, [text, problem, saving, tg, onClose, project, toast, kind, contact, role, phone, location]);
 
-  const many = parsed?.items && parsed.items.length > 1 ? parsed.items : null;
-  const addLabel = many ? `Add ${many.length} tasks${project ? ` to ${project.title}` : ""}` : project ? `Add to ${project.title}` : "Add task";
+  const many = kind === "task" && parsed?.items && parsed.items.length > 1 ? parsed.items : null;
+  const addLabel = kind === "inquiry" ? `Save inquiry${project ? ` in ${project.title}` : ""}` : many ? `Add ${many.length} tasks${project ? ` to ${project.title}` : ""}` : project ? `Add to ${project.title}` : "Add task";
   usePrimary({ label: addLabel, onClick: () => void submit(), enabled: !!text.trim() && !problem && !saving }, [text, problem, saving, submit, addLabel]);
   useBack(onClose);
 
@@ -126,8 +136,21 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
   const tools: [string, string, typeof CalendarDays][] = [["@", "Date", CalendarDays], ["", "Time", Clock], ["!", "Priority", Flag], ...(project ? [] : [["#project/", "Project", FolderOpen] as [string, string, typeof CalendarDays]]), ["every", "Repeat", Repeat]];
 
   return (
-    <Sheet title="New task" onClose={onClose} side={project && <span className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }}>in {project.title}</span>}>
-        <label htmlFor="tg-add" className="sr-only">Task</label>
+    <Sheet title={kind === "inquiry" ? "New inquiry" : "New task"} onClose={onClose} side={project && <span className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }}>in {project.title}</span>}>
+        <div className="flex items-center gap-2" role="radiogroup" aria-label="What are you adding?">
+          {([["task", "Task", ListChecks], ["inquiry", "Inquiry", HelpCircle]] as const).map(([k, label, Icon]) => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[16px] text-[14.5px] font-semibold"
+              style={kind === k ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+              <Icon size={16} aria-hidden />{label}
+            </button>
+          ))}
+          <button type="button" onClick={() => { onClose(); navigate(to("/capture")); }} aria-label="Voice & quick add"
+            className="flex min-h-11 items-center gap-1.5 rounded-[16px] px-3.5 text-[14.5px] font-semibold" style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+            <Mic size={16} aria-hidden />Voice
+          </button>
+        </div>
+        <label htmlFor="tg-add" className="sr-only">{kind === "inquiry" ? "Inquiry" : "Task"}</label>
         <textarea
           id="tg-add"
           ref={ref}
@@ -138,13 +161,39 @@ export function AddSheet({ onClose, project }: { onClose: () => void; project?: 
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (suggestions[0] && word) { const s = suggestions[0]; if (s.pickDate) setPickDate(true); else replaceWord(s.insert); } else void submit(); }
           }}
-          placeholder="What needs doing?"
+          placeholder={kind === "inquiry" ? "What do you need to check or ask?" : "What needs doing?"}
           className="resize-none rounded-[18px] px-3.5 py-3 text-[16.5px] leading-snug outline-none"
           style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)", boxShadow: "inset 0 0 0 1.5px transparent" }}
           onFocus={(e) => (e.currentTarget.style.boxShadow = "inset 0 0 0 1.5px var(--tg-accent)")}
           onBlur={(e) => (e.currentTarget.style.boxShadow = "inset 0 0 0 1.5px transparent")}
         />
 
+        {kind === "inquiry" && (
+          <div className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <label htmlFor="inq-contact" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Who to ask</label>
+                <input id="inq-contact" value={contact} maxLength={120} onChange={(e) => setContact(e.target.value)} placeholder="Name or company" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+              </span>
+              <span className="flex w-[38%] flex-col gap-1">
+                <label htmlFor="inq-role" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Role</label>
+                <input id="inq-role" value={role} maxLength={60} onChange={(e) => setRole(e.target.value)} placeholder="Technician" list="inq-roles" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+                <datalist id="inq-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <label htmlFor="inq-phone" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Phone / WhatsApp</label>
+                <input id="inq-phone" value={phone} maxLength={40} inputMode="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} placeholder="+966…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <label htmlFor="inq-location" className="text-[13px] font-semibold" style={{ color: "var(--tg-hint)" }}>Location</label>
+                <input id="inq-location" value={location} maxLength={200} onChange={(e) => setLocation(e.target.value)} placeholder="Site / building / room" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
+              </span>
+            </div>
+            <span className="text-[12.5px]" style={{ color: "var(--tg-hint)" }}>Add a date below if you have a meeting — you'll be reminded then. Without a date it just waits in More → Inquiry.</span>
+          </div>
+        )}
         {suggestions.length > 0 ? (
           <div role="listbox" aria-label="Suggestions" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
             {suggestions.map((s) => (

@@ -176,6 +176,12 @@ const shortDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateStrin
 
 /** The grey line under a task title, in plain words ("Reminded 3 times", "Moved from yesterday twice"). */
 export function taskLine(t: TaskCard, inProject = false): { text: string; warn: boolean } | null {
+  if (t.kind === "inquiry") {
+    const who = [t.inquiryContact, t.inquiryRole ? `(${t.inquiryRole})` : ""].filter(Boolean).join(" ");
+    const bits = [who, t.inquiryLocation, t.dueDate ? `${t.dueTime ? `${t.dueTime} · ` : ""}${shortDay(t.dueDate)}` : "", inProject ? "" : t.projectTitle].filter(Boolean);
+    if (t.status === "done") return t.inquiryAnswer ? { text: t.inquiryAnswer, warn: false } : null;
+    return bits.length ? { text: bits.join(" · "), warn: false } : null;
+  }
   if (t.status === "done") return null;
   const n = nagLine(t);
   const parts: string[] = [];
@@ -206,6 +212,7 @@ export function TaskRow({ t, chevron, inProject, showDay }: { t: TaskCard; chevr
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className={`text-[16px] font-medium leading-snug [overflow-wrap:anywhere] ${t.status === "done" ? "line-through" : ""}`} style={t.status === "done" ? hint : undefined}>
           {t.title}
+          {t.kind === "inquiry" && <span className="ml-1.5 rounded-full px-2 py-0.5 align-middle text-[11px] font-bold" style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>Inquiry</span>}
           {mark && <span className="ml-1.5 text-[12px] font-bold" style={{ color: t.priority === 1 ? "var(--tg-danger)" : "var(--tg-warn)" }} title={PRIORITY[t.priority]!.word}>{mark}</span>}
         </span>
         {t.status === "blocked" && t.lastRemark ? (

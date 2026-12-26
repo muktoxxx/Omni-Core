@@ -98,13 +98,15 @@ inserts the next occurrence above it.
 
 Screenshots: [`screenshots/ui/`](screenshots/ui/) (`v6-*`).
 
-It's **one app**: the same screens, words and colours on the web and in Telegram. On a computer you get a sidebar; on a phone and in Telegram, four tabs (Today · Upcoming · Projects · More). The screen's main action (New task, ✓ Done, Add to …) is Telegram's big bottom button in the Mini App and a button at the bottom on the web.
+It's **one app**: the same screens, words and colours on the web and in Telegram. On a computer you get a sidebar; on a phone and in Telegram, five tabs (Today · Projects · Add · Notes · More). The screen's main action (New task, ✓ Done, Add to …) is Telegram's big bottom button in the Mini App and a button at the bottom on the web.
 
 - **Today**: *Needs you now* (time has come, partly done or waiting), *Later today*, done, and a link to today's note.
-- **Upcoming**: the next two weeks, then tasks with no date (those never remind you).
+- **Upcoming** (tab inside Today, with Agenda / Triage / Review): the next two weeks, then tasks with no date (those never remind you).
 - **Projects**: open one to see and add its tasks, or delete it (keep or delete its tasks). New project creates `projects/<name>.md`.
 - **A task**: rename it, pick the day, time and priority, add steps (or let the AI suggest them), write updates, and see in one sentence what the reminders will do next. *Partly done*, *Later* (1 hour / tomorrow / quiet today), pin, delete.
-- **More**: Notes (edit, delete), Search (and Ask, with AI), Board (drag between *Someday · To do · Doing · Waiting · Done*), Map (web), Settings, Help & guide.
+- **Notes** (Board and Map are tabs inside Notes): edit/delete notes, drag tasks between *Someday · To do · Doing · Waiting · Done* on the Board, see note links on the Map.
+- **Inquiry** (More → Inquiry): things to check or ask about later, separate from tasks. Add one from **Add → Inquiry** (or tick *Inquiry* on any task) with who to ask, their role (technician, engineer…), phone/WhatsApp, location, project, and a date/time if you have a meeting (you'll be reminded then; no date = it just waits). More → Inquiry shows all projects' inquiries grouped by project, with call/WhatsApp shortcuts. Answer with what you found — the record stays under *answered* — then **Make task** (finding kept as an update) or **Make note**.
+- **More**: Inquiry, Habits, Focus, Search (and Ask, with AI), Today's note, Notifications, Settings, Help & guide. Voice & quick add is in the **Add** sheet.
 - **Settings**: everything in [Settings](#settings) below.
 - First visit shows a three-step welcome; **Help & guide** has the full explanation, including what every word means.
 

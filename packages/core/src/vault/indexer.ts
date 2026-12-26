@@ -244,6 +244,7 @@ export class VaultIndexer {
           projectId,
           parentTaskId: t.parentOrdinal !== undefined ? idByOrdinal.get(t.parentOrdinal)! : null,
           title: t.title || "(untitled)",
+          kind: t.tags.includes("inquiry") ? "inquiry" as const : (prev?.kind ?? "task" as const),
           status,
           priority: t.priority ?? 4,
           dueDate: t.dueDate ?? null,

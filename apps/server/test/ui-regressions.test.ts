@@ -320,14 +320,19 @@ describe("phone bottom navigation (v0.9.6)", () => {
   const screens = read("../../web/src/app/screens.tsx");
   it("bottom bar replaces top tabs, five icon+label destinations", () => {
     expect(app).toContain("function BottomNav");
-    expect(app).not.toContain("function Tabs");
+    // v0.9.15 declutter: bottom Today·Projects·Add·Notes·More; merged
+    // destinations live as tabs inside Today (Upcoming/Agenda/Triage/Review)
+    // and Notes (Board/Map), Voice inside Add, Inquiry/Habits/Focus in More.
+    expect(app).toContain("function Tabs");
     expect(app).toContain("grid-cols-5");
-    for (const label of ['"Today"', '"Upcoming"', '"Notes"', '"More"', 'aria-label="New task"']) expect(app).toContain(label);
+    for (const label of ['"Today"', '"Projects"', '"Notes"', '"More"', 'aria-label="New task"']) expect(app).toContain(label);
+    for (const tab of ['"/upcoming", "Upcoming"', '"/agenda", "Agenda"', '"/triage", "Triage"', '"/review", "Review"', '"/board", "Board"', '"/map", "Map"'])
+      expect(app).toContain(tab);
     expect(app).toContain("aria-current");
   });
   it("every secondary destination is grouped in More, none lost", () => {
-    for (const group of ['"Plan"', '"Knowledge"', '"System"']) expect(screens).toContain(group);
-    for (const path of ["/projects", "/capture", "/agenda", "/focus", "/habits", "/triage", "/review", "/notes", "/notes/daily", "/search", "/board", "/map", "/notifications", "/settings", "/help"])
+    for (const group of ['"Check & daily"', '"Find"', '"System"']) expect(screens).toContain(group);
+    for (const path of ["/inquiry", "/focus", "/habits", "/notes/daily", "/search", "/notifications", "/settings", "/help"])
       expect(screens).toContain(`"${path}"`);
     expect(app).toContain("MORE_GROUPS");
     expect(screens).toContain("MORE_GROUPS");

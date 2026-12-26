@@ -120,7 +120,7 @@ export function todayBoard(db: DB, cfg: NagConfig, now = new Date()): TodayBoard
   const doneRows = db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.status, "done"), sql`substr(${tasks.completedAt}, 1, 10) >= ${addDays(today, -1)}`))
+    .where(and(eq(tasks.kind, "task"), eq(tasks.status, "done"), sql`substr(${tasks.completedAt}, 1, 10) >= ${addDays(today, -1)}`))
     .all()
     .filter((t) => !t.parentTaskId && t.completedAt && todayInTz(cfg.timeZone, new Date(t.completedAt)) === today);
   const cards = toCards(db, open, cfg, now);
@@ -176,7 +176,7 @@ export function inbox(db: DB, cfg: NagConfig, now = new Date()) {
   const rows = db
     .select()
     .from(tasks)
-    .where(and(inArray(tasks.status, ["backlog", "ready", "in_progress", "blocked"]), isNull(tasks.dueDate), isNull(tasks.parentTaskId)))
+    .where(and(inArray(tasks.status, ["backlog", "ready", "in_progress", "blocked"]), isNull(tasks.dueDate), isNull(tasks.parentTaskId), eq(tasks.kind, "task")))
     .orderBy(tasks.priority)
     .limit(300)
     .all();
@@ -189,12 +189,36 @@ export function inbox(db: DB, cfg: NagConfig, now = new Date()) {
   return { tasks: applyTaskOrder(db, "inbox", toCards(db, rows, cfg, now)), notes: inboxNotes };
 }
 
+/** All inquiries across projects, grouped by project (no-project last). Open first, then answered records. */
+export function inquiries(db: DB, cfg: NagConfig, now = new Date()) {
+  const rows = db.select().from(tasks)
+    .where(and(eq(tasks.kind, "inquiry"), isNull(tasks.parentTaskId)))
+    .limit(1000).all();
+  const cards = toCards(db, rows, cfg, now);
+  const open = cards.filter((c) => c.status !== "done" && c.status !== "cancelled")
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority || a.title.localeCompare(b.title));
+  const answered = cards.filter((c) => c.status === "done")
+    .sort((a, b) => (b.inquiryAnsweredAt ?? b.completedAt ?? "").localeCompare(a.inquiryAnsweredAt ?? a.completedAt ?? ""));
+  const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; open: TaskCard[]; answered: TaskCard[] }>();
+  const put = (c: TaskCard, key: "open" | "answered") => {
+    const k = c.projectSlug ?? "";
+    if (!groups.has(k)) groups.set(k, { projectTitle: c.projectTitle, projectSlug: c.projectSlug, open: [], answered: [] });
+    groups.get(k)![key].push(c);
+  };
+  open.forEach((c) => put(c, "open"));
+  answered.forEach((c) => put(c, "answered"));
+  return {
+    groups: [...groups.values()].sort((a, b) => (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
+    counts: { open: open.length, answered: answered.length },
+  };
+}
+
 export function board(db: DB, cfg: NagConfig, now = new Date()) {
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const rows = db
     .select()
     .from(tasks)
-    .where(and(isNull(tasks.parentTaskId), or(inArray(tasks.status, OPEN), and(eq(tasks.status, "done"), gte(tasks.completedAt, weekAgo)))))
+    .where(and(isNull(tasks.parentTaskId), eq(tasks.kind, "task"), or(inArray(tasks.status, OPEN), and(eq(tasks.status, "done"), gte(tasks.completedAt, weekAgo)))))
     .limit(1000)
     .all();
   const cards = toCards(db, rows, cfg, now);
@@ -240,11 +264,12 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
       title: projects.title,
       slug: projects.slug,
       status: projects.status,
-      total: sql<number>`count(${tasks.id}) filter (where ${tasks.status} != 'cancelled')`,
-      done: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done')`,
-      blocked: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'blocked')`,
-      overdue: sql<number>`count(${tasks.id}) filter (where ${tasks.status} in ('backlog','ready','in_progress','blocked') and ${tasks.dueDate} < ${today})`,
-      dueToday: sql<number>`count(${tasks.id}) filter (where ${tasks.status} in ('backlog','ready','in_progress','blocked') and ${tasks.dueDate} = ${today})`,
+      total: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} != 'cancelled')`,
+      done: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'done')`,
+      blocked: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'blocked')`,
+      overdue: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} in ('backlog','ready','in_progress','blocked') and ${tasks.dueDate} < ${today})`,
+      dueToday: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} in ('backlog','ready','in_progress','blocked') and ${tasks.dueDate} = ${today})`,
+      inquiries: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'inquiry' and ${tasks.status} in ('backlog','ready','in_progress','blocked'))`,
     })
     .from(projects)
     .leftJoin(tasks, eq(tasks.projectId, projects.id))
@@ -253,7 +278,7 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
     .all();
   return rows.map((r) => {
     const total = Number(r.total), done = Number(r.done);
-    return { ...r, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), percent: total ? Math.round((done / total) * 100) : 0 };
+    return { ...r, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), percent: total ? Math.round((done / total) * 100) : 0 };
   });
 }
 

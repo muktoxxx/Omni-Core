@@ -7,6 +7,8 @@ export const TASK_STATUSES = ["backlog", "ready", "in_progress", "blocked", "don
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export type Remark = { at: string; text: string; source: "web" | "telegram" | "markdown" | "system" };
+export const TASK_KINDS = ["task", "inquiry"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
 
 export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
@@ -51,6 +53,16 @@ export const tasks = sqliteTable(
     noteId: text("note_id").references(() => notes.id, { onDelete: "cascade" }),
     parentTaskId: text("parent_task_id"),
     title: text("title").notNull(),
+    /** "task" (default) or "inquiry": something to check/ask later, grouped in More → Inquiry.
+     *  An inquiry is answered when status is done; the answer record is kept. */
+    kind: text("kind").$type<TaskKind>().notNull().default("task"),
+    inquiryContact: text("inquiry_contact"),
+    /** Technician / Engineer / free text role of the person to ask. */
+    inquiryRole: text("inquiry_role"),
+    inquiryPhone: text("inquiry_phone"),
+    inquiryLocation: text("inquiry_location"),
+    inquiryAnswer: text("inquiry_answer"),
+    inquiryAnsweredAt: text("inquiry_answered_at"),
     status: text("status").$type<TaskStatus>().notNull().default("ready"),
     /** 1 (highest) … 4 (lowest). */
     priority: integer("priority").notNull().default(4),
