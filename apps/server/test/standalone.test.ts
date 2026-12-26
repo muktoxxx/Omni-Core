@@ -440,7 +440,17 @@ describe("standalone manual order everywhere", () => {
     expect(inq.inquiryRole).toBe("Technician"); // resolved from project info
     expect(inq.inquiryPersonId).toBeTruthy();
     const people = (await engine.localReq("GET", "/projects/riyadh-dc/people")).people;
-    expect(people.some((x: any) => x.name === "Ahmed" && x.phone === "+966500000000")).toBe(true);
+    expect(people.some((x: any) => x.name === "Ahmed" && x.phone === "+966500000000" && !("location" in x))).toBe(true);
+    // Legacy inquiry location became the project location; maps URL round-trips.
+    expect(await engine.localReq("GET", "/projects/riyadh-dc/location")).toEqual({ label: "Yard", url: null });
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Yard gate", url: "https://maps.app.goo.gl/example" }))
+      .toEqual({ label: "Yard gate", url: "https://maps.app.goo.gl/example" });
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "not a url" })).rejects.toThrow(/HTTP 400/);
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "https://user:pass@maps.example/x" })).rejects.toThrow(/HTTP 400/);
+    // Old-client person location converts to project location, not dropped/rejected.
+    const legacyPerson = await engine.localReq("POST", "/projects/riyadh-dc/people", { name: "Legacy", location: "Legacy Gate" });
+    expect(legacyPerson).not.toHaveProperty("location");
+    expect((await engine.localReq("GET", "/projects/riyadh-dc/location")).label).toContain("Legacy Gate");
     // Picking a person from another project is rejected with a real reason.
     await engine.localReq("POST", "/projects", { name: "Jeddah DC" });
     const other = await engine.localReq("POST", "/projects/jeddah-dc/people", { name: "Sara", role: "Engineer" });
@@ -460,5 +470,109 @@ describe("standalone manual order everywhere", () => {
     const task = await engine.localReq("POST", `/tasks/${inq.id}/inquiry/to-task`);
     expect(task.kind).toBe("task");
     expect(task.status).toBe("ready");
+  });
+
+  it("project location parity: merge, label-only preserve, URL rules, create-with-person", async () => {
+    // Label-only PUT preserves the maps URL; explicit null clears.
+    await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Yard gate", url: "https://maps.example/yard" });
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Yard gate 2" }))
+      .toEqual({ label: "Yard gate 2", url: "https://maps.example/yard" });
+    // Paren/bracket URL round-trips percent-encoded; decoded target identical.
+    const enc = await engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "https://maps.example/x_(1)[2]" });
+    expect(enc.url).toBe("https://maps.example/x_%281%29%5B2%5D");
+    expect(decodeURIComponent(enc.url)).toBe("https://maps.example/x_(1)[2]");
+    expect(enc.label).toBe("Yard gate 2"); // url-only PUT preserves label
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "https://maps.example/" + "a".repeat(600) })).rejects.toThrow(/HTTP 400/);
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "https://maps.example/a b" })).rejects.toThrow(/HTTP 400/);
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { url: "https://maps.example/a\tb" })).rejects.toThrow(/HTTP 400/);
+    const cleaned = await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Gate [A] (north)\n## Evil" });
+    expect(cleaned.label).not.toMatch(/[\[\]()\n]/); expect(cleaned.url).toBe(enc.url);
+    // Merged label over the old 200 cap edit-saves exactly; over 10000 rejected, not truncated.
+    const long = Array.from({ length: 30 }, (_, i) => `Gate ${i} ${"x".repeat(12)}`).join(" · ");
+    expect((await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: long })).label).toBe(long);
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "y".repeat(10001) })).rejects.toThrow(/HTTP 400/);
+    expect((await engine.localReq("GET", "/projects/riyadh-dc/location")).label).toBe(long);
+    // Create-with-person (single POST /tasks) absorbs the location.
+    const people = (await engine.localReq("GET", "/projects/riyadh-dc/people")).people;
+    const created = await engine.localReq("POST", "/tasks", { text: "Check gate", projectSlug: "riyadh-dc",
+      kind: "inquiry", inquiryPersonId: people[0].id, inquiryLocation: "Created Yard" });
+    expect(created.inquiryPersonId).toBe(people[0].id);
+    expect((await engine.localReq("GET", "/projects/riyadh-dc/location")).label).toContain("Created Yard");
+    // Standalone merge parity: legacy people + linked inquiry locations all
+    // survive normalize (not first-wins), bare URL promotes.
+    const snap = engine.snapshot();
+    const proj = snap.projects.find((x: any) => x.slug === "riyadh-dc");
+    proj.location = { label: null, url: null };
+    proj.people = [
+      { id: "person-m1", name: "A", role: null, phone: null, location: "Merge Gate A" },
+      { id: "person-m2", name: "B", role: null, phone: null, location: "Merge Gate B" },
+      { id: "person-m3", name: "C", role: null, phone: null, location: "https://maps.example/merged" },
+    ];
+    const task = snap.tasks.find((x: any) => x.kind === "inquiry" && x.projectId === proj.id) ?? snap.tasks[0];
+    Object.assign(task, { kind: "inquiry", projectId: proj.id, projectSlug: proj.slug,
+      inquiryPersonId: "person-m1", inquiryLocation: "Merge Yard C" });
+    engine.replaceState(snap);
+    const loc = await engine.localReq("GET", "/projects/riyadh-dc/location");
+    for (const s of ["Merge Gate A", "Merge Gate B", "Merge Yard C"]) expect(loc.label).toContain(s);
+    expect(loc.url).toBe("https://maps.example/merged");
+    const after = (await engine.localReq("GET", "/projects/riyadh-dc/people")).people;
+    expect(after.every((x: any) => !("location" in x))).toBe(true);
+  });
+
+  it("project location clear is final, over-cap re-saves, merged URL promotes (standalone)", async () => {
+    await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Gate 1", url: "https://maps.example/gate" });
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: null }))
+      .toEqual({ label: null, url: "https://maps.example/gate" }); // label-only clear
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: "Gate 2", url: null }))
+      .toEqual({ label: "Gate 2", url: null }); // URL-only clear
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: null, url: null }))
+      .toEqual({ label: null, url: null });
+    const exported = engine.vaultFiles().find((f: any) => f.path === "projects/riyadh-dc.md");
+    expect(exported.content).not.toContain("## Location");
+    engine.importVaultFiles([exported]); // re-import of the cleared export
+    expect(await engine.localReq("GET", "/projects/riyadh-dc/location")).toEqual({ label: null, url: null });
+    // Over-cap merged label: unchanged re-save + URL fix works, growth rejected.
+    const over = "Gate " + "x".repeat(100050); // >100000: no sanity bound above the growth cap
+    const snap = engine.snapshot();
+    snap.projects.find((x: any) => x.slug === "riyadh-dc").location = { label: over, url: null };
+    engine.replaceState(snap);
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: over, url: "https://maps.example/fixed" }))
+      .toEqual({ label: over, url: "https://maps.example/fixed" });
+    await expect(engine.localReq("PUT", "/projects/riyadh-dc/location", { label: over + "y" })).rejects.toThrow(/HTTP 400/);
+    expect((await engine.localReq("GET", "/projects/riyadh-dc/location")).label).toBe(over);
+    // URL among several merged values promotes on normalize/read.
+    const snap2 = engine.snapshot();
+    snap2.projects.find((x: any) => x.slug === "riyadh-dc").location =
+      { label: "Gate 1 · https://maps.example/multi · Yard", url: null };
+    engine.replaceState(snap2);
+    expect(await engine.localReq("GET", "/projects/riyadh-dc/location"))
+      .toEqual({ label: "Gate 1 · Yard", url: "https://maps.example/multi" });
+    // Two URLs: maps URL field wins, different bare URL in the label
+    // kept as a label component; two URL components: first promotes,
+    // second stays. Neither is overwritten or dropped.
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location",
+      { label: "Gate 1 · https://maps.example/second", url: "https://maps.example/first" }))
+      .toEqual({ label: "Gate 1 · https://maps.example/second", url: "https://maps.example/first" });
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location",
+      { label: "https://maps.example/a · https://maps.example/b · Yard", url: null }))
+      .toEqual({ label: "Yard · https://maps.example/b", url: "https://maps.example/a" });
+    const exported2 = engine.vaultFiles().find((f: any) => f.path === "projects/riyadh-dc.md");
+    expect(exported2.content).toContain("(https://maps.example/a)");
+    expect(exported2.content).toContain("- https://maps.example/b");
+    // Clear vs hand-edit extras: imported extras are label components;
+    // explicit label clear removes them (URL kept), export carries
+    // none of them, re-import does not resurrect them.
+    await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: null, url: null });
+    engine.importVaultFiles([{ path: "projects/riyadh-dc.md", content:
+      "# Riyadh DC\n\n## Location\n- [Gate 1](https://maps.example/gate)\n- Extra bullet\n### Parking\n- Basement level\n" }]);
+    const withExtras = await engine.localReq("GET", "/projects/riyadh-dc/location");
+    for (const s of ["Extra bullet", "Parking", "Basement level"]) expect(withExtras.label).toContain(s);
+    expect(await engine.localReq("PUT", "/projects/riyadh-dc/location", { label: null }))
+      .toEqual({ label: null, url: "https://maps.example/gate" });
+    const exported3 = engine.vaultFiles().find((f: any) => f.path === "projects/riyadh-dc.md");
+    for (const s of ["Extra bullet", "Parking", "Basement level"]) expect(exported3.content).not.toContain(s);
+    engine.importVaultFiles([exported3]);
+    expect(await engine.localReq("GET", "/projects/riyadh-dc/location"))
+      .toEqual({ label: null, url: "https://maps.example/gate" });
   });
 });

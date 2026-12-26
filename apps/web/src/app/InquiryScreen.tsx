@@ -78,6 +78,11 @@ function InquiryRow({ t }: { t: TaskCard }) {
         {meta && <span className="flex items-center gap-1 text-[13.5px]" style={hint}>{t.inquiryLocation && <MapPin size={12} aria-hidden />}{meta}</span>}
         {answered && t.inquiryAnswer && <span className="text-[13.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>{t.inquiryAnswer}</span>}
       </button>
+      {t.inquiryLocationUrl && (
+        <a href={t.inquiryLocationUrl} target="_blank" rel="noreferrer" aria-label="Open project location in Maps" className="flex h-10 w-10 flex-none items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-link)" }} onClick={(e) => e.stopPropagation()}>
+          <MapPin size={16} aria-hidden />
+        </a>
+      )}
       {digits && !answered && (
         <span className="flex flex-none gap-1">
           <a href={`tel:${digits}`} aria-label={`Call ${t.inquiryContact ?? digits}`} className="flex h-10 w-10 items-center justify-center rounded-full" style={{ background: "var(--tg-chip)", color: "var(--tg-link)" }} onClick={(e) => e.stopPropagation()}>

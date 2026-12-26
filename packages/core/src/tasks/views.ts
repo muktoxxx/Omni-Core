@@ -5,6 +5,7 @@ import { evaluateNag, intervalFor, nagStateOf, type NagConfig, type NagState } f
 import { parseQuickAdd, splitTaskList } from "../markdown/tasks.js";
 import { addDays, todayInTz, zonedToInstant } from "../util/time.js";
 import { applyTaskOrder } from "./orders.js";
+import { mergeLocationValues } from "./people.js";
 
 /**
  * Read models for the web app and Mini App. Everything the UI shows about a task is computed
@@ -26,6 +27,7 @@ export interface NagInfo {
 }
 
 export interface TaskCard extends Task {
+  inquiryLocationUrl?: string | null;
   projectTitle: string | null;
   projectSlug: string | null;
   notePath: string | null;
@@ -80,7 +82,12 @@ export function toCards(db: DB, rows: Task[], cfg: NagConfig, now = new Date()):
       ...t,
       // Contact details come from project info (## People), resolved here;
       // legacy per-inquiry fields only show until migrated.
-      ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone, inquiryLocation: person.location } : {}),
+      ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone } : {}),
+      // Location belongs to the project, resolved here for inquiry cards.
+      // Promote on read: a URL merged into the label (SQL 0017 multi-value)
+      // shows as Open in Maps on cards even before any reindex/project read.
+      ...(() => { const loc = p ? mergeLocationValues({ label: p.locationLabel, url: p.locationUrl }, []) : null;
+        return loc && (loc.label || loc.url) ? { inquiryLocation: loc.label, inquiryLocationUrl: loc.url } : { inquiryLocationUrl: null }; })(),
       projectTitle: p?.title ?? null,
       projectSlug: p?.slug ?? null,
       notePath: t.noteId ? (noteMap.get(t.noteId) ?? null) : null,
@@ -272,6 +279,8 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
       title: projects.title,
       slug: projects.slug,
       status: projects.status,
+      locationLabel: projects.locationLabel,
+      locationUrl: projects.locationUrl,
       total: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} != 'cancelled')`,
       done: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'done')`,
       blocked: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'blocked')`,
@@ -286,7 +295,8 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
     .all();
   return rows.map((r) => {
     const total = Number(r.total), done = Number(r.done);
-    return { ...r, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), percent: total ? Math.round((done / total) * 100) : 0 };
+    const loc = mergeLocationValues({ label: r.locationLabel, url: r.locationUrl }, []); // promote merged-label URL on read
+    return { ...r, locationLabel: loc.label, locationUrl: loc.url, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), percent: total ? Math.round((done / total) * 100) : 0 };
   });
 }
 

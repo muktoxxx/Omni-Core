@@ -23,11 +23,11 @@ import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
-import { cleanPersonField, parsePeople, personLines, renderPersonLine, type ProjectPerson } from "./people.js";
+import { cleanLocationLabel, cleanLocationUrl, cleanPersonField, hasLocationSection, legacyPersonLocations, LOCATION_HEADING_RE, mergeLocationValues, parsePeople, parseProjectLocation, personLines, renderLocationLine, renderPersonLine, type ProjectLocation, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
 export type { ProjectVisit } from "./visits.js";
-export type { ProjectPerson } from "./people.js";
+export type { ProjectLocation, ProjectPerson } from "./people.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
@@ -311,7 +311,9 @@ export class TaskService {
     const project = task.projectId ? this.db.select().from(projects).where(eq(projects.id, task.projectId)).get() : undefined;
     const person = task.inquiryPersonId ? this.db.select().from(projectPeople).where(eq(projectPeople.id, task.inquiryPersonId)).get() : undefined;
     const contact = person?.name ?? task.inquiryContact, role = person?.role ?? task.inquiryRole;
-    const phone = person?.phone ?? task.inquiryPhone, location = person?.location ?? task.inquiryLocation;
+    const phone = person?.phone ?? task.inquiryPhone;
+    const projLoc = project ? mergeLocationValues({ label: project.locationLabel, url: project.locationUrl }, []) : null;
+    const location = projLoc?.url ? `${projLoc.label ?? "Open in Maps"} (${projLoc.url})` : projLoc?.label ?? task.inquiryLocation;
     const who = [contact, role ? `(${role})` : "", phone ?? ""].filter(Boolean).join(" ");
     const body = [
       project ? `Project: ${project.title}` : "",
@@ -376,6 +378,10 @@ export class TaskService {
     }
     if (Object.keys(extra).length) this.db.update(tasks).set(extra).where(eq(tasks.id, created.id)).run();
     if (hasLegacy && created.projectId && !input.inquiryPersonId) await this.legacyToPerson(this.get(created.id), legacy);
+    else if (legacy.location && created.projectId) {
+      const proj = this.db.select().from(projects).where(eq(projects.id, created.projectId)).get();
+      if (proj) await this.absorbLegacyLocation(proj.slug, [legacy.location]);
+    }
     return this.get(created.id);
   }
 
@@ -417,18 +423,24 @@ export class TaskService {
   /** Move legacy per-inquiry contact fields into ## People, link, clear. Idempotent. */
   async migrateLegacyInquiryContacts(slug?: string): Promise<number> {
     const rows = this.db.select().from(tasks).where(eq(tasks.kind, "inquiry")).all()
-      .filter((t) => t.projectId && !t.inquiryPersonId && (t.inquiryContact || t.inquiryRole || t.inquiryPhone || t.inquiryLocation));
+      .filter((t) => t.projectId && (t.inquiryLocation || (!t.inquiryPersonId && (t.inquiryContact || t.inquiryRole || t.inquiryPhone))))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     let moved = 0;
     for (const t of rows) {
       const project = this.db.select().from(projects).where(eq(projects.id, t.projectId!)).get();
       if (!project || (slug && project.slug !== slug)) continue;
       const fields = {
-        name: t.inquiryContact ?? t.inquiryRole ?? t.inquiryPhone ?? t.inquiryLocation ?? "Project contact",
-        role: t.inquiryRole, phone: t.inquiryPhone, location: t.inquiryLocation,
+        name: t.inquiryContact ?? t.inquiryRole ?? t.inquiryPhone ?? "Project contact",
+        role: t.inquiryRole, phone: t.inquiryPhone,
       };
+      if (t.inquiryLocation) await this.absorbLegacyLocation(project.slug, [t.inquiryLocation]);
+      if (t.inquiryPersonId) {
+        this.db.update(tasks).set({ inquiryLocation: null }).where(eq(tasks.id, t.id)).run();
+        moved++; continue;
+      }
       const existing = (await this.listPeople(project.slug, true)).find((x) =>
-        [x.name, x.role ?? "", x.phone ?? "", x.location ?? ""].join("|").toLowerCase() ===
-        [fields.name, fields.role ?? "", fields.phone ?? "", fields.location ?? ""].join("|").toLowerCase());
+        [x.name, x.role ?? "", x.phone ?? ""].join("|").toLowerCase() ===
+        [fields.name, fields.role ?? "", fields.phone ?? ""].join("|").toLowerCase());
       const person = existing ?? await this.addPerson(project.slug, fields);
       this.db.update(tasks).set({ inquiryPersonId: person.id, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null })
         .where(eq(tasks.id, t.id)).run();
@@ -438,7 +450,7 @@ export class TaskService {
   }
 
   async listPeople(slug: string, skipMigrate = false): Promise<ProjectPerson[]> {
-    if (!skipMigrate) await this.migrateLegacyInquiryContacts(slug);
+    if (!skipMigrate) { await this.migrateLegacyInquiryContacts(slug); await this.migratePersonLocations(slug); }
     const path = await this.projectNotePath(slug);
     return parsePeople(await this.indexer.vault.read(path));
   }
@@ -449,9 +461,10 @@ export class TaskService {
     const path = await this.projectNotePath(slug);
     const person: ProjectPerson = {
       id: `person-${randomBytes(5).toString("hex")}`, name,
-      role: cleanPersonField(input.role, 60), phone: cleanPersonField(input.phone, 40), location: cleanPersonField(input.location, 200),
+      role: cleanPersonField(input.role, 60), phone: cleanPersonField(input.phone, 40),
     };
     await this.withNote(path, todayInTz(this.timeZone), (raw) => insertUnderHeading(raw, "People", renderPersonLine(person)));
+    if (input.location) await this.absorbLegacyLocation(slug, [input.location]); // old client: converted, not dropped
     return person;
   }
 
@@ -469,12 +482,12 @@ export class TaskService {
         ...hit.person, name,
         role: patch.role !== undefined ? cleanPersonField(patch.role, 60) : hit.person.role,
         phone: patch.phone !== undefined ? cleanPersonField(patch.phone, 40) : hit.person.phone,
-        location: patch.location !== undefined ? cleanPersonField(patch.location, 200) : hit.person.location,
       };
       lines[hit.index] = renderPersonLine(updated);
       await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
       await this.indexer.indexFileUnlocked(path);
     });
+    if (patch.location) await this.absorbLegacyLocation(slug, [patch.location]); // old client: converted, not dropped
     return updated!;
   }
 
@@ -515,13 +528,97 @@ export class TaskService {
       name: fields.contact ?? current?.name ?? task.inquiryContact ?? fields.role ?? task.inquiryRole ?? fields.phone ?? task.inquiryPhone ?? "Project contact",
       role: fields.role !== undefined ? fields.role : current?.role ?? task.inquiryRole,
       phone: fields.phone !== undefined ? fields.phone : current?.phone ?? task.inquiryPhone,
-      location: fields.location !== undefined ? fields.location : current?.location ?? task.inquiryLocation,
     };
+    const legacyLoc = fields.location !== undefined ? fields.location : task.inquiryLocation;
+    if (legacyLoc) await this.absorbLegacyLocation(project.slug, [legacyLoc]);
     const person = current
       ? await this.updatePerson(project.slug, current.id, merged)
       : await this.addPerson(project.slug, merged);
     this.db.update(tasks).set({ inquiryPersonId: person.id, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null })
       .where(eq(tasks.id, task.id)).run();
+  }
+
+
+  // ---------- project location (## Location in the project note) ----------
+
+  async getProjectLocation(slug: string): Promise<ProjectLocation> {
+    await this.migrateLegacyInquiryContacts(slug);
+    await this.migratePersonLocations(slug);
+    const path = await this.projectNotePath(slug);
+    const loc = parseProjectLocation(await this.indexer.vault.read(path));
+    const p = this.projectBySlug(slug);
+    // Merge note + indexed DB values (SQL-migrated label may hold a bare
+    // URL or values the note section doesn't have yet); nothing dropped.
+    return mergeLocationValues(loc, [p.locationLabel ?? "", p.locationUrl ?? ""].filter(Boolean));
+  }
+
+  async setProjectLocation(slug: string, input: { label?: string | null; url?: string | null }): Promise<ProjectLocation> {
+    // Migrate legacy person/inquiry locations first, so an explicit
+    // clear (or replace) is final: nothing legacy is left to resurrect
+    // the cleared value on the next read. Omitted field = preserve
+    // existing (label-only save keeps the maps URL; standalone parity).
+    // Explicit null = clear that field: the note section is rewritten
+    // without it and the DB columns are set after the reindex, so a
+    // later reindex merges empty note + cleared DB and stays cleared.
+    const current = await this.getProjectLocation(slug);
+    let url: string | null;
+    try { url = input.url === undefined ? current.url : cleanLocationUrl(input.url); }
+    catch (e) { throw new ValidationError((e as Error).message); }
+    const label = input.label === undefined ? current.label : cleanLocationLabel(input.label);
+    // A merged legacy label can exceed the 10000 edit cap. Re-saving it
+    // unchanged (e.g. to fix only the maps URL) or shrinking it must
+    // work; only growth beyond max(10000, current length) is rejected,
+    // with the existing value kept, never sliced.
+    if (label && label.length > Math.max(10000, current.label?.length ?? 0))
+      throw new ValidationError("That location name is too long — shorten it to 10000 characters or less.");
+    // A bare URL component in the label promotes to the maps URL.
+    const loc = mergeLocationValues({ label, url }, []);
+    const path = await this.projectNotePath(slug);
+    await this.withNote(path, todayInTz(this.timeZone), (raw) =>
+      replaceLocationSection(raw, loc.label || loc.url ? renderLocationLine(loc) : ""));
+    const p = this.projectBySlug(slug);
+    this.db.update(projects).set({ locationLabel: loc.label, locationUrl: loc.url }).where(eq(projects.id, p.id)).run();
+    return loc;
+  }
+
+  /** Legacy locations become the project location; every distinct value kept. Atomic under the note lock. */
+  private async absorbLegacyLocation(slug: string, values: string[]): Promise<void> {
+    if (!values.some((v) => v?.trim())) return;
+    const path = await this.projectNotePath(slug);
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const p = this.projectBySlug(slug);
+      const current = mergeLocationValues(parseProjectLocation(raw),
+        [p.locationLabel ?? "", p.locationUrl ?? ""].filter(Boolean));
+      const merged = mergeLocationValues(current, values);
+      if (merged.label === current.label && merged.url === current.url && hasLocationSection(raw)) return;
+      const next = replaceLocationSection(raw, renderLocationLine(merged));
+      await this.indexer.vault.writeAtomic(path, next);
+      await this.indexer.indexFileUnlocked(path);
+      this.db.update(projects).set({ locationLabel: merged.label, locationUrl: merged.url }).where(eq(projects.id, p.id)).run();
+    });
+  }
+
+  /** Strip legacy location segments from person lines once, moving text to ## Location in the same write. Idempotent. */
+  async migratePersonLocations(slug: string): Promise<number> {
+    const path = await this.projectNotePath(slug);
+    return this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const legacy = legacyPersonLocations(raw);
+      if (!legacy.length) return 0;
+      const p = this.projectBySlug(slug);
+      const current = mergeLocationValues(parseProjectLocation(raw),
+        [p.locationLabel ?? "", p.locationUrl ?? ""].filter(Boolean));
+      const merged = mergeLocationValues(current, legacy);
+      let next = replaceLocationSection(raw, renderLocationLine(merged));
+      const lines = splitLines(next);
+      for (const hit of personLines(lines)) lines[hit.index] = renderPersonLine(hit.person);
+      next = lines.join(detectEol(next));
+      await this.indexer.vault.writeAtomic(path, next);
+      await this.indexer.indexFileUnlocked(path);
+      this.db.update(projects).set({ locationLabel: merged.label, locationUrl: merged.url }).where(eq(projects.id, p.id)).run();
+      return legacy.length;
+    });
   }
 
   // ---------- project ideas (## Ideas in the project note) ----------
@@ -1006,7 +1103,7 @@ export class TaskService {
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Location\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);
@@ -1119,6 +1216,17 @@ export function insertUnderHeading(raw: string, heading: string, line: string): 
 
 /** @deprecated use insertUnderHeading(raw, "Tasks", line) */
 /** Replace the body of `## heading` (up to the next level-1/2 heading), or append the section. */
+/** Replace ## Location, first normalising a near-miss hand-edited heading
+ * (### Location / ## Locations:) so no orphan section is left behind. */
+export function replaceLocationSection(raw: string, body: string): string {
+  let done = false;
+  const lines = splitLines(raw).map((l) => {
+    if (!done && LOCATION_HEADING_RE.test(l)) { done = true; return "## Location"; }
+    return l;
+  });
+  return replaceSection(lines.join(detectEol(raw)), "Location", body);
+}
+
 export function replaceSection(raw: string, heading: string, body: string): string {
   const eol = detectEol(raw);
   const lines = splitLines(raw);

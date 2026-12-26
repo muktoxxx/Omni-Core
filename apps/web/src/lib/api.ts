@@ -4,7 +4,7 @@ import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
 import { localReq, standaloneMode, load as loadLocal, vaultFiles } from "./local/engine";
 import { exportSnapshotJson } from "./local/sync";
-import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectPerson, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -302,11 +302,13 @@ export const api = {
   reorderSubtasks: (id: string, order: string[]) => req<{ order: string[] }>("POST", `/tasks/${encodeURIComponent(id)}/subtasks/reorder`, { order }),
   createProject: (name: string) => req<Project & { path: string; created: boolean }>("POST", "/projects", { name }),
   people: (slug: string) => req<{ people: ProjectPerson[] }>("GET", `/projects/${encodeURIComponent(slug)}/people`),
-  addPerson: (slug: string, body: { name: string; role?: string | null; phone?: string | null; location?: string | null }) =>
+  addPerson: (slug: string, body: { name: string; role?: string | null; phone?: string | null }) =>
     req<ProjectPerson>("POST", `/projects/${encodeURIComponent(slug)}/people`, body),
   updatePerson: (slug: string, id: string, body: Partial<ProjectPerson>) =>
     req<ProjectPerson>("PATCH", `/projects/${encodeURIComponent(slug)}/people/${encodeURIComponent(id)}`, body),
   deletePerson: (slug: string, id: string) => req<{ name: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/people/${encodeURIComponent(id)}`),
+  projectLocation: (slug: string) => req<ProjectLocation>("GET", `/projects/${encodeURIComponent(slug)}/location`),
+  setProjectLocation: (slug: string, body: Partial<ProjectLocation>) => req<ProjectLocation>("PUT", `/projects/${encodeURIComponent(slug)}/location`, body),
   ideas: (slug: string, q = "") => req<{ ideas: ProjectIdea[] }>("GET", `/projects/${encodeURIComponent(slug)}/ideas${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   addIdea: (slug: string, text: string, topic?: string) => req<ProjectIdea>("POST", `/projects/${encodeURIComponent(slug)}/ideas`, { text, topic: topic || null }),
   updateIdea: (slug: string, id: string, patch: Partial<ProjectIdea>) => req<ProjectIdea>("PATCH", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`, patch),

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.17] — 2026-12-26 · Location belongs to the project
+- Location is no longer a field on a person. Each project now has its
+  own location in **Project info — location**: paste the maps share
+  link once, then tap **Open in Maps** whenever you need to go there.
+  Inquiry cards show the project location with a maps shortcut.
+- Locations you already typed on people or inquiries move into the
+  project's location automatically — nothing is lost; add the maps
+  link when you have it.
+
 All notable changes. Versions follow [semver](https://semver.org/); the release workflow uses the
 section for a tag as the GitHub Release notes.
 

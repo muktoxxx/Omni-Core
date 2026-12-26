@@ -194,3 +194,63 @@ project. Legacy per-inquiry contact columns migrate into `## People`
 inquiries keep legacy fields until assigned a project. Standalone:
 `people[]` on the local project, same migration in state normalize,
 `## People` in vault export/import.
+
+## Location belongs to the project, not a person (0.9.17)
+Owner correction: no location on a person. Project location is
+`## Location` in the project note (`- [label](maps-url)`), indexed into
+`projects.location_label/location_url` (migration 0017). Legacy person
+📍 lines and inquiry locations migrate into the project label (nothing
+dropped), then person lines are rewritten without 📍. URLs are
+http(s)-only, validated with a real reason. Standalone: `location` on
+the local project, same normalize migration, `## Location` vault
+export/import.
+Migration merge (gggy grill fix): every distinct legacy value is kept
+(exact dedupe, order kept, no truncation; SQL 0017 merges all person +
+inquiry locations, note/standalone merge the same way). A bare http(s)
+value becomes the maps URL if none is set, else stays a label
+component. URLs with credentials/spaces/over 500 chars are rejected;
+brackets are percent-encoded so the Markdown link round-trips.
+Old clients still sending a person/inquiry location get it converted
+to the project location (server + standalone), never dropped.
+Downgrade is forward-only: an older version shows no location; the
+`## Location` section stays human-readable and re-upgrade recovers it.
+Caps: label growth cap 10000 / URL 500 on every edit path (API,
+standalone; UI imposes no maxLength). Core merge never truncates, so
+a merged legacy label over 10000 re-saves unchanged (e.g. fixing only
+the maps URL) or shrinks; only growth beyond max(10000, current
+length) is rejected with the existing value kept, never sliced.
+There is no second sanity bound above the growth cap (API/standalone
+accept an unchanged label of any size; the UI omits an unchanged
+label/url on save, omitted = preserve, so it need not travel at all).
+Two URLs: the maps URL field wins; a different bare URL in the label
+(or a second URL component in a merged label) is kept as a label
+component and rendered as its own bullet under ## Location — never
+overwritten or dropped (exact-duplicate URLs dedupe).
+Omitted label/url on save preserves the existing field (label-only
+save keeps the maps URL, server = standalone); explicit null clears
+that field. Clear is final: legacy person/inquiry locations migrate
+before the clear is applied, the note section is rewritten without
+the cleared field, DB columns are set after the reindex, and later
+reindexes merge cleared note + cleared DB (standalone: vault export
+carries no ## Location, re-import stays cleared; importing an older
+vault file that still has the section re-adds it, as with any sync
+of older data; server parity: an older synced project note that
+still carries ## Location likewise re-adds it on reindex — there is
+no location tombstone, clearing again in the app is the escape).
+Hand edits: extra bullets and ###
+subsections under `## Location` are preserved as label components on
+read/save; an explicit label clear (or full clear) removes them with
+the rest of the section and they do not resurrect on reindex
+(label-only clear keeps the maps URL);
+empty/malformed sections never null the indexed location (indexer
+merges note + DB); near-miss headings (### Location, ## Locations:)
+are read and normalised on save. Accepted limits: renaming the
+heading to something else (e.g. ## Place) leaves that section
+untouched and the indexed location showing — edits there are not
+read; hand-deleting location lines does not clear it (clear in the
+app). SQL 0017 promotes a lone bare URL to location_url itself; a URL
+among several merged values promotes everywhere it is read: inquiry
+cards and project stats promote on read, the indexer promotes into
+the DB on any project-note reindex (section or not), project
+location read/save and Make-note promote, standalone normalize/PUT
+promote. Backup carries the label either way.

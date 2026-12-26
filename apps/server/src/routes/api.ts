@@ -600,6 +600,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const p = db.select().from(projects).where(eq(projects.slug, req.params.slug)).get();
       if (!p) return notFound(reply);
       const people = await ctx.tasks.listPeople(p.slug);
+      const location = await ctx.tasks.getProjectLocation(p.slug);
       const rows = listTasks(db, { projectSlug: p.slug, limit: 2000, manualOrder: true }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
       const cards = toCards(db, rows, nag());
       return {
@@ -608,6 +609,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         doneTasks: cards.filter((t) => t.kind === "task" && t.status === "done").slice(0, 30),
         inquiries: cards.filter((t) => t.kind === "inquiry" && t.status !== "done"),
         people,
+        location,
       };
     });
 
@@ -623,7 +625,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       name: z.string().trim().min(1).max(120),
       role: z.string().trim().max(60).nullish(),
       phone: z.string().trim().max(40).nullish(),
-      location: z.string().trim().max(200).nullish(),
+      location: z.string().trim().max(200).nullish(), // old client: converted to project location
     });
     api.get<{ Params: { slug: string } }>("/projects/:slug/people", async (req) =>
       ({ people: await ctx.tasks.listPeople(req.params.slug) }));
@@ -633,6 +635,14 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       ctx.tasks.updatePerson(req.params.slug, req.params.id, PersonBody.partial().parse(req.body)));
     api.delete<{ Params: { slug: string; id: string } }>("/projects/:slug/people/:id", async (req) =>
       ctx.tasks.deletePerson(req.params.slug, req.params.id));
+    const LocationBody = z.object({
+      label: z.string().trim().nullish(), // no length bound here: service enforces the 10000 growth cap, and an unchanged merged label of any size must reach it (UI also omits an unchanged label)
+      url: z.string().trim().max(500).nullish(),
+    });
+    api.get<{ Params: { slug: string } }>("/projects/:slug/location", async (req) =>
+      ctx.tasks.getProjectLocation(req.params.slug));
+    api.put<{ Params: { slug: string } }>("/projects/:slug/location", async (req) =>
+      ctx.tasks.setProjectLocation(req.params.slug, LocationBody.parse(req.body)));
 
     // --- project ideas (## Ideas in the project note)
     const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });

@@ -197,6 +197,7 @@ export function ProjectScreen() {
           <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
         </Group>
       )}
+      <LocationSection slug={p.slug} />
       <PeopleSection slug={p.slug} />
       <IdeasSection slug={p.slug} />
       <VisitsSection slug={p.slug} />
@@ -244,10 +245,64 @@ export function ProjectScreen() {
 }
 
 
+function LocationSection({ slug }: { slug: string }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState("");
+  const [url, setUrl] = useState("");
+  const q = useQuery({ queryKey: ["project-location", slug], queryFn: () => api.projectLocation(slug) });
+  const loc = q.data;
+  const open = () => { setLabel(loc?.label ?? ""); setUrl(loc?.url ?? ""); setEditing(true); };
+  const save = async () => {
+    try {
+      // Omit unchanged fields (omitted = preserve): an unchanged merged
+      // label of any size never has to travel or pass a length bound
+      // when only the maps link is being fixed, and vice versa.
+      const nextLabel = label.trim() || null, nextUrl = url.trim() || null;
+      await api.setProjectLocation(slug, {
+        ...(nextLabel !== (loc?.label ?? null) ? { label: nextLabel } : {}),
+        ...(nextUrl !== (loc?.url ?? null) ? { url: nextUrl } : {}),
+      });
+      setEditing(false); await refreshAll(); toast.show({ text: "Project location saved" });
+    } catch (e) { toast.show({ text: errorText(e, "Couldn't save that location. Paste the full maps link.") }); }
+  };
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  return (
+    <Group title="Project info — location" help="Where this project is. Paste the maps share link once, then tap Open in Maps whenever you need to go there. It lives under ## Location in the project note.">
+      <Card>
+        <div className="flex items-center gap-2 px-4 py-3">
+          <MapPin size={17} className="flex-none" style={{ color: "var(--tg-accent)" }} aria-hidden />
+          <span className="min-w-0 flex-1 text-[15px] font-semibold leading-snug">
+            {loc?.label || (loc?.url ? "Project location" : <span className="font-normal" style={hint}>No location yet — paste the maps link for this project.</span>)}
+          </span>
+          {loc?.url && (
+            <a href={loc.url} target="_blank" rel="noreferrer" className="flex-none rounded-[14px] px-3 py-2 text-[14px] font-semibold" style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Open in Maps</a>
+          )}
+          <button type="button" aria-label="Edit project location" className="rounded-full p-1.5" style={hint} onClick={open}><Pencil size={16} /></button>
+        </div>
+        {q.isError && <p className="m-0 px-4 pb-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load the project location.")}</p>}
+      </Card>
+      {editing && (
+        <Sheet title="Project location" onClose={() => setEditing(false)}>
+          <span className="flex flex-col gap-1">
+            <label htmlFor="project-location-label" className="text-[13px] font-semibold" style={hint}>Name (optional)</label>
+            <input id="project-location-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Site / building / gate" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+          </span>
+          <span className="flex flex-col gap-1">
+            <label htmlFor="project-location-url" className="text-[13px] font-semibold" style={hint}>Maps link</label>
+            <input id="project-location-url" value={url} maxLength={500} inputMode="url" autoComplete="off" onChange={(e) => setUrl(e.target.value)} placeholder="Paste Google Maps link…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+          </span>
+          <Button tone="accent" onClick={() => void save()}>Save location</Button>
+        </Sheet>
+      )}
+    </Group>
+  );
+}
+
 function PeopleSection({ slug }: { slug: string }) {
   const toast = useToast();
   const [editing, setEditing] = useState<ProjectPerson | "new" | null>(null);
-  const [form, setForm] = useState({ name: "", role: "", phone: "", location: "" });
+  const [form, setForm] = useState({ name: "", role: "", phone: "" });
   const q = useQuery({ queryKey: ["people", slug], queryFn: () => api.people(slug) });
   const people = q.data?.people ?? [];
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -256,12 +311,12 @@ function PeopleSection({ slug }: { slug: string }) {
   };
   const open = (person: ProjectPerson | "new") => {
     setEditing(person);
-    setForm(person === "new" ? { name: "", role: "", phone: "", location: "" }
-      : { name: person.name, role: person.role ?? "", phone: person.phone ?? "", location: person.location ?? "" });
+    setForm(person === "new" ? { name: "", role: "", phone: "" }
+      : { name: person.name, role: person.role ?? "", phone: person.phone ?? "" });
   };
   const save = () => {
     if (!form.name.trim() || !editing) return;
-    const body = { name: form.name.trim(), role: form.role.trim() || null, phone: form.phone.trim() || null, location: form.location.trim() || null };
+    const body = { name: form.name.trim(), role: form.role.trim() || null, phone: form.phone.trim() || null };
     const target = editing;
     setEditing(null);
     void run(() => target === "new" ? api.addPerson(slug, body) : api.updatePerson(slug, target.id, body),
@@ -285,9 +340,7 @@ function PeopleSection({ slug }: { slug: string }) {
               <Users size={17} className="mt-0.5 flex-none" style={{ color: "var(--tg-accent)" }} aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[15px] font-semibold leading-snug">{person.name}{person.role ? <span className="font-normal" style={hint}> · {person.role}</span> : null}</span>
-                {(person.phone || person.location) && (
-                  <span className="text-[13.5px]" style={hint}>{[person.phone, person.location].filter(Boolean).join(" · ")}</span>
-                )}
+                {person.phone && <span className="text-[13.5px]" style={hint}>{person.phone}</span>}
               </span>
               {digits && <>
                 <a href={`tel:${digits}`} aria-label={`Call ${person.name}`} className="rounded-full p-1.5" style={{ color: "var(--tg-link)" }}><Phone size={16} aria-hidden /></a>
@@ -319,10 +372,7 @@ function PeopleSection({ slug }: { slug: string }) {
               <datalist id="person-roles"><option value="Technician" /><option value="Engineer" /><option value="Supervisor" /><option value="Vendor" /><option value="Client" /></datalist>
             </span>
           </div>
-          <div className="flex gap-2">
-            {field("Phone / WhatsApp", "phone", { placeholder: "+966…", maxLength: "40", inputMode: "tel", autoComplete: "tel" })}
-            {field("Location", "location", { placeholder: "Site / building / room", maxLength: "200" })}
-          </div>
+          {field("Phone / WhatsApp", "phone", { placeholder: "+966…", maxLength: "40", inputMode: "tel", autoComplete: "tel" })}
           <Button tone="accent" disabled={!form.name.trim()} onClick={save}>{editing === "new" ? "Add to project info" : "Save"}</Button>
         </Sheet>
       )}

@@ -15,6 +15,9 @@ export const projects = sqliteTable("projects", {
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   status: text("status").notNull().default("active"),
+  /** Project location (## Location in the project note): label + maps URL. Not a person field. */
+  locationLabel: text("location_label"),
+  locationUrl: text("location_url"),
   /** Manual position in the projects list; null = never reordered. */
   sortOrder: integer("sort_order"),
   createdAt: text("created_at").notNull().default(now),
@@ -29,6 +32,7 @@ export const projectPeople = sqliteTable(
     name: text("name").notNull(),
     role: text("role"),
     phone: text("phone"),
+    /** Deprecated pre-0.9.17 person location; migrated to projects.location_label, kept null. */
     location: text("location"),
     sortOrder: integer("sort_order").notNull().default(0),
   },

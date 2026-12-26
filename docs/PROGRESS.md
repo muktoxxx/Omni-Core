@@ -2,6 +2,12 @@
 
 _Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
 
+## 0.9.17 Location belongs to the project (2026-12-26)
+Person location removed; ## Location (label + maps URL, Open in Maps)
+in project info, migration 0017 index, legacy person/inquiry locations
+auto-move to project label. Standalone parity.
+NOT verified: on-device, Telegram, real server migration 0017.
+
 ## 0.9.16 Contact details in project info (2026-12-26)
 People under ## People in the project note (migration 0016 index);
 inquiry stores inquiry_person_id only, picker in Add/task screens,

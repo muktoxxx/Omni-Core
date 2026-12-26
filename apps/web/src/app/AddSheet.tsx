@@ -179,7 +179,7 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
                   <option value="">No one yet</option>
                   {people.map((person) => (
                     <option key={person.id} value={person.id}>
-                      {person.name}{person.role ? ` · ${person.role}` : ""}{person.location ? ` · ${person.location}` : ""}
+                      {person.name}{person.role ? ` · ${person.role}` : ""}
                     </option>
                   ))}
                 </select>

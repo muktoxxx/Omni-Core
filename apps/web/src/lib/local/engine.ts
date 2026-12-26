@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -58,7 +58,7 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
+export interface LocalProject { id: string; title: string; slug: string; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
 export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
@@ -136,17 +136,27 @@ function normalizeState(raw: unknown): LocalState | null {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = [];
   for (const k of ["plans", "captures", "ink", "attachments"] as const)
     if (!isObj(s[k])) (s as unknown as Record<string, unknown>)[k] = {};
-  for (const proj of s.projects) { if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = []; }
+  for (const proj of s.projects) { if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
+    if (!proj.location || typeof proj.location !== "object") proj.location = { label: null, url: null };
+    // Location belongs to the project: move legacy person locations there, strip from people.
+    for (const person of proj.people as (ProjectPerson & { location?: string | null })[]) {
+      if (person.location) absorbLocation(proj, [person.location]);
+      delete person.location;
+    }
+    absorbLocation(proj, []); // promote a bare URL merged into the label, so cards show Open in Maps
+  }
   // Legacy per-inquiry contact fields move into project info (people).
   for (const task of s.tasks) {
-    if (task.kind !== "inquiry" || task.inquiryPersonId) continue;
+    if (task.kind !== "inquiry") continue;
     if (!(task.inquiryContact || task.inquiryRole || task.inquiryPhone || task.inquiryLocation)) continue;
     const proj = s.projects.find((x) => x.id === task.projectId || x.slug === task.projectSlug);
     if (!proj) continue; // no project to hold them yet
-    const fields = { name: task.inquiryContact ?? task.inquiryRole ?? task.inquiryPhone ?? task.inquiryLocation ?? "Project contact",
-      role: task.inquiryRole ?? null, phone: task.inquiryPhone ?? null, location: task.inquiryLocation ?? null };
-    let person = proj.people.find((x) => [x.name, x.role ?? "", x.phone ?? "", x.location ?? ""].join("|").toLowerCase() ===
-      [fields.name, fields.role ?? "", fields.phone ?? "", fields.location ?? ""].join("|").toLowerCase());
+    if (task.inquiryLocation) absorbLocation(proj, [task.inquiryLocation]);
+    if (task.inquiryPersonId) { task.inquiryLocation = null; continue; }
+    const fields = { name: task.inquiryContact ?? task.inquiryRole ?? task.inquiryPhone ?? "Project contact",
+      role: task.inquiryRole ?? null, phone: task.inquiryPhone ?? null };
+    let person = proj.people.find((x) => [x.name, x.role ?? "", x.phone ?? ""].join("|").toLowerCase() ===
+      [fields.name, fields.role ?? "", fields.phone ?? ""].join("|").toLowerCase());
     if (!person) { person = { id: uid("person-"), ...fields }; proj.people.push(person); }
     task.inquiryPersonId = person.id;
     task.inquiryContact = task.inquiryRole = task.inquiryPhone = task.inquiryLocation = null;
@@ -214,9 +224,13 @@ const today = () => todayStr(tz());
 function card(t: LocalTask): TaskCard {
   const kids = load().tasks.filter((x) => x.parentTaskId === t.id);
   const person = t.inquiryPersonId ? load().projects.flatMap((p) => p.people ?? []).find((x) => x.id === t.inquiryPersonId) : undefined;
+  const proj = load().projects.find((p) => p.id === t.projectId);
   return { ...Object.assign({ kind: "task" as const, inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null,
     inquiryLocation: null, inquiryAnswer: null, inquiryAnsweredAt: null }, t),
-    ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone, inquiryLocation: person.location } : {}),
+    ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone } : {}),
+    ...(proj?.location && (proj.location.label || proj.location.url)
+      ? { inquiryLocation: proj.location.label, inquiryLocationUrl: proj.location.url }
+      : { inquiryLocationUrl: null }),
     sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
     lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
 }
@@ -247,8 +261,38 @@ export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
 function ensureProject(titleOrSlug: string): LocalProject {
   const st = load(); const slug = slugify(titleOrSlug);
   let p = st.projects.find((x) => x.slug === slug);
-  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
   return p;
+}
+/* Project location merge (server parity): every distinct legacy value
+   kept, bare URL promoted to maps URL, no truncation, no credentials. */
+function cleanLocUrl(v: string): string | null {
+  const t = v.trim();
+  if (!t || t.length > 500 || /[\s\u0000-\u001f\u007f]/.test(t)) return null;
+  try { const u = new URL(t);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+    return u.toString().replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\[/g, "%5B").replace(/\]/g, "%5D");
+  } catch { return null; }
+}
+function absorbLocation(proj: LocalProject, values: (string | null | undefined)[]) {
+  if (!proj.location || typeof proj.location !== "object") proj.location = { label: null, url: null };
+  let url = proj.location.url ? cleanLocUrl(proj.location.url) : null;
+  const parts: string[] = [];
+  const feed = (raw: string | null | undefined) => {
+    if (!raw) return;
+    for (const piece of raw.split(" · ")) {
+      const v = piece.trim(); if (!v) continue;
+      const asUrl = cleanLocUrl(v);
+      const val = asUrl && !url ? (url = asUrl, null) : asUrl && asUrl === url ? null : asUrl ?? v.replace(/[\[\]()]/g, " ").replace(/\s+/g, " ").trim();
+      if (val && !parts.includes(val)) parts.push(val);
+    }
+  };
+  feed(proj.location.label); if (proj.location.url && !url) feed(proj.location.url);
+  for (const v of values) feed(v);
+  // Canonical order (server parity): text first, extra URLs last, so
+  // save -> vault export -> re-import returns the identical label.
+  const ordered = [...parts.filter((x) => !cleanLocUrl(x)), ...parts.filter((x) => cleanLocUrl(x))];
+  proj.location = { label: ordered.length ? ordered.join(" · ") : null, url };
 }
 function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask> = {}): LocalTask {
   const st = load(); const parsed = parseTaskText(text);
@@ -258,7 +302,7 @@ function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask
     id: uid("task-"), title: parsed.cleanTitle, status: "ready", priority: parsed.priority ?? 3,
     dueDate: parsed.dueDate, dueTime: parsed.dueTime, tags: parsed.tags, rolloverCount: 0, remarks: [],
     pinned: false, progress: 0, snoozedUntil: null, recurrence: parsed.recurrence,
-    kind: "task", inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null,
+    kind: "task", inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null, inquiryLocationUrl: null,
     inquiryAnswer: null, inquiryAnsweredAt: null,
     anchor: "oc-" + uid().slice(0, 8), noteId: null, projectId: proj?.id ?? null, parentTaskId: null,
     completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null,
@@ -299,7 +343,15 @@ export function vaultFiles(): { path: string; content: string }[] {
   for (const p of st.projects) {
     const tasks = st.tasks.filter((t) => t.projectId === p.id);
     let c = `# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
-    if (p.people?.length) c += `\n## People\n${p.people.map((x) => `- **${x.name}**${x.role ? ` (${x.role})` : ""}${x.phone ? ` · 📞 ${x.phone}` : ""}${x.location ? ` · 📍 ${x.location}` : ""} ^${x.id}`).join("\n")}\n`;
+    if (p.location?.label || p.location?.url) {
+      const parts = (p.location.label ?? "").split(" · ").filter(Boolean);
+      const labels = parts.filter((x) => !cleanLocUrl(x));
+      c += `\n## Location\n`;
+      if (p.location.url) c += `- [${labels.join(" · ") || "Open in Maps"}](${p.location.url})\n`;
+      else if (labels.length) c += `- ${labels.join(" · ")}\n`;
+      for (const u of parts.filter((x) => cleanLocUrl(x))) c += `- ${u}\n`;
+    }
+    if (p.people?.length) c += `\n## People\n${p.people.map((x) => `- **${x.name}**${x.role ? ` (${x.role})` : ""}${x.phone ? ` · 📞 ${x.phone}` : ""} ^${x.id}`).join("\n")}\n`;
     if (p.ideas.length) c += `\n## Ideas\n${p.ideas.map((i) => `- ${i.topic ? `[${i.topic}] ` : ""}${i.text}${i.pinned ? " 📌" : ""}`).join("\n")}\n`;
     if (p.visits.length) c += `\n## Visit reports\n${p.visits.map((v) => `- ${v.date} · ${v.site}${v.comments ? " — " + v.comments : ""}${v.followUp ? ` (follow-up: ${v.followUp}${v.followUpDue ? " by " + v.followUpDue : ""})` : ""}`).join("\n")}\n`;
     files.push({ path: `projects/${p.slug}.md`, content: c });
@@ -337,6 +389,18 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
     const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
     const proj = projMatch ? ensureProject(projMatch[1]!) : null;
     if (projMatch) projects++;
+    if (proj) { // ## Location line -> project location
+      let inLoc = false;
+      for (const line of f.content.split("\n")) {
+        if (/^#{1,6}\s*(?:📍\s*)?Locations?\s*:?\s*$/i.test(line)) { inLoc = true; continue; }
+        if (/^#{1,2}\s/.test(line)) { inLoc = false; continue; }
+        if (!inLoc || !line.trim()) continue;
+        const body = (line.match(/^\s*[-*+]\s+(.*\S)\s*$/)?.[1] ?? line.replace(/^#{3,6}\s*/, "")).trim();
+        const link = body.match(/^\[(.*)\]\((https?:\/\/[^)\s]+)\)$/);
+        if (link) absorbLocation(proj, [link[1] === "Open in Maps" ? "" : link[1]!, link[2]!]);
+        else absorbLocation(proj, [body]);
+      }
+    }
     if (proj) { // ## People lines -> project info
       let inPeople = false;
       for (const line of f.content.split("\n")) {
@@ -349,16 +413,18 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         if (anchor) rest = rest.slice(0, anchor.index).trim();
         const segs = rest.split("·").map((x) => x.trim()).filter(Boolean);
         const head = segs.shift() ?? "";
-        let phone: string | null = null, location: string | null = null;
-        for (const seg of segs) {
-          if (seg.startsWith("📞")) phone = seg.slice(2).trim() || null;
-          else if (seg.startsWith("📍")) location = seg.slice(2).trim() || null;
-          else if (!location) location = seg;
-        }
+        let phone: string | null = null;
+        segs.forEach((seg, i) => {
+          if (i === 0) return;
+          const bare = seg.replace(/\^person-[a-z0-9]+\s*$/i, "").trim();
+          if (bare.startsWith("📞")) phone = bare.slice(2).trim() || null;
+          else if (/^[+\d][\d\s-]{5,}$/.test(bare)) phone = phone ?? bare;
+          else if (bare) absorbLocation(proj, [bare.startsWith("📍") ? bare.slice(2).trim() : bare]);
+        });
         const rm = head.match(/^(.*?)\s*\(([^)]{1,60})\)\s*$/);
         const name = (rm ? rm[1]! : head).replace(/\*\*/g, "").trim();
         if (!name) continue;
-        const person: ProjectPerson = { id: pid ?? uid("person-"), name, role: rm ? rm[2]!.trim() : null, phone, location };
+        const person: ProjectPerson = { id: pid ?? uid("person-"), name, role: rm ? rm[2]!.trim() : null, phone };
         const at = proj.people.findIndex((x) => x.id === person.id);
         if (at >= 0) proj.people[at] = person; else proj.people.push(person);
       }
@@ -543,12 +609,12 @@ function validateIdeaPatch(b: Body): Partial<ProjectIdea> {
   if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
   return out;
 }
-function validatePersonPatch(b: Body): Partial<ProjectPerson> {
-  const p = whitelist(b, ["name", "role", "phone", "location"], "person"); const out: Partial<ProjectPerson> = {};
+function validatePersonPatch(b: Body): Partial<ProjectPerson> & { location?: string | null } {
+  const p = whitelist(b, ["name", "role", "phone", "location"], "person"); const out: Partial<ProjectPerson> & { location?: string | null } = {};
+  if ("location" in p) out.location = optText(p.location, "location", 200) || null;
   if ("name" in p) { const name = optText(p.name, "name", 120, false); if (!name) throw bad("Add the person's name first."); out.name = name; }
   if ("role" in p) out.role = optText(p.role, "role", 60) || null;
   if ("phone" in p) out.phone = optText(p.phone, "phone", 40) || null;
-  if ("location" in p) out.location = optText(p.location, "location", 200) || null;
   return out;
 }
 function validateVisitPatch(b: Body): Partial<ProjectVisit> {
@@ -579,9 +645,9 @@ function legacyToPerson(task: LocalTask) {
   const proj = st.projects.find((x) => x.id === task.projectId);
   if (!proj) return;
   const current = task.inquiryPersonId ? proj.people.find((x) => x.id === task.inquiryPersonId) : undefined;
+  if (task.inquiryLocation) absorbLocation(proj, [task.inquiryLocation]);
   const fields = { name: task.inquiryContact ?? current?.name ?? task.inquiryRole ?? task.inquiryPhone ?? "Project contact",
-    role: task.inquiryRole ?? current?.role ?? null, phone: task.inquiryPhone ?? current?.phone ?? null,
-    location: task.inquiryLocation ?? current?.location ?? null };
+    role: task.inquiryRole ?? current?.role ?? null, phone: task.inquiryPhone ?? current?.phone ?? null };
   if (current) Object.assign(current, fields);
   else { const person = { id: uid("person-"), ...fields }; proj.people.push(person); task.inquiryPersonId = person.id; }
   task.inquiryContact = task.inquiryRole = task.inquiryPhone = task.inquiryLocation = null;
@@ -718,7 +784,18 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   }
 
   /* tasks */
-  if (path === "/tasks" && method === "POST") return done(card(createTask(String(b?.text ?? ""), b?.projectSlug as string | undefined))) as T;
+  if (path === "/tasks" && method === "POST") {
+    const extra: Partial<LocalTask> = {};
+    if (b?.kind === "inquiry") { extra.kind = "inquiry";
+      if (typeof b.inquiryPersonId === "string" && b.inquiryPersonId) extra.inquiryPersonId = b.inquiryPersonId;
+      for (const k of ["inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation"] as const)
+        extra[k] = typeof b[k] === "string" && (b[k] as string).trim() ? (b[k] as string).trim().slice(0, 200) : null; }
+    const task = createTask(String(b?.text ?? ""), b?.projectSlug as string | undefined, extra);
+    checkPerson(task, task.inquiryPersonId);
+    if (task.kind === "inquiry" && !task.inquiryPersonId) legacyToPerson(task);
+    else if (task.inquiryLocation) { const proj = st.projects.find((x) => x.id === task.projectId);
+      if (proj) absorbLocation(proj, [task.inquiryLocation]); task.inquiryLocation = null; }
+    save(); return done(card(task)) as T; }
   if (path === "/tasks/many") { const lines = String(b?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
     const extra: Partial<LocalTask> = {};
     if (b?.kind === "inquiry") { extra.kind = "inquiry";
@@ -727,7 +804,11 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
         extra[k] = typeof b[k] === "string" && (b[k] as string).trim() ? (b[k] as string).trim().slice(0, 200) : null; }
     const use = extra.kind === "inquiry" ? [lines.join(" ")] : lines;
     return done({ tasks: use.map((l) => { const task = createTask(l, b?.projectSlug as string | undefined, extra);
-      checkPerson(task, task.inquiryPersonId); if (!task.inquiryPersonId) legacyToPerson(task); save(); return card(task); }) }) as T; }
+      checkPerson(task, task.inquiryPersonId);
+      if (!task.inquiryPersonId) legacyToPerson(task);
+      else if (task.inquiryLocation) { const proj = st.projects.find((x) => x.id === task.projectId);
+        if (proj) absorbLocation(proj, [task.inquiryLocation]); task.inquiryLocation = null; }
+      save(); return card(task); }) }) as T; }
   if (seg[0] === "tasks" && seg[1]) {
     const task = findTask(seg[1]);
     if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
@@ -760,7 +841,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       const c = card(task);
       const who = [c.inquiryContact, c.inquiryRole ? `(${c.inquiryRole})` : "", c.inquiryPhone ?? ""].filter(Boolean).join(" ");
       const content = [`# Inquiry: ${task.title}`, "", task.projectTitle ? `Project: ${task.projectTitle}` : "",
-        who ? `Ask: ${who}` : "", c.inquiryLocation ? `Location: ${c.inquiryLocation}` : "",
+        who ? `Ask: ${who}` : "", c.inquiryLocation || c.inquiryLocationUrl ? `Location: ${[c.inquiryLocation, c.inquiryLocationUrl].filter(Boolean).join(" ")}` : "",
         task.dueDate ? `When: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "",
         "", "## Question", task.title, "", "## Finding", task.inquiryAnswer ?? "(not answered yet)", ""]
         .filter((l, i, a) => l || a[i - 1]).join("\n");
@@ -846,7 +927,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.projects = st.projects.filter((x) => x.id !== p.id);
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
-    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [] }) as T;
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [], location: p.location ?? { label: null, url: null } }) as T;
     if (seg[2] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       const openTasks = st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x));
@@ -860,17 +941,41 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.tasks = st.tasks.map((x) => (x.projectId === p.id && x.kind !== "inquiry" && open(x) ? byId.get(order[next++]!)! : x));
       save(); return done({ order }) as T;
     }
+    if (seg[2] === "location" && method === "GET") return done(p.location ?? { label: null, url: null }) as T;
+    if (seg[2] === "location" && method === "PUT") {
+      // Omitted field = preserve existing (label-only save keeps the maps
+      // URL; server parity). Explicit null = clear that field (vault
+      // export then carries no ## Location, so re-import stays cleared).
+      // Label growth cap 10000; an unchanged/shrinking over-cap merged
+      // label edit-saves (e.g. fixing only the URL), never truncated.
+      const cur = p.location ?? { label: null, url: null };
+      // No length bound on the incoming label: the growth cap below is
+      // the only cap, so an unchanged merged label of any size re-saves.
+      const label = b && "label" in b
+        ? (b.label === null ? null : typeof b.label === "string" ? b.label.trim() || null : (() => { throw bad("label must be text or null."); })())
+        : cur.label;
+      if (label && label.trim().length > Math.max(10000, cur.label?.length ?? 0))
+        throw bad("That location name is too long — shorten it to 10000 characters or less.");
+      let url: string | null = cur.url;
+      if (b && "url" in b) { const rawUrl = optText(b.url, "url", 500) || null; url = null;
+        if (rawUrl) { url = cleanLocUrl(rawUrl);
+          if (!url) throw bad("That location link isn't valid — paste the plain maps share link, starting with https:// (no username/password, no spaces)."); } }
+      p.location = { label: label?.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\[\]()]/g, " ").replace(/\s+/g, " ").trim() || null, url };
+      absorbLocation(p, []); // promote a bare URL component in the label
+      save(); return done(p.location) as T; }
     if (seg[2] === "people" && method === "GET" && !seg[3]) return done({ people: p.people ?? [] }) as T;
     if (seg[2] === "people" && method === "POST" && !seg[3]) {
       const v = validatePersonPatch(b); if (!v.name) throw bad("Add the person's name first.");
-      const person: ProjectPerson = { id: uid("person-"), name: v.name, role: v.role ?? null, phone: v.phone ?? null, location: v.location ?? null };
-      p.people.push(person); save(); return done(person) as T; }
+      const person: ProjectPerson = { id: uid("person-"), name: v.name, role: v.role ?? null, phone: v.phone ?? null };
+      p.people.push(person); if (v.location) absorbLocation(p, [v.location]); save(); return done(person) as T; }
     if (seg[2] === "people" && seg[3]) { const person = p.people.find((x) => x.id === seg[3]);
       if (!person) throw new ApiError(404, { message: "Person not found." });
       if (method === "DELETE") { p.people = p.people.filter((x) => x.id !== person.id);
         st.tasks.forEach((x) => { if (x.inquiryPersonId === person.id) x.inquiryPersonId = null; });
         save(); return done({ name: person.name }) as T; }
-      Object.assign(person, validatePersonPatch(b)); save(); return done(person) as T; }
+      const v = validatePersonPatch(b); const { location: legacyLoc, ...rest } = v;
+      Object.assign(person, rest); if (legacyLoc) absorbLocation(p, [legacyLoc]);
+      save(); return done(person) as T; }
     if (seg[2] === "ideas" && seg[3] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       if (order.length !== p.ideas.length || new Set(order).size !== order.length || order.some((id) => !p.ideas.some((x) => x.id === id)))

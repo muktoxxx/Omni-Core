@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { DB } from "../db/client.js";
 import { noteLinks, notes, projectPeople, projects, tasks, type Task } from "../db/schema.js";
-import { parsePeople } from "../tasks/people.js";
+import { mergeLocationValues, parsePeople, parseProjectLocation } from "../tasks/people.js";
 import { parseNote, splitLines, type ParsedNote, type ParsedTask } from "../markdown/parse.js";
 import { appendAnchor, reconcileStatus, removeAnchor } from "../markdown/tasks.js";
 import { anchorId, sha256, slugify, uuid } from "../util/hash.js";
@@ -68,7 +68,20 @@ export class VaultIndexer {
     }
     let checksum = sha256(raw);
     const existingNote = this.db.select().from(notes).where(eq(notes.path, rel)).get();
-    if (existingNote && existingNote.checksum === checksum) return "unchanged";
+    if (existingNote && existingNote.checksum === checksum) {
+      // Unchanged note: still promote a bare URL merged into the DB label
+      // (SQL 0017 multi-value) so the indexed columns catch up on reindex.
+      const fm = parseNote(rel, raw).frontmatter.project;
+      const slug = typeof fm === "string" ? slugify(fm) : rel.match(/^projects\/([^/]+)\.md$/)?.[1];
+      const proj = slug ? this.db.select().from(projects).where(eq(projects.slug, slug)).get() : undefined;
+      if (proj) {
+        const loc = mergeLocationValues(parseProjectLocation(raw),
+          [proj.locationLabel ?? "", proj.locationUrl ?? ""].filter(Boolean));
+        if (loc.label !== proj.locationLabel || loc.url !== proj.locationUrl)
+          this.db.update(projects).set({ locationLabel: loc.label, locationUrl: loc.url }).where(eq(projects.id, proj.id)).run();
+      }
+      return "unchanged";
+    }
 
     let parsed = parseNote(rel, raw);
     const noteId = existingNote?.id ?? uuid();
@@ -224,12 +237,27 @@ export class VaultIndexer {
       const fmProject = typeof parsed.frontmatter.project === "string" ? parsed.frontmatter.project : undefined;
       const noteProjectId = fmProject ? ensureProject(tx, fmProject) : null;
 
-      // --- project people (## People in the project note) ---
+      // --- project people + location (project info in the project note) ---
       if (noteProjectId) {
+        // Merge note + indexed DB values, never overwrite: an empty or
+        // malformed ## Location section, no section yet (SQL-migrated
+        // values), or DB/note divergence must not silently null a
+        // location. Merging also promotes a bare URL merged into the
+        // label (SQL 0017 multi-value) into location_url on any reindex.
+        // Clearing is done in the app: setProjectLocation rewrites the
+        // section without the cleared field and sets the DB columns
+        // after the reindex, so later reindexes merge cleared + cleared.
+        // Hand-deleting lines does not clear (DB value is merged back).
+        {
+          const prev = tx.select().from(projects).where(eq(projects.id, noteProjectId)).get();
+          const loc = mergeLocationValues(parseProjectLocation(raw),
+            [prev?.locationLabel ?? "", prev?.locationUrl ?? ""].filter(Boolean));
+          tx.update(projects).set({ locationLabel: loc.label, locationUrl: loc.url }).where(eq(projects.id, noteProjectId)).run();
+        }
         tx.delete(projectPeople).where(eq(projectPeople.projectId, noteProjectId)).run();
         parsePeople(raw).forEach((person, i) => {
           tx.insert(projectPeople).values({ ...person, projectId: noteProjectId, sortOrder: i })
-            .onConflictDoUpdate({ target: projectPeople.id, set: { projectId: noteProjectId, name: person.name, role: person.role, phone: person.phone, location: person.location, sortOrder: i } })
+            .onConflictDoUpdate({ target: projectPeople.id, set: { projectId: noteProjectId, name: person.name, role: person.role, phone: person.phone, location: null, sortOrder: i } })
             .run();
         });
       }
