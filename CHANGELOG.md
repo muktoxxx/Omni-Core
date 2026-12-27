@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.20] — 2026-12-27 · Back button stays after adding a task
+- **Back** no longer disappears after you add a task inside a project:
+  closing the add sheet restores the project's Back button and its
+  "Add to …" main action underneath, on desktop, tablet and phone.
+
 ## [0.9.19] — 2026-12-27 · Save current location to a project
 - **Project info — location** now has **Use current location**: it waits
   up to 15 seconds for the most accurate GPS fix (showing live accuracy

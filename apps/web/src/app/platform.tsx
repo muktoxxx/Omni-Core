@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { api } from "../lib/api";
 import { paintChrome, type TgWebApp } from "../tg/telegram";
 import { setNativeSystemBars } from "./native";
+import { setOwner, topOwner, type OwnerEntry } from "../lib/ownerStack";
 
 /**
  * Where the app is running: inside Telegram (Mini App, routes under /tg) or in a browser.
@@ -46,17 +47,20 @@ export function PlatformProvider({ tg, base, children }: { tg: TgWebApp | null; 
     m.addEventListener("change", on);
     return () => m.removeEventListener("change", on);
   }, [tg]);
-  // The latest screen to ask wins; when it unmounts, its button goes away.
-  const [primary, setP] = useState<{ p: Primary; owner: symbol } | null>(null);
-  const [back, setB] = useState<{ fn: () => void; owner: symbol } | null>(null);
+  // Stacked by owner: a sheet over a screen wins while open, and closing
+  // it restores the screen's button underneath instead of clearing it.
+  const [primaries, setP] = useState<OwnerEntry<Primary>[]>([]);
+  const [backs, setB] = useState<OwnerEntry<() => void>[]>([]);
+  const primary = topOwner(primaries);
+  const back = topOwner(backs);
   const value: Platform = {
     tg,
     base,
     wide,
-    primary: primary?.p ?? null,
-    setPrimary: (p, owner) => setP((cur) => (p ? { p, owner } : cur?.owner === owner ? null : cur)),
-    back: back?.fn ?? null,
-    setBack: (fn, owner) => setB((cur) => (fn ? { fn, owner } : cur?.owner === owner ? null : cur)),
+    primary,
+    setPrimary: (p, owner) => setP((cur) => setOwner(cur, owner, p)),
+    back,
+    setBack: (fn, owner) => setB((cur) => setOwner(cur, owner, fn)),
   };
 
   // Telegram's own Main and Back buttons mirror the current ones.
@@ -64,7 +68,7 @@ export function PlatformProvider({ tg, base, children }: { tg: TgWebApp | null; 
   latest.current = value;
   useEffect(() => {
     if (!tg) return;
-    const p = primary?.p;
+    const p = primary;
     const click = () => latest.current.primary?.onClick();
     if (p) {
       tg.MainButton.setText(p.label).show();
@@ -94,8 +98,10 @@ export function usePrimary(p: Primary | null, deps: unknown[]) {
   ref.current = p;
   useEffect(() => {
     setPrimary(ref.current ? { ...ref.current, onClick: () => ref.current?.onClick() } : null, owner);
-    return () => setPrimary(null, owner);
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  // Clear only on unmount: a deps-change cleanup would remove this owner
+  // and the re-set would push it back on top, above any sheet over it.
+  useEffect(() => () => setPrimary(null, owner), []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** A back action (Telegram's back arrow, or "‹ Back" in the page). */
@@ -107,8 +113,8 @@ export function useBack(fn: (() => void) | null) {
   const on = !!fn;
   useEffect(() => {
     setBack(on ? () => ref.current?.() : null, owner);
-    return () => setBack(null, owner);
   }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setBack(null, owner), []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Theme and accent from Settings, applied to <html> (and to Telegram's header in the Mini App). */
