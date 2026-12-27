@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.19] — 2026-12-27 · Save current location to a project
+- **Project info — location** now has **Use current location**: it waits
+  up to 15 seconds for the most accurate GPS fix (showing live accuracy
+  in metres), then saves it as an exact Google Maps pin. If accuracy is
+  worse than ±30 m, or the project already has a location, it asks
+  before saving. Denied permission or GPS off saves nothing and says
+  what to enable.
+
 ## [0.9.18] — 2026-12-26 · Project names with spaces in quick-add
 - Project names with spaces now work in quick-add. For a project that
   already exists, type `#project/harbor view` and the whole name is

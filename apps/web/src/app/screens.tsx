@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bell, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, MessageCircle, Mic, NotebookPen, Phone, Users, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
+import { coordsLabel, isPoorAccuracy, mapsUrlFor, sampleCurrentLocation, telegramGeo, type LocationFix } from "../lib/currentLocation";
 import type { ProjectIdea, ProjectPerson, ProjectVisit } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
@@ -250,9 +251,55 @@ function LocationSection({ slug }: { slug: string }) {
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
+  const [locating, setLocating] = useState<number | null>(null);
+  const [pendingFix, setPendingFix] = useState<LocationFix | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const q = useQuery({ queryKey: ["project-location", slug], queryFn: () => api.projectLocation(slug) });
   const loc = q.data;
   const open = () => { setLabel(loc?.label ?? ""); setUrl(loc?.url ?? ""); setEditing(true); };
+  const saveFix = async (fix: LocationFix) => {
+    try {
+      await api.setProjectLocation(slug, {
+        label: label.trim() || coordsLabel(fix),
+        url: mapsUrlFor(fix),
+      });
+      setPendingFix(null); setEditing(false); await refreshAll();
+      toast.show({ text: Number.isFinite(fix.accuracy) ? `Current location saved (±${Math.round(fix.accuracy)} m)` : "Current location saved (accuracy unknown)" });
+    } catch (e) {
+      // Keep the captured pin in the fields so Save location retries without re-sampling GPS.
+      setLabel(label.trim() || coordsLabel(fix)); setUrl(mapsUrlFor(fix)); setPendingFix(null); setEditing(true);
+      toast.show({ text: errorText(e, "Couldn't save that location. The pin is in the fields — tap Save location to retry.") });
+    }
+  };
+  const useCurrent = async () => {
+    if (locating !== null) return; // double-tap guard (button also disabled)
+    // Telegram Mini App: navigator.geolocation is not the supported path;
+    // Bot API 8.0+ LocationManager is. Adapt it to the same sampler.
+    const tgLoc = window.Telegram?.WebApp?.LocationManager;
+    // In Telegram without LocationManager (pre-Bot-API-8.0 client) there is no
+    // supported path — do not fall through to webview geolocation.
+    const inTelegram = !!window.Telegram?.WebApp;
+    const geo = tgLoc ? telegramGeo(tgLoc) : (!inTelegram && "geolocation" in navigator ? navigator.geolocation : null);
+    if (!geo) {
+      toast.show({ text: inTelegram
+        ? "Location isn't available in this Telegram version. Update Telegram, or paste a maps link instead. Nothing was saved."
+        : "This device has no location access. Paste a maps link instead. Nothing was saved." });
+      return;
+    }
+    const ctl = new AbortController(); abortRef.current = ctl;
+    setLocating(-1);
+    try {
+      const fix = await sampleCurrentLocation(geo, {
+        signal: ctl.signal,
+        onUpdate: (best) => setLocating(Number.isFinite(best.accuracy) ? Math.round(best.accuracy) : -1),
+      });
+      // Poor accuracy or replacing an existing location needs a confirm first.
+      if (isPoorAccuracy(fix) || (loc?.url && loc.url !== mapsUrlFor(fix))) setPendingFix(fix);
+      else await saveFix(fix);
+    } catch (e) {
+      toast.show({ text: errorText(e, "Couldn't get your current location. Nothing was saved.") });
+    } finally { abortRef.current = null; setLocating(null); }
+  };
   const save = async () => {
     try {
       // Omit unchanged fields (omitted = preserve): an unchanged merged
@@ -283,7 +330,7 @@ function LocationSection({ slug }: { slug: string }) {
         {q.isError && <p className="m-0 px-4 pb-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load the project location.")}</p>}
       </Card>
       {editing && (
-        <Sheet title="Project location" onClose={() => setEditing(false)}>
+        <Sheet title="Project location" onClose={() => { abortRef.current?.abort(); setEditing(false); }}>
           <span className="flex flex-col gap-1">
             <label htmlFor="project-location-label" className="text-[13px] font-semibold" style={hint}>Name (optional)</label>
             <input id="project-location-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Site / building / gate" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
@@ -293,7 +340,29 @@ function LocationSection({ slug }: { slug: string }) {
             <input id="project-location-url" value={url} maxLength={500} inputMode="url" autoComplete="off" onChange={(e) => setUrl(e.target.value)} placeholder="Paste Google Maps link…" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
           </span>
           <Button tone="accent" onClick={() => void save()}>Save location</Button>
+          <Button onClick={() => void useCurrent()} disabled={locating !== null}>
+            {locating === null ? "Use current location"
+              : locating < 0 ? "Getting your location…"
+              : `Getting your location… ±${locating} m`}
+          </Button>
+          <p className="m-0 text-[13px]" style={hint}>
+            Waits up to 15 seconds for the most accurate GPS fix, then saves an exact pin in this project's note — anyone who can see the project or its synced vault can open it.
+          </p>
         </Sheet>
+      )}
+      {pendingFix && (
+        <Confirm
+          title={isPoorAccuracy(pendingFix) ? "Accuracy is poor" : "Replace saved location?"}
+          text={isPoorAccuracy(pendingFix)
+            ? (Number.isFinite(pendingFix.accuracy)
+              ? `Best fix is only ±${Math.round(pendingFix.accuracy)} m — the pin could be well off, especially indoors. Save it anyway?`
+              : "Your device didn't report how accurate this fix is — the pin could be well off, especially indoors. Save it anyway?")
+            : `This project already has a saved location. Replace it with your current location${Number.isFinite(pendingFix.accuracy) ? ` (±${Math.round(pendingFix.accuracy)} m)` : " (accuracy unknown)"}?`}
+          confirm={isPoorAccuracy(pendingFix) ? "Save anyway" : "Replace"}
+          tone="accent"
+          onConfirm={() => void saveFix(pendingFix)}
+          onClose={() => setPendingFix(null)}
+        />
       )}
     </Group>
   );

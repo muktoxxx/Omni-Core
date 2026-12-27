@@ -29,6 +29,17 @@ export interface TgWebApp {
   setBackgroundColor?(color: string): void;
   setBottomBarColor?(color: string): void;
   version?: string;
+  LocationManager?: TgLocationManager;
+}
+export interface TgLocationData { latitude: number; longitude: number; horizontal_accuracy?: number | null }
+export interface TgLocationManager {
+  isInited: boolean;
+  isLocationAvailable: boolean;
+  isAccessRequested: boolean;
+  isAccessGranted: boolean;
+  init(cb?: () => void): void;
+  getLocation(cb: (data: TgLocationData | null) => void): void;
+  openSettings(): void;
 }
 declare global {
   interface Window { Telegram?: { WebApp?: TgWebApp } }
