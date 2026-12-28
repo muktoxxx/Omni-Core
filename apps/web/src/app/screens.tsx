@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import { coordsLabel, isPoorAccuracy, mapsUrlFor, sampleCurrentLocation, telegramGeo, type LocationFix } from "../lib/currentLocation";
-import type { Project, ProjectArea, ProjectIdea, ProjectPerson, ProjectVisit } from "../lib/types";
+import type { Project, ProjectArea, ProjectIdea, ProjectPerson, ProjectVisit, ProjectWorkInfo } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -280,6 +280,7 @@ export function ProjectScreen() {
         </Group>
       )}
       <AreaSection slug={p.slug} title={p.title} area={p.area ?? "work"} />
+      {(p.area ?? "work") === "work" && <WorkInfoSection slug={p.slug} initial={p.workInfo} />}
       <LocationSection slug={p.slug} />
       <PeopleSection slug={p.slug} />
       <IdeasSection slug={p.slug} />
@@ -349,6 +350,52 @@ function AreaSection({ slug, title, area }: { slug: string; title: string; area:
           <AreaToggle label={`Section for ${title}`} value={area} onChange={(a) => void move(a)} />
         </div>
       </Card>
+    </Group>
+  );
+}
+
+function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWorkInfo }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [workType, setWorkType] = useState("");
+  const [quoteNo, setQuoteNo] = useState("");
+  const q = useQuery({ queryKey: ["project-work-info", slug], queryFn: () => api.projectWorkInfo(slug), initialData: initial });
+  const info = q.data;
+  const open = () => { setWorkType(info?.workType ?? ""); setQuoteNo(info?.quoteNo ?? ""); setEditing(true); };
+  const save = async () => {
+    try {
+      await api.setProjectWorkInfo(slug, { workType: workType.trim() || null, quoteNo: quoteNo.trim() || null });
+      setEditing(false); await refreshAll(); toast.show({ text: "Work info saved" });
+    } catch (e) { toast.show({ text: errorText(e, "Couldn't save work info. Try again.") }); }
+  };
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  const row = (label: string, value?: string | null) => (
+    <div className="flex items-start gap-3 px-4 py-3">
+      <span className="w-24 flex-none text-[13px] font-semibold" style={hint}>{label}</span>
+      <span className="min-w-0 flex-1 text-[15px] font-semibold leading-snug">{value || <span className="font-normal" style={hint}>Not set</span>}</span>
+    </div>
+  );
+  return (
+    <Group title="Project info — work" help="Work type and Quote No for this job. Saved as work_type: and quote_no: in the project note, so they sync with the vault. Existing Systems / References sections show here until you save.">
+      <Card>
+        {row("Work type", info?.workType)}
+        {row("Quote No", info?.quoteNo)}
+        {q.isError && <p className="m-0 px-4 pb-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load work info.")}</p>}
+        <div className="px-4 py-3"><Button tone="accent" onClick={open}><Pencil size={16} aria-hidden />Edit work info</Button></div>
+      </Card>
+      {editing && (
+        <Sheet title="Work info" onClose={() => setEditing(false)}>
+          <span className="flex flex-col gap-1">
+            <label htmlFor="project-work-type" className="text-[13px] font-semibold" style={hint}>Work type</label>
+            <input id="project-work-type" value={workType} maxLength={500} onChange={(e) => setWorkType(e.target.value)} placeholder="CCTV · Network · Alarm" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+          </span>
+          <span className="flex flex-col gap-1">
+            <label htmlFor="project-quote-no" className="text-[13px] font-semibold" style={hint}>Quote No</label>
+            <input id="project-quote-no" value={quoteNo} maxLength={500} onChange={(e) => setQuoteNo(e.target.value)} placeholder="AJ-00000" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+          </span>
+          <Button tone="accent" onClick={() => void save()}>Save work info</Button>
+        </Sheet>
+      )}
     </Group>
   );
 }

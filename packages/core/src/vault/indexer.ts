@@ -3,6 +3,7 @@ import type { DB } from "../db/client.js";
 import { noteLinks, notes, projectPeople, projects, tasks, type Task } from "../db/schema.js";
 import { mergeLocationValues, parsePeople, parseProjectLocation } from "../tasks/people.js";
 import { inferProjectArea, parseProjectArea, type ProjectArea } from "../tasks/area.js";
+import { parseProjectWorkInfo } from "../tasks/workinfo.js";
 import { parseNote, splitLines, type ParsedNote, type ParsedTask } from "../markdown/parse.js";
 import { appendAnchor, reconcileStatus, removeAnchor } from "../markdown/tasks.js";
 import { anchorId, sha256, slugify, uuid } from "../util/hash.js";
@@ -84,6 +85,9 @@ export class VaultIndexer {
         const fmArea = parseProjectArea(fmNote.area);
         if (fmArea && fmArea !== proj.area)
           this.db.update(projects).set({ area: fmArea, areaUpdatedAt: new Date().toISOString() }).where(eq(projects.id, proj.id)).run();
+        const wi = parseProjectWorkInfo(raw);
+        if (wi.workType !== proj.workType || wi.quoteNo !== proj.quoteNo)
+          this.db.update(projects).set({ workType: wi.workType, quoteNo: wi.quoteNo }).where(eq(projects.id, proj.id)).run();
       }
       return "unchanged";
     }
@@ -266,6 +270,8 @@ export class VaultIndexer {
           const fmArea = parseProjectArea(parsed.frontmatter.area);
           if (fmArea && prev && fmArea !== prev.area)
             tx.update(projects).set({ area: fmArea, areaUpdatedAt: nowIso }).where(eq(projects.id, noteProjectId)).run();
+          const wi = parseProjectWorkInfo(raw);
+          tx.update(projects).set({ workType: wi.workType, quoteNo: wi.quoteNo }).where(eq(projects.id, noteProjectId)).run();
         }
         tx.delete(projectPeople).where(eq(projectPeople.projectId, noteProjectId)).run();
         parsePeople(raw).forEach((person, i) => {

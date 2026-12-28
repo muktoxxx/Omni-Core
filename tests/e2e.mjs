@@ -159,6 +159,7 @@ await c.run("project tasks drag-reorder persists via API", async () => {
 await c.run("project areas: create in section, move, section reorder", async () => {
   const made = await api.post("/api/projects", { name: "E2E Personal", area: "personal" });
   eq(made.json.area, "personal");
+  assert((await api.raw("PUT", "/api/projects/e2e-personal/work-info", { workType: "CCTV" })).status >= 400, "personal work-info accepted");
   const moved = await api.raw("PUT", "/api/projects/e2e-personal/area", { area: "work" });
   eq(moved.json, { slug: "e2e-personal", area: "work" });
   eq((await api.get("/api/projects/e2e-personal")).json.area, "work");
@@ -169,6 +170,13 @@ await c.run("project areas: create in section, move, section reorder", async () 
   const after = (await api.get("/api/projects")).json;
   eq(after.filter((p) => p.area === "work").map((p) => p.id), work.map((p) => p.id).reverse());
   assert((await api.raw("PUT", "/api/projects/e2e-personal/area", { area: "home" })).status >= 400, "bad area accepted");
+  const wi = await api.raw("PUT", "/api/projects/e2e-personal/work-info", { workType: "CCTV · Network", quoteNo: "AJ-400" });
+  eq(wi.json, { workType: "CCTV · Network", quoteNo: "AJ-400" });
+  eq((await api.get("/api/projects/e2e-personal")).json.workInfo, { workType: "CCTV · Network", quoteNo: "AJ-400" });
+  assert(read("projects/e2e-personal.md").includes('work_type: "CCTV · Network"'), "work_type frontmatter not written");
+  assert(read("projects/e2e-personal.md").includes('quote_no: "AJ-400"'), "quote_no frontmatter not written");
+  eq((await api.raw("GET", "/api/projects/no-such/work-info")).status, 404);
+  assert((await api.raw("PUT", "/api/projects/e2e-personal/work-info", { workType: "x".repeat(501) })).status >= 400, "overlong work-info accepted");
 });
 
 // ---------------------------------------------------------------- B

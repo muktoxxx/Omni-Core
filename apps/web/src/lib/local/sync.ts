@@ -70,6 +70,13 @@ export function mergeSnapshot(remote: LocalState): { conflicts: string[] } {
       if (remoteArea && (!localArea || (rp.areaUpdatedAt ?? "") > (mp.areaUpdatedAt ?? ""))) {
         mp.area = remoteArea; mp.areaUpdatedAt = rp.areaUpdatedAt ?? mp.areaUpdatedAt ?? null;
       } else if (!localArea) mp.area = inferProjectArea(mp.title ?? "", mp.slug);
+      // Work info merge: newer explicit save wins; legacy snapshot with
+      // no timestamp/values never resets local Work type / Quote No.
+      if ((rp.workInfoUpdatedAt && rp.workInfoUpdatedAt > (mp.workInfoUpdatedAt ?? "")) ||
+          (!rp.workInfoUpdatedAt && (rp.workType || rp.quoteNo) && !mp.workType && !mp.quoteNo)) {
+        mp.workType = rp.workType ?? null; mp.quoteNo = rp.quoteNo ?? null;
+        mp.workInfoUpdatedAt = rp.workInfoUpdatedAt ?? mp.workInfoUpdatedAt ?? null;
+      }
       for (const i of rp.ideas ?? []) {
         if (dead("idea", i.id)) continue;
         const mi = mp.ideas.find((x) => x.id === i.id);

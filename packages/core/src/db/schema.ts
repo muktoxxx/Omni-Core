@@ -23,6 +23,10 @@ export const projects = sqliteTable("projects", {
   area: text("area").$type<ProjectArea>().notNull().default("work"),
   /** When the area last changed; snapshot merge lets the newer move win. */
   areaUpdatedAt: text("area_updated_at"),
+  /** Work type + Quote No (work_type:/quote_no: frontmatter indexes here). */
+  workType: text("work_type"),
+  quoteNo: text("quote_no"),
+  workInfoUpdatedAt: text("work_info_updated_at"),
   /** Manual position in the projects list; null = never reordered. */
   sortOrder: integer("sort_order"),
   createdAt: text("created_at").notNull().default(now),

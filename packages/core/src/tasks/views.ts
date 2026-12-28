@@ -286,6 +286,8 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
       status: projects.status,
       area: projects.area,
       locationLabel: projects.locationLabel,
+      workType: projects.workType,
+      quoteNo: projects.quoteNo,
       locationUrl: projects.locationUrl,
       total: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} != 'cancelled')`,
       done: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'done')`,

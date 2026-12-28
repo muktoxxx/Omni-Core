@@ -719,3 +719,32 @@ describe("standalone project areas (Personal/Work)", () => {
     expect(proj("area-harbor").area).toBe("work");
   });
 });
+
+describe("standalone project work info", () => {
+  it("set/get, vault frontmatter, legacy import, merge newer wins", async () => {
+    await engine.localReq("POST", "/projects", { name: "Work Info Site", area: "work" });
+    expect(await engine.localReq("PUT", "/projects/work-info-site/work-info", { workType: "CCTV · Network", quoteNo: "AJ-200" }))
+      .toEqual({ workType: "CCTV · Network", quoteNo: "AJ-200" });
+    expect(await engine.localReq("GET", "/projects/work-info-site/work-info"))
+      .toEqual({ workType: "CCTV · Network", quoteNo: "AJ-200" });
+    const file = engine.vaultFiles().find((f: any) => f.path === "projects/work-info-site.md");
+    expect(file.content).toContain('work_type: "CCTV · Network"');
+    expect(file.content).toContain('quote_no: "AJ-200"');
+    engine.importVaultFiles([{ path: "projects/legacy-site.md", content: `---\nproject: "Legacy Site"\narea: work\n---\n\n## Systems\nAlarm · Intercom\n\n## References\nAJ-300\n` }]);
+    expect(await engine.localReq("GET", "/projects/legacy-site/work-info"))
+      .toEqual({ workType: "Alarm · Intercom", quoteNo: "AJ-300" });
+    const remote = engine.snapshot();
+    const rp = remote.projects.find((p: any) => p.slug === "work-info-site");
+    rp.workType = "Old"; rp.workInfoUpdatedAt = new Date(Date.now() - 60000).toISOString();
+    sync.mergeSnapshot(remote);
+    expect((await engine.localReq("GET", "/projects/work-info-site/work-info")).workType).toBe("CCTV · Network");
+    // Newer explicit clear propagates (no resurrection); equal timestamp keeps local.
+    const cleared = engine.snapshot();
+    const cp = cleared.projects.find((p: any) => p.slug === "work-info-site");
+    cp.workType = null; cp.quoteNo = null; cp.workInfoUpdatedAt = new Date(Date.now() + 60000).toISOString();
+    sync.mergeSnapshot(cleared);
+    expect(await engine.localReq("GET", "/projects/work-info-site/work-info")).toEqual({ workType: null, quoteNo: null });
+    await engine.localReq("POST", "/projects", { name: "Home Info", area: "personal" });
+    await expect(engine.localReq("PUT", "/projects/home-info/work-info", { workType: "CCTV" })).rejects.toThrow(/HTTP 400/);
+  });
+});

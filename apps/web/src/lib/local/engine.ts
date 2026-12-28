@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -68,7 +68,7 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
+export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
 export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
@@ -151,6 +151,9 @@ function normalizeState(raw: unknown): LocalState | null {
     // area (including Work for a CCNA project the user moved) is kept.
     if (!parseProjectArea(proj.area)) proj.area = inferProjectArea(proj.title ?? "", proj.slug ?? "");
     if (typeof proj.areaUpdatedAt !== "string") proj.areaUpdatedAt = null;
+    if (typeof proj.workType !== "string") proj.workType = null;
+    if (typeof proj.quoteNo !== "string") proj.quoteNo = null;
+    if (typeof proj.workInfoUpdatedAt !== "string") proj.workInfoUpdatedAt = null;
     if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
     if (!proj.location || typeof proj.location !== "object") proj.location = { label: null, url: null };
     // Location belongs to the project: move legacy person locations there, strip from people.
@@ -311,7 +314,7 @@ function ensureProject(titleOrSlug: string, area?: ProjectArea): LocalProject {
   let p = st.projects.find((x) => x.slug === slug);
   // Default Work: quick-add #project/… creation lands in Work (disclosed
   // in the Add sheet). Explicit create/import/plan paths pass an area.
-  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
   return p;
 }
 /* Project location merge (server parity): every distinct legacy value
@@ -392,7 +395,7 @@ export function vaultFiles(): { path: string; content: string }[] {
   const st = load(); const files: { path: string; content: string }[] = [];
   for (const p of st.projects) {
     const tasks = st.tasks.filter((t) => t.projectId === p.id);
-    let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\ntags: [project]\n---\n\n# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
+    let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\n${p.workType ? `work_type: ${JSON.stringify(p.workType)}\n` : ""}${p.quoteNo ? `quote_no: ${JSON.stringify(p.quoteNo)}\n` : ""}tags: [project]\n---\n\n# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
     if (p.location?.label || p.location?.url) {
       const parts = (p.location.label ?? "").split(" · ").filter(Boolean);
       const labels = parts.filter((x) => !cleanLocUrl(x));
@@ -445,6 +448,22 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
     // Frontmatter area is the file's truth; a missing one never resets a
     // section chosen on this device.
     if (proj && fmArea) proj.area = fmArea;
+    if (proj) { // Work type / Quote No: frontmatter wins, legacy Systems/References read until saved
+      const fmVal = (key: string) => { const v = fm?.[1]!.match(new RegExp(`^${key}:\\s*(.+)$`, "im"))?.[1]?.trim(); if (!v) return undefined; try { return JSON.parse(v) as string; } catch { return v.replace(/^['"]|['"]$/g, ""); } };
+      const section = (heading: string) => { let inside = false; const parts: string[] = [];
+        for (const line of f.content.split("\n")) {
+          if (new RegExp(`^##\\s+${heading}\\s*:?\\s*$`, "i").test(line)) { inside = true; continue; }
+          if (/^#{1,2}\s/.test(line)) { inside = false; continue; }
+          if (!inside || !line.trim()) continue;
+          const body = (line.match(/^\s*[-*+]\s+(.*\S)\s*$/)?.[1] ?? line).trim();
+          if (body && !parts.includes(body)) parts.push(body);
+        } return parts.length ? parts.join(" · ") : null; };
+      const wt = fmVal("work_type"), qn = fmVal("quote_no");
+      const nextWt = wt ? wt : section("Systems");
+      const nextQn = qn ? qn : section("References");
+      if (nextWt) proj.workType = nextWt;
+      if (nextQn) proj.quoteNo = nextQn;
+    }
     if (projMatch) projects++;
     if (proj) { // ## Location line -> project location
       let inLoc = false;
@@ -978,7 +997,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   /* projects / ideas / visits */
   const projView = (p: LocalProject): Project => { const all = st.tasks.filter((x) => x.projectId === p.id);
     const ts = all.filter((x) => x.kind !== "inquiry");
-    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), total: ts.length, done: ts.filter((x) => x.status === "done").length,
+    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, total: ts.length, done: ts.filter((x) => x.status === "done").length,
       blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
       dueToday: ts.filter((x) => open(x) && x.dueDate === t).length,
       inquiryCount: all.filter((x) => x.kind === "inquiry" && open(x)).length,
@@ -1000,7 +1019,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.projects = st.projects.filter((x) => x.id !== p.id);
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
-    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [], location: p.location ?? { label: null, url: null } }) as T;
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [], location: p.location ?? { label: null, url: null }, workInfo: { workType: p.workType ?? null, quoteNo: p.quoteNo ?? null } }) as T;
     if (seg[2] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       const openTasks = st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x));
@@ -1019,6 +1038,20 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       if (!area) throw bad("Pick Personal or Work for this project.");
       p.area = area; p.areaUpdatedAt = new Date().toISOString(); save();
       return done({ slug: p.slug, area }) as T; }
+    if (seg[2] === "work-info" && method === "GET") return done({ workType: p.workType ?? null, quoteNo: p.quoteNo ?? null }) as T;
+    if (seg[2] === "work-info" && method === "PUT") {
+      if ((p.area ?? inferProjectArea(p.title, p.slug)) !== "work") throw bad("Work type and Quote No are for Work projects — move this project to Work first.");
+      const clean = (key: "workType" | "quoteNo") => {
+        if (!b || !(key in b)) return p[key] ?? null;
+        const v = b[key]; if (v === null) return null;
+        if (typeof v !== "string") throw bad(`${key} must be text or null.`);
+        const t = v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+        if (t.length > 500) throw bad("That value is too long — shorten it to 500 characters or less.");
+        return t || null;
+      };
+      p.workType = clean("workType"); p.quoteNo = clean("quoteNo");
+      p.workInfoUpdatedAt = new Date().toISOString(); save();
+      return done({ workType: p.workType, quoteNo: p.quoteNo }) as T; }
     if (seg[2] === "location" && method === "GET") return done(p.location ?? { label: null, url: null }) as T;
     if (seg[2] === "location" && method === "PUT") {
       // Omitted field = preserve existing (label-only save keeps the maps

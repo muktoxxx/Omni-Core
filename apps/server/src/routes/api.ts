@@ -602,6 +602,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       if (!p) return notFound(reply);
       const people = await ctx.tasks.listPeople(p.slug);
       const location = await ctx.tasks.getProjectLocation(p.slug);
+      const workInfo = await ctx.tasks.getProjectWorkInfo(p.slug);
       const rows = listTasks(db, { projectSlug: p.slug, limit: 2000, manualOrder: true }).filter((t) => t.status !== "cancelled" && !t.parentTaskId);
       const cards = toCards(db, rows, nag());
       return {
@@ -611,6 +612,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         inquiries: cards.filter((t) => t.kind === "inquiry" && t.status !== "done"),
         people,
         location,
+        workInfo,
       };
     });
 
@@ -646,6 +648,14 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       ctx.tasks.getProjectLocation(req.params.slug));
     api.put<{ Params: { slug: string } }>("/projects/:slug/location", async (req) =>
       ctx.tasks.setProjectLocation(req.params.slug, LocationBody.parse(req.body)));
+    const WorkInfoBody = z.object({
+      workType: z.string().trim().max(500).nullish(),
+      quoteNo: z.string().trim().max(500).nullish(),
+    });
+    api.get<{ Params: { slug: string } }>("/projects/:slug/work-info", async (req) =>
+      ctx.tasks.getProjectWorkInfo(req.params.slug));
+    api.put<{ Params: { slug: string } }>("/projects/:slug/work-info", async (req) =>
+      ctx.tasks.setProjectWorkInfo(req.params.slug, WorkInfoBody.parse(req.body)));
 
     // --- project ideas (## Ideas in the project note)
     const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.22] — 2026-12-28 · Work type and Quote No in Project info
+- **Project info — work** on a Work project now shows **Work type**
+  and **Quote No**, editable in place. They are saved as `work_type:`
+  and `quote_no:` in the project note.
+- Existing `## Systems` / `## References` sections in a project note
+  show as Work type / Quote No straight away; the first save moves
+  them into the note frontmatter without losing the values. Personal
+  projects don't show the work fields.
+
 ## [0.9.21] — 2026-12-28 · Personal and Work project sections
 - **Projects** is now split into **Work** and **Personal** sections,
   each collapsible and drag-reorderable on its own. Existing projects

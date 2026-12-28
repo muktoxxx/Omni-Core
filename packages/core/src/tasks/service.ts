@@ -24,11 +24,13 @@ import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
 import { inferProjectArea, parseProjectArea, setNoteArea, type ProjectArea } from "./area.js";
+import { cleanWorkInfoField, parseProjectWorkInfo, setNoteWorkInfo, type ProjectWorkInfo } from "./workinfo.js";
 import { cleanLocationLabel, cleanLocationUrl, cleanPersonField, hasLocationSection, legacyPersonLocations, LOCATION_HEADING_RE, mergeLocationValues, parsePeople, parseProjectLocation, personLines, renderLocationLine, renderPersonLine, type ProjectLocation, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
 export type { ProjectVisit } from "./visits.js";
 export type { ProjectLocation, ProjectPerson } from "./people.js";
+export type { ProjectWorkInfo } from "./workinfo.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
@@ -626,6 +628,27 @@ export class TaskService {
       this.db.update(projects).set({ locationLabel: merged.label, locationUrl: merged.url }).where(eq(projects.id, p.id)).run();
       return legacy.length;
     });
+  }
+
+  // ---------- project work info (Work type + Quote No) ----------
+  async getProjectWorkInfo(slug: string): Promise<ProjectWorkInfo> {
+    const path = await this.projectNotePath(slug);
+    this.projectBySlug(slug); // unknown slug -> TaskNotFoundError
+    return parseProjectWorkInfo(await this.indexer.vault.read(path));
+  }
+  async setProjectWorkInfo(slug: string, input: { workType?: string | null; quoteNo?: string | null }): Promise<ProjectWorkInfo> {
+    const p = this.projectBySlug(slug);
+    if (p.area !== "work") throw new ValidationError("Work type and Quote No are for Work projects — move this project to Work first.");
+    const current = await this.getProjectWorkInfo(slug);
+    let info: ProjectWorkInfo;
+    try { info = {
+      workType: input.workType === undefined ? current.workType : cleanWorkInfoField(input.workType, 500),
+      quoteNo: input.quoteNo === undefined ? current.quoteNo : cleanWorkInfoField(input.quoteNo, 500),
+    }; } catch (e) { throw new ValidationError((e as Error).message); }
+    const path = await this.projectNotePath(slug);
+    await this.withNote(path, todayInTz(this.timeZone), (raw) => setNoteWorkInfo(raw, info, p.title));
+    this.db.update(projects).set({ workType: info.workType, quoteNo: info.quoteNo, workInfoUpdatedAt: new Date().toISOString() }).where(eq(projects.id, p.id)).run();
+    return info;
   }
 
   // ---------- project ideas (## Ideas in the project note) ----------

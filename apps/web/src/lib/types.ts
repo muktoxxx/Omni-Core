@@ -63,10 +63,11 @@ export interface TodayBoard {
 }
 
 export type ProjectArea = "work" | "personal";
-export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
+export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
 export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null }
 export interface ProjectLocation { label: string | null; url: string | null }
-export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[]; location?: ProjectLocation }
+export interface ProjectWorkInfo { workType: string | null; quoteNo: string | null }
+export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[]; location?: ProjectLocation; workInfo?: ProjectWorkInfo }
 export interface InquiryGroup { projectTitle: string | null; projectSlug: string | null; projectArea?: ProjectArea | null; open: TaskCard[]; answered: TaskCard[] }
 export interface Inquiries { groups: InquiryGroup[]; counts: { open: number; answered: number } }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
