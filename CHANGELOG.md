@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.23] — 2026-12-28 · Section stays on the Projects screen
+- A project no longer shows its Work/Personal section inside the
+  project. The sections and the ⇄ move button stay on the Projects
+  screen, where changing a project's section belongs.
+
 ## [0.9.22] — 2026-12-28 · Work type and Quote No in Project info
 - **Project info — work** on a Work project now shows **Work type**
   and **Quote No**, editable in place. They are saved as `work_type:`

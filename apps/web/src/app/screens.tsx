@@ -279,7 +279,6 @@ export function ProjectScreen() {
           <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
         </Group>
       )}
-      <AreaSection slug={p.slug} title={p.title} area={p.area ?? "work"} />
       {(p.area ?? "work") === "work" && <WorkInfoSection slug={p.slug} initial={p.workInfo} />}
       <LocationSection slug={p.slug} />
       <PeopleSection slug={p.slug} />
@@ -328,31 +327,6 @@ export function ProjectScreen() {
   );
 }
 
-
-function AreaSection({ slug, title, area }: { slug: string; title: string; area: ProjectArea }) {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const move = async (next: ProjectArea) => {
-    if (next === area || busy) return;
-    setBusy(true);
-    try {
-      await api.setProjectArea(slug, next);
-      haptic.ok(); await refreshAll();
-      toast.show({ text: `${title} moved to ${AREA_LABEL[next]}` });
-    } catch (e) { haptic.err(); toast.show({ text: errorText(e, "Couldn't move that project. Try again.") }); }
-    finally { setBusy(false); }
-  };
-  return (
-    <Group title="Project info — section" help="Work projects and personal projects live in separate sections on the Projects screen. This is saved as area: in the project note, so it syncs with the vault.">
-      <Card>
-        <div className="flex flex-col gap-2.5 px-4 py-3.5">
-          <span className="text-[14px]" style={hint}>{title} is a {AREA_LABEL[area].toLowerCase()} project.</span>
-          <AreaToggle label={`Section for ${title}`} value={area} onChange={(a) => void move(a)} />
-        </div>
-      </Card>
-    </Group>
-  );
-}
 
 function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWorkInfo }) {
   const toast = useToast();
