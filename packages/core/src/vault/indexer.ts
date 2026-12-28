@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { DB } from "../db/client.js";
 import { noteLinks, notes, projectPeople, projects, tasks, type Task } from "../db/schema.js";
 import { mergeLocationValues, parsePeople, parseProjectLocation } from "../tasks/people.js";
+import { inferProjectArea, parseProjectArea, type ProjectArea } from "../tasks/area.js";
 import { parseNote, splitLines, type ParsedNote, type ParsedTask } from "../markdown/parse.js";
 import { appendAnchor, reconcileStatus, removeAnchor } from "../markdown/tasks.js";
 import { anchorId, sha256, slugify, uuid } from "../util/hash.js";
@@ -71,7 +72,8 @@ export class VaultIndexer {
     if (existingNote && existingNote.checksum === checksum) {
       // Unchanged note: still promote a bare URL merged into the DB label
       // (SQL 0017 multi-value) so the indexed columns catch up on reindex.
-      const fm = parseNote(rel, raw).frontmatter.project;
+      const fmNote = parseNote(rel, raw).frontmatter;
+      const fm = fmNote.project;
       const slug = typeof fm === "string" ? slugify(fm) : rel.match(/^projects\/([^/]+)\.md$/)?.[1];
       const proj = slug ? this.db.select().from(projects).where(eq(projects.slug, slug)).get() : undefined;
       if (proj) {
@@ -79,6 +81,9 @@ export class VaultIndexer {
           [proj.locationLabel ?? "", proj.locationUrl ?? ""].filter(Boolean));
         if (loc.label !== proj.locationLabel || loc.url !== proj.locationUrl)
           this.db.update(projects).set({ locationLabel: loc.label, locationUrl: loc.url }).where(eq(projects.id, proj.id)).run();
+        const fmArea = parseProjectArea(fmNote.area);
+        if (fmArea && fmArea !== proj.area)
+          this.db.update(projects).set({ area: fmArea, areaUpdatedAt: new Date().toISOString() }).where(eq(projects.id, proj.id)).run();
       }
       return "unchanged";
     }
@@ -235,7 +240,12 @@ export class VaultIndexer {
 
       // --- project from frontmatter ---
       const fmProject = typeof parsed.frontmatter.project === "string" ? parsed.frontmatter.project : undefined;
-      const noteProjectId = fmProject ? ensureProject(tx, fmProject) : null;
+      // A project note appearing without `area:` (pre-0.9.21 vault, Obsidian)
+      // auto-sorts by name once; an explicit `area:` always wins, and a
+      // missing one never resets an area already chosen in the app.
+      const noteProjectId = fmProject
+        ? ensureProject(tx, fmProject, parseProjectArea(parsed.frontmatter.area) ?? inferProjectArea(fmProject))
+        : null;
 
       // --- project people + location (project info in the project note) ---
       if (noteProjectId) {
@@ -253,6 +263,9 @@ export class VaultIndexer {
           const loc = mergeLocationValues(parseProjectLocation(raw),
             [prev?.locationLabel ?? "", prev?.locationUrl ?? ""].filter(Boolean));
           tx.update(projects).set({ locationLabel: loc.label, locationUrl: loc.url }).where(eq(projects.id, noteProjectId)).run();
+          const fmArea = parseProjectArea(parsed.frontmatter.area);
+          if (fmArea && prev && fmArea !== prev.area)
+            tx.update(projects).set({ area: fmArea, areaUpdatedAt: nowIso }).where(eq(projects.id, noteProjectId)).run();
         }
         tx.delete(projectPeople).where(eq(projectPeople.projectId, noteProjectId)).run();
         parsePeople(raw).forEach((person, i) => {
@@ -341,12 +354,14 @@ export class VaultIndexer {
 
 type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
 
-function ensureProject(tx: Tx, nameOrSlug: string): string {
+function ensureProject(tx: Tx, nameOrSlug: string, area: ProjectArea = "work"): string {
   const slug = slugify(nameOrSlug);
   const found = tx.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).get();
   if (found) return found.id;
   const id = uuid();
-  tx.insert(projects).values({ id, slug, title: nameOrSlug }).run();
+  // Tag-created projects (quick-add #project/…) default to Work, disclosed
+  // in the Add sheet; project notes pass their frontmatter/inferred area.
+  tx.insert(projects).values({ id, slug, title: nameOrSlug, area }).run();
   return id;
 }
 

@@ -156,6 +156,21 @@ await c.run("project tasks drag-reorder persists via API", async () => {
   assert((await api.post("/api/reorder", { scope: "evil", order: [] })).status >= 400, "bad scope accepted");
 });
 
+await c.run("project areas: create in section, move, section reorder", async () => {
+  const made = await api.post("/api/projects", { name: "E2E Personal", area: "personal" });
+  eq(made.json.area, "personal");
+  const moved = await api.raw("PUT", "/api/projects/e2e-personal/area", { area: "work" });
+  eq(moved.json, { slug: "e2e-personal", area: "work" });
+  eq((await api.get("/api/projects/e2e-personal")).json.area, "work");
+  assert(read("projects/e2e-personal.md").includes("area: work"), "frontmatter area not written");
+  const all = (await api.get("/api/projects")).json;
+  const work = all.filter((p) => p.area === "work");
+  eq((await api.post("/api/projects/reorder", { order: work.map((p) => p.id).reverse(), area: "work" })).status, 200);
+  const after = (await api.get("/api/projects")).json;
+  eq(after.filter((p) => p.area === "work").map((p) => p.id), work.map((p) => p.id).reverse());
+  assert((await api.raw("PUT", "/api/projects/e2e-personal/area", { area: "home" })).status >= 400, "bad area accepted");
+});
+
 // ---------------------------------------------------------------- B
 c.group("B. Write-back through the API");
 await c.run("quick-add lands in today's daily note with project + metadata", async () => {
@@ -404,7 +419,7 @@ await c.run("/project (no args) lists projects", async () => {
   say("/project");
   const m = await lastReplyTo(since);
   const labels = m.payload.reply_markup.inline_keyboard.flat().map((b) => b.text).join("|");
-  assert(/📁 Homelab/i.test(labels) && /website/i.test(labels) && labels.includes("➕ New project"), labels);
+  assert(/💼 Homelab/i.test(labels) && /website/i.test(labels) && labels.includes("➕ New project"), labels);
 });
 await c.run("/search finds notes and tasks", async () => {
   const since = tg.mark();

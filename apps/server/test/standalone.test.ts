@@ -623,3 +623,99 @@ describe("standalone manual order everywhere", () => {
       .toEqual({ label: null, url: "https://maps.example/gate" });
   });
 });
+
+describe("standalone project areas (Personal/Work)", () => {
+  const proj = (slug: string) => engine.snapshot().projects.find((p: any) => p.slug === slug);
+
+  it("explicit area on create, inference otherwise, quick-add stays Work", async () => {
+    const a = await engine.localReq("POST", "/projects", { name: "Area Harbor", area: "personal" });
+    expect(a.area).toBe("personal");
+    const b = await engine.localReq("POST", "/projects", { name: "Cybersecurity SOC" });
+    expect(b.area).toBe("personal");
+    const c = await engine.localReq("POST", "/projects", { name: "Smart-home Area" });
+    expect(c.area).toBe("work");
+    await engine.localReq("POST", "/tasks", { text: "Lesson #project/ccna-quick" });
+    expect(proj("ccna-quick").area).toBe("work");
+  });
+
+  it("move via area endpoint, vault export carries frontmatter, import honours it", async () => {
+    await engine.localReq("PUT", "/projects/area-harbor/area", { area: "work" });
+    expect(proj("area-harbor").area).toBe("work");
+    expect(proj("area-harbor").areaUpdatedAt).toBeTruthy();
+    const file = engine.vaultFiles().find((f: any) => f.path === "projects/area-harbor.md");
+    expect(file.content).toContain("area: work");
+    expect(file.content).toContain('project: "Area Harbor"');
+    // A vault file with explicit personal area moves it; one without
+    // area must not reset the section chosen here.
+    engine.importVaultFiles([{ path: "projects/area-harbor.md", content: "---\nproject: \"Area Harbor\"\narea: personal\n---\n\n# Area Harbor\n" }]);
+    expect(proj("area-harbor").area).toBe("personal");
+    engine.importVaultFiles([{ path: "projects/area-harbor.md", content: "# Area Harbor\n" }]);
+    expect(proj("area-harbor").area).toBe("personal");
+    await expect(engine.localReq("PUT", "/projects/area-harbor/area", { area: "home" })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("section reorder only reorders that section", async () => {
+    const all = await engine.localReq("GET", "/projects");
+    const personal = all.filter((p: any) => p.area === "personal");
+    const workBefore = all.filter((p: any) => p.area === "work").map((p: any) => p.slug);
+    await engine.localReq("POST", "/projects/reorder", { order: personal.map((p: any) => p.id).reverse(), area: "personal" });
+    const after = await engine.localReq("GET", "/projects");
+    expect(after.filter((p: any) => p.area === "personal").map((p: any) => p.slug))
+      .toEqual(personal.map((p: any) => p.slug).reverse());
+    expect(after.filter((p: any) => p.area === "work").map((p: any) => p.slug)).toEqual(workBefore);
+  });
+
+  it("snapshot merge: newer move wins, legacy/tie/no-timestamp never resets, people/location not unioned", async () => {
+    await engine.localReq("PUT", "/projects/area-harbor/area", { area: "personal" });
+    const remote = engine.snapshot();
+    const rp = remote.projects.find((p: any) => p.slug === "area-harbor");
+    // Older remote move loses.
+    rp.area = "work"; rp.areaUpdatedAt = new Date(Date.now() - 60000).toISOString();
+    sync.mergeSnapshot(remote);
+    expect(proj("area-harbor").area).toBe("personal");
+    // Legacy remote (no area at all) must not reset.
+    const legacy = engine.snapshot();
+    const lp = legacy.projects.find((p: any) => p.slug === "area-harbor");
+    delete lp.area; delete lp.areaUpdatedAt;
+    sync.mergeSnapshot(legacy);
+    expect(proj("area-harbor").area).toBe("personal");
+    // Equal timestamps, different areas: local is kept (no flip-flop;
+    // the next explicit move, with a newer stamp, resolves it).
+    const tie = engine.snapshot();
+    const tp = tie.projects.find((p: any) => p.slug === "area-harbor");
+    tp.area = "work"; // areaUpdatedAt copied unchanged = tie
+    sync.mergeSnapshot(tie);
+    expect(proj("area-harbor").area).toBe("personal");
+    // Remote area with no timestamp never beats a stamped local choice.
+    const unstamped = engine.snapshot();
+    const up = unstamped.projects.find((p: any) => p.slug === "area-harbor");
+    up.area = "work"; delete up.areaUpdatedAt;
+    sync.mergeSnapshot(unstamped);
+    expect(proj("area-harbor").area).toBe("personal");
+    // Newer remote move wins. People/location are NOT unioned in this
+    // packet (no deletion tombstones for them, so union would resurrect
+    // a deleted person / cleared location from the other device).
+    const peopleBefore = (proj("area-harbor").people ?? []).map((x: any) => x.id);
+    const locationBefore = proj("area-harbor").location;
+    const newer = engine.snapshot();
+    const np = newer.projects.find((p: any) => p.slug === "area-harbor");
+    np.area = "work"; np.areaUpdatedAt = new Date(Date.now() + 60000).toISOString();
+    np.people = [...(np.people ?? []), { id: "person-remote1", name: "Remote Tech", role: "Technician", phone: "+966500000000" }];
+    np.location = { label: "Site gate", url: "https://maps.app.goo.gl/example" };
+    sync.mergeSnapshot(newer);
+    expect(proj("area-harbor").area).toBe("work");
+    expect((proj("area-harbor").people ?? []).map((x: any) => x.id)).toEqual(peopleBefore);
+    expect(proj("area-harbor").location).toEqual(locationBefore);
+  });
+
+  it("legacy state without area auto-sorts on load, stored choice kept", async () => {
+    const state = engine.snapshot();
+    const ccna = state.projects.find((p: any) => p.slug === "ccna");
+    if (ccna) { delete ccna.area; delete ccna.areaUpdatedAt; }
+    const harbor = state.projects.find((p: any) => p.slug === "area-harbor");
+    harbor.area = "work"; // explicit choice, even though name has no clue
+    engine.replaceState(state);
+    if (ccna) expect(proj("ccna").area).toBe("personal");
+    expect(proj("area-harbor").area).toBe("work");
+  });
+});

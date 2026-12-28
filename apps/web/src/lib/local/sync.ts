@@ -13,7 +13,7 @@
  * hashes; a legacy/non-SHA base is treated as "unknown" (divergence becomes
  * a conflict copy instead of an overwrite).
  */
-import { addConflictNote, checksum, importVaultFiles, isSha256, load, removeTombstone, replaceState, save, snapshot, tombstoneFor, vaultFiles, type LocalState, type Tombstone } from "./engine";
+import { addConflictNote, checksum, importVaultFiles, inferProjectArea, isSha256, load, parseProjectArea, removeTombstone, replaceState, save, snapshot, tombstoneFor, vaultFiles, type LocalState, type Tombstone } from "./engine";
 
 const b64encode = (s: string) => btoa(unescape(encodeURIComponent(s)));
 const b64decode = (s: string) => decodeURIComponent(escape(atob(s)));
@@ -59,8 +59,17 @@ export function mergeSnapshot(remote: LocalState): { conflicts: string[] } {
     if (dead("project", rp.id) || tombstoneFor("project", { slug: rp.slug })) continue;
     removeTombstone("project", rp.id);
     const mp = local.projects.find((p) => p.slug === rp.slug);
-    if (!mp) local.projects.push(rp);
+    if (!mp) { if (!parseProjectArea(rp.area)) rp.area = inferProjectArea(rp.title ?? "", rp.slug); local.projects.push(rp); }
     else {
+      // Section merge: the newer explicit move wins. A remote snapshot
+      // from before areas existed carries no area/timestamp and must not
+      // reset a section chosen here; a local legacy project adopts the
+      // remote area when only the remote side has one.
+      const remoteArea = parseProjectArea(rp.area);
+      const localArea = parseProjectArea(mp.area);
+      if (remoteArea && (!localArea || (rp.areaUpdatedAt ?? "") > (mp.areaUpdatedAt ?? ""))) {
+        mp.area = remoteArea; mp.areaUpdatedAt = rp.areaUpdatedAt ?? mp.areaUpdatedAt ?? null;
+      } else if (!localArea) mp.area = inferProjectArea(mp.title ?? "", mp.slug);
       for (const i of rp.ideas ?? []) {
         if (dead("idea", i.id)) continue;
         const mi = mp.ideas.find((x) => x.id === i.id);

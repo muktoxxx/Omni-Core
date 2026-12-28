@@ -130,7 +130,12 @@ export function AddSheet({ onClose, project, initialKind = "task" }: { onClose: 
         parsed.dueDate && today.data ? { k: "date", v: `${dayLabel(parsed.dueDate, today.data.date)}${parsed.dueTime ? ` · ${parsed.dueTime}` : ""}` } : null,
         parsed.priority && parsed.priority < 4 ? { k: "pri", v: ["", "Urgent", "High", "Medium"][parsed.priority]! } : null,
         parsed.recurrence ? { k: "rep", v: `🔁 ${parsed.recurrence}` } : null,
-        project ? { k: "proj", v: project.title } : parsed.project ? { k: "proj", v: parsed.projectTitle ?? parsed.project } : null,
+        project ? { k: "proj", v: project.title } : parsed.project ? { k: "proj", v: (() => {
+          const known = sug.data?.projects.find((x) => x.slug === parsed.project);
+          const name = parsed.projectTitle ?? parsed.project;
+          // A brand-new quick-add project lands in Work; say so before saving.
+          return known ? `${name} · ${known.area === "personal" ? "Personal" : "Work"}` : `${name} · new in Work`;
+        })() } : null,
         ...parsed.tags.filter((t) => !t.startsWith("project/")).map((t) => ({ k: `t${t}`, v: `#${t}` })),
       ].filter((c): c is { k: string; v: string } => !!c)
     : [];

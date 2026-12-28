@@ -44,15 +44,24 @@ export function InquiryScreen() {
       {d && d.counts.open === 0 && !showAnswered && (
         <Empty title="Nothing to check" text="Add an inquiry when something needs checking later — who to ask, where, and a date if you have a meeting. It stays here, grouped by project, until you answer it." />
       )}
-      {d?.groups.map((g) => {
-        const rows = showAnswered ? [...g.open, ...g.answered] : g.open;
-        if (!rows.length) return null;
+      {(["work", "personal", null] as const).map((area) => {
+        const inArea = (d?.groups ?? []).filter((g) => (g.projectArea ?? null) === area)
+          .map((g) => ({ g, rows: showAnswered ? [...g.open, ...g.answered] : g.open }))
+          .filter((x) => x.rows.length);
+        if (!inArea.length) return null;
         return (
-          <Group key={g.projectSlug ?? "none"} title={g.projectTitle ?? "No project"}>
-            <Card>
-              {rows.map((t) => <InquiryRow key={t.id} t={t} />)}
-            </Card>
-          </Group>
+          <div key={area ?? "none"} className="flex flex-col gap-5">
+            <h2 className="m-0 px-5 font-display text-[15px] font-extrabold uppercase tracking-[0.08em]" style={hint}>
+              {area === "work" ? "Work" : area === "personal" ? "Personal" : "No project"}
+            </h2>
+            {inArea.map(({ g, rows }) => (
+              <Group key={g.projectSlug ?? "none"} title={g.projectTitle ?? "No project"}>
+                <Card>
+                  {rows.map((t) => <InquiryRow key={t.id} t={t} />)}
+                </Card>
+              </Group>
+            ))}
+          </div>
         );
       })}
       {adding && <AddSheet initialKind="inquiry" onClose={() => setAdding(false)} />}

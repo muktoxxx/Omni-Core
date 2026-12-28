@@ -296,11 +296,12 @@ export const api = {
   project: (slug: string) => req<ProjectDetail>("GET", `/projects/${encodeURIComponent(slug)}`),
   reorderProject: (slug: string, order: string[]) => req<{ order: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/reorder`, { order }),
   reorderList: (scope: string, order: string[]) => req<{ scope: string; order: string[] }>("POST", "/reorder", { scope, order }),
-  reorderProjects: (order: string[]) => req<{ order: string[] }>("POST", "/projects/reorder", { order }),
+  reorderProjects: (order: string[], area?: "work" | "personal") => req<{ order: string[] }>("POST", "/projects/reorder", { order, ...(area ? { area } : {}) }),
   reorderHabits: (order: string[]) => req<{ order: string[] }>("POST", "/habits/reorder", { order }),
   reorderIdeas: (slug: string, order: string[]) => req<{ order: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/ideas/reorder`, { order }),
   reorderSubtasks: (id: string, order: string[]) => req<{ order: string[] }>("POST", `/tasks/${encodeURIComponent(id)}/subtasks/reorder`, { order }),
-  createProject: (name: string) => req<Project & { path: string; created: boolean }>("POST", "/projects", { name }),
+  createProject: (name: string, area?: "work" | "personal") => req<Project & { path: string; created: boolean }>("POST", "/projects", { name, ...(area ? { area } : {}) }),
+  setProjectArea: (slug: string, area: "work" | "personal") => req<{ slug: string; area: "work" | "personal" }>("PUT", `/projects/${encodeURIComponent(slug)}/area`, { area }),
   people: (slug: string) => req<{ people: ProjectPerson[] }>("GET", `/projects/${encodeURIComponent(slug)}/people`),
   addPerson: (slug: string, body: { name: string; role?: string | null; phone?: string | null }) =>
     req<ProjectPerson>("POST", `/projects/${encodeURIComponent(slug)}/people`, body),
@@ -343,7 +344,7 @@ export const api = {
     await saveBlob(blob, filename);
     return "downloaded" as const;
   },
-  suggest: () => req<{ projects: { slug: string; title: string }[]; tags: string[] }>("GET", "/suggest"),
+  suggest: () => req<{ projects: { slug: string; title: string; area?: "work" | "personal" }[]; tags: string[] }>("GET", "/suggest"),
   createMany: (text: string, projectSlug?: string, extra?: Record<string, unknown>) => req<{ tasks: TaskCard[] }>("POST", "/tasks/many", { text, ...(projectSlug ? { projectSlug } : {}), ...(extra ?? {}) }),
   inquiries: () => req<import("./types").Inquiries>("GET", "/inquiries"),
   answerInquiry: (id: string, text: string) => req<TaskCard>("POST", `/tasks/${encodeURIComponent(id)}/inquiry/answer`, { text }),

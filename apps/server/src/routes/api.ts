@@ -541,9 +541,10 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       saveTaskOrder(db, body.scope, body.order);
       return { scope: body.scope, order: body.order };
     });
-    api.post("/projects/reorder", async (req) =>
-      ctx.tasks.reorderProjects(z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
-    );
+    api.post("/projects/reorder", async (req) => {
+      const body = z.object({ order: z.array(z.string().min(1).max(128)).max(2000), area: z.enum(["work", "personal"]).optional() }).parse(req.body);
+      return ctx.tasks.reorderProjects(body.order, body.area);
+    });
     api.post("/habits/reorder", async (req) =>
       reorderHabits(ctx, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
     );
@@ -588,8 +589,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     // --- projects & notes
     api.get("/projects", async () => projectStats(db, nag()));
     api.post("/projects", async (req, reply) => {
-      const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(req.body);
-      const r = await ctx.tasks.createProject(name);
+      const { name, area } = z.object({ name: z.string().trim().min(1).max(80), area: z.enum(["work", "personal"]).optional() }).parse(req.body);
+      const r = await ctx.tasks.createProject(name, new Date(), { area });
       const stats = projectStats(db, nag()).find((p) => p.slug === r.slug);
       return reply.status(r.created ? 201 : 200).send({ ...stats, path: r.path, created: r.created });
     });
@@ -639,6 +640,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       label: z.string().trim().nullish(), // no length bound here: service enforces the 10000 growth cap, and an unchanged merged label of any size must reach it (UI also omits an unchanged label)
       url: z.string().trim().max(500).nullish(),
     });
+    api.put<{ Params: { slug: string } }>("/projects/:slug/area", async (req) =>
+      ctx.tasks.setProjectArea(req.params.slug, z.object({ area: z.enum(["work", "personal"]) }).parse(req.body).area));
     api.get<{ Params: { slug: string } }>("/projects/:slug/location", async (req) =>
       ctx.tasks.getProjectLocation(req.params.slug));
     api.put<{ Params: { slug: string } }>("/projects/:slug/location", async (req) =>
@@ -738,7 +741,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
 
     // What the quick-add box suggests: projects and tags already in use.
     api.get("/suggest", async () => ({
-      projects: db.select({ slug: projects.slug, title: projects.title }).from(projects).orderBy(asc(projects.title)).all(),
+      projects: db.select({ slug: projects.slug, title: projects.title, area: projects.area }).from(projects).orderBy(asc(projects.title)).all(),
       tags: (db.$client.prepare("SELECT value AS tag, count(*) AS n FROM tasks, json_each(tasks.tags) WHERE value NOT LIKE 'project/%' GROUP BY value ORDER BY n DESC LIMIT 30").all() as { tag: string }[]).map((r) => r.tag),
     }));
     api.get("/notes", async () =>

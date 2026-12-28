@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, SettingsPage, TaskCard, TaskDetail } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -20,6 +20,16 @@ export const setStandaloneMode = (on: boolean) => { try { on ? localStorage.setI
 const KEY = "oc-local-v1";
 const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9؀-ۿ]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+/* Project area (Personal/Work) — parity with packages/core tasks/area.ts.
+   Frontmatter `area:` in the project note is the truth on vault sync;
+   snapshot merge lets the newer areaUpdatedAt win (sync.ts). */
+export const parseProjectArea = (v: unknown): ProjectArea | null =>
+  typeof v === "string" && (v.trim().toLowerCase() === "personal" || v.trim().toLowerCase() === "work")
+    ? (v.trim().toLowerCase() as ProjectArea) : null;
+export function inferProjectArea(title: string, slug = ""): ProjectArea {
+  const hay = ` ${`${title} ${slug}`.toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ")} `;
+  return / ccna | cyber| personal | omni | omnicore | open quran | openquran /.test(hay) ? "personal" : "work";
+}
 const todayStr = (tz?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 /* SHA-256 (sync, dependency-free): sync base hashes must be byte-identical to
@@ -58,7 +68,7 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
+export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
 export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
@@ -136,7 +146,12 @@ function normalizeState(raw: unknown): LocalState | null {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = [];
   for (const k of ["plans", "captures", "ink", "attachments"] as const)
     if (!isObj(s[k])) (s as unknown as Record<string, unknown>)[k] = {};
-  for (const proj of s.projects) { if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
+  for (const proj of s.projects) {
+    // Pre-0.9.21 state has no area: auto-sort once by name. A stored valid
+    // area (including Work for a CCNA project the user moved) is kept.
+    if (!parseProjectArea(proj.area)) proj.area = inferProjectArea(proj.title ?? "", proj.slug ?? "");
+    if (typeof proj.areaUpdatedAt !== "string") proj.areaUpdatedAt = null;
+    if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
     if (!proj.location || typeof proj.location !== "object") proj.location = { label: null, url: null };
     // Location belongs to the project: move legacy person locations there, strip from people.
     for (const person of proj.people as (ProjectPerson & { location?: string | null })[]) {
@@ -231,6 +246,7 @@ function card(t: LocalTask): TaskCard {
     ...(proj?.location && (proj.location.label || proj.location.url)
       ? { inquiryLocation: proj.location.label, inquiryLocationUrl: proj.location.url }
       : { inquiryLocationUrl: null }),
+    projectArea: proj?.area ?? null,
     sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
     lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
 }
@@ -290,10 +306,12 @@ export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
   return { title: cleanTitle, cleanTitle, priority, dueDate, dueTime, recurrence, project, projectTitle, tags };
 }
 
-function ensureProject(titleOrSlug: string): LocalProject {
+function ensureProject(titleOrSlug: string, area?: ProjectArea): LocalProject {
   const st = load(); const slug = slugify(titleOrSlug);
   let p = st.projects.find((x) => x.slug === slug);
-  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  // Default Work: quick-add #project/… creation lands in Work (disclosed
+  // in the Add sheet). Explicit create/import/plan paths pass an area.
+  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
   return p;
 }
 /* Project location merge (server parity): every distinct legacy value
@@ -374,7 +392,7 @@ export function vaultFiles(): { path: string; content: string }[] {
   const st = load(); const files: { path: string; content: string }[] = [];
   for (const p of st.projects) {
     const tasks = st.tasks.filter((t) => t.projectId === p.id);
-    let c = `# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
+    let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\ntags: [project]\n---\n\n# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
     if (p.location?.label || p.location?.url) {
       const parts = (p.location.label ?? "").split(" · ").filter(Boolean);
       const labels = parts.filter((x) => !cleanLocUrl(x));
@@ -419,7 +437,14 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
     }
     if (tombstoneFor("note", { path: f.path }) || tombstoneFor("project", { path: f.path })) continue; // deleted here; don't resurrect
     const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
-    const proj = projMatch ? ensureProject(projMatch[1]!) : null;
+    const fm = f.content.match(/^---\n([\s\S]*?)\n---/);
+    const fmArea = fm ? parseProjectArea(fm[1]!.match(/^area:\s*["']?([a-z]+)["']?\s*$/im)?.[1]) : null;
+    const fmTitle = fm ? (fm[1]!.match(/^project:\s*"?([^"\n]+)"?\s*$/im)?.[1] ?? fm[1]!.match(/^title:\s*"?([^"\n]+)"?\s*$/im)?.[1])?.trim() : undefined;
+    const proj = projMatch ? ensureProject(fmTitle ?? projMatch[1]!, fmArea ?? inferProjectArea(fmTitle ?? projMatch[1]!, projMatch[1]!)) : null;
+    if (proj && fmTitle) proj.title = fmTitle;
+    // Frontmatter area is the file's truth; a missing one never resets a
+    // section chosen on this device.
+    if (proj && fmArea) proj.area = fmArea;
     if (projMatch) projects++;
     if (proj) { // ## Location line -> project location
       let inLoc = false;
@@ -740,12 +765,14 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     const all = st.tasks.filter((x) => x.kind === "inquiry" && !x.parentTaskId);
     const openI = all.filter(open).sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority);
     const answered = all.filter((x) => x.status === "done").sort((a, b) => (b.inquiryAnsweredAt ?? b.completedAt ?? "").localeCompare(a.inquiryAnsweredAt ?? a.completedAt ?? ""));
-    const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; open: ReturnType<typeof card>[]; answered: ReturnType<typeof card>[] }>();
+    const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; projectArea: ProjectArea | null; open: ReturnType<typeof card>[]; answered: ReturnType<typeof card>[] }>();
     const put = (x: LocalTask, k: "open" | "answered") => { const key = x.projectSlug ?? "";
-      if (!groups.has(key)) groups.set(key, { projectTitle: x.projectTitle, projectSlug: x.projectSlug, open: [], answered: [] });
+      if (!groups.has(key)) groups.set(key, { projectTitle: x.projectTitle, projectSlug: x.projectSlug, projectArea: st.projects.find((p) => p.slug === x.projectSlug)?.area ?? null, open: [], answered: [] });
       groups.get(key)![k].push(card(x)); };
     openI.forEach((x) => put(x, "open")); answered.forEach((x) => put(x, "answered"));
-    return done({ groups: [...groups.values()].sort((a, b) => (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
+    return done({ groups: [...groups.values()].sort((a, b) =>
+        (a.projectArea === "work" ? 0 : a.projectArea === "personal" ? 1 : 2) - (b.projectArea === "work" ? 0 : b.projectArea === "personal" ? 1 : 2)
+        || (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
       counts: { open: openI.length, answered: answered.length } }) as T; }
   if (path === "/inbox") return done({ tasks: applyOrder("inbox", openTasks().filter((x) => !x.projectId && x.kind !== "inquiry")).map(card), notes: st.notes.slice(-10).map(noteItem) }) as T;
   if (path === "/board") { const cols = ["backlog", "ready", "in_progress", "blocked", "done"] as const;
@@ -775,7 +802,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       overdue: openTasks().filter((x) => x.dueDate && x.dueDate < t).map((x) => ({ id: x.id, title: x.title, dueDate: x.dueDate })),
       dueTomorrow: openTasks().filter((x) => x.dueDate === tm).map((x) => ({ id: x.id, title: x.title, dueTime: x.dueTime })),
       shield: shieldStatus(), scrollBalance: st.shield.scrollBalance }) as T; }
-  if (path === "/suggest") return done({ projects: st.projects.map((p) => ({ slug: p.slug, title: p.title })), tags: [...new Set(st.tasks.flatMap((x) => x.tags))] }) as T;
+  if (path === "/suggest") return done({ projects: st.projects.map((p) => ({ slug: p.slug, title: p.title, area: p.area })), tags: [...new Set(st.tasks.flatMap((x) => x.tags))] }) as T;
   if (path === "/search") { const needle = (q.get("q") ?? "").toLowerCase();
     return done({ tasks: st.tasks.filter((x) => x.title.toLowerCase().includes(needle)).map(card),
       notes: st.notes.filter((n) => (n.title + n.content).toLowerCase().includes(needle)).map((n) => ({ ...noteItem(n), snippet: n.content.slice(0, 160) })) }) as T; }
@@ -802,9 +829,18 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   }
   if (path === "/projects/reorder" && method === "POST") {
     const order = Array.isArray(b?.order) ? b.order.map(String) : [];
-    if (order.length !== st.projects.length || new Set(order).size !== order.length || order.some((id) => !st.projects.some((x) => x.id === id)))
+    const area = parseProjectArea(b?.area);
+    const scoped = area ? st.projects.filter((x) => x.area === area) : st.projects;
+    if (order.length !== scoped.length || new Set(order).size !== order.length || order.some((id) => !scoped.some((x) => x.id === id)))
       throw bad("That list changed while you were dragging — refresh and try again.");
-    st.projects = order.map((id) => st.projects.find((x) => x.id === id)!); save();
+    if (!area) st.projects = order.map((id) => st.projects.find((x) => x.id === id)!);
+    else { // section reorder keeps its global slots; other section untouched
+      const slots = scoped.map((x) => st.projects.indexOf(x));
+      const next = [...st.projects];
+      order.forEach((id, i) => { next[slots[i]!] = st.projects.find((x) => x.id === id)!; });
+      st.projects = next;
+    }
+    save();
     return done({ order }) as T;
   }
   if (path === "/habits/reorder" && method === "POST") {
@@ -942,14 +978,19 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   /* projects / ideas / visits */
   const projView = (p: LocalProject): Project => { const all = st.tasks.filter((x) => x.projectId === p.id);
     const ts = all.filter((x) => x.kind !== "inquiry");
-    return { id: p.id, title: p.title, slug: p.slug, total: ts.length, done: ts.filter((x) => x.status === "done").length,
+    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), total: ts.length, done: ts.filter((x) => x.status === "done").length,
       blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
       dueToday: ts.filter((x) => open(x) && x.dueDate === t).length,
       inquiryCount: all.filter((x) => x.kind === "inquiry" && open(x)).length,
       percent: ts.length ? Math.round((ts.filter((x) => x.status === "done").length / ts.length) * 100) : 0 }; };
   if (path === "/projects" && method === "GET") return done(st.projects.map(projView)) as T;
-  if (path === "/projects" && method === "POST") { const existed = st.projects.some((p) => p.slug === slugify(String(b?.name ?? "")));
-    const p = ensureProject(String(b?.name ?? "")); save(); return done({ ...projView(p), path: `projects/${p.slug}.md`, created: !existed }) as T; }
+  if (path === "/projects" && method === "POST") { const name = String(b?.name ?? "").trim();
+    if (!name) throw bad("Give the project a name first.");
+    const existed = st.projects.some((p) => p.slug === slugify(name));
+    const explicit = parseProjectArea(b?.area);
+    const p = ensureProject(name, explicit ?? inferProjectArea(name));
+    if (existed && explicit && p.area !== explicit) { p.area = explicit; p.areaUpdatedAt = new Date().toISOString(); }
+    save(); return done({ ...projView(p), path: `projects/${p.slug}.md`, created: !existed }) as T; }
   if (seg[0] === "projects" && seg[1]) {
     const p = st.projects.find((x) => x.slug === seg[1]); if (!p) throw new ApiError(404, { message: "That project isn't on this device." });
     if (method === "DELETE" && !seg[2]) { const ts = st.tasks.filter((x) => x.projectId === p.id);
@@ -973,6 +1014,11 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.tasks = st.tasks.map((x) => (x.projectId === p.id && x.kind !== "inquiry" && open(x) ? byId.get(order[next++]!)! : x));
       save(); return done({ order }) as T;
     }
+    if (seg[2] === "area" && method === "PUT") {
+      const area = parseProjectArea(b?.area);
+      if (!area) throw bad("Pick Personal or Work for this project.");
+      p.area = area; p.areaUpdatedAt = new Date().toISOString(); save();
+      return done({ slug: p.slug, area }) as T; }
     if (seg[2] === "location" && method === "GET") return done(p.location ?? { label: null, url: null }) as T;
     if (seg[2] === "location" && method === "PUT") {
       // Omitted field = preserve existing (label-only save keeps the maps
@@ -1145,7 +1191,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/capture/apply") { const actions = (b?.actions ?? st.captures[String(b?.captureId)] ?? []) as CaptureAction[];
     const applied: { kind: string; title: string; ref: string }[] = [];
     for (const a of actions) { if (a.kind === "note" || a.kind === "log") { const n: LocalNote = { id: uid("note-"), title: a.title, path: `notes/${slugify(a.title)}-${uid().slice(0, 4)}.md`, content: `# ${a.title}\n\n${a.body ?? ""}`, updatedAt: new Date().toISOString() }; st.notes.push(n); applied.push({ kind: a.kind, title: a.title, ref: n.id }); }
-      else if (a.kind === "project") { const p = ensureProject(a.projectName ?? a.title); applied.push({ kind: a.kind, title: p.title, ref: p.slug }); }
+      else if (a.kind === "project") { const p = ensureProject(a.projectName ?? a.title, inferProjectArea(a.projectName ?? a.title)); applied.push({ kind: a.kind, title: p.title, ref: p.slug }); }
       else { const task = createTask(`${a.title}${a.dueDate ? " " + a.dueDate : ""}${a.dueTime ? " " + a.dueTime : ""}`, a.projectSlug); applied.push({ kind: a.kind, title: task.title, ref: task.id }); } }
     save(); return done({ applied, notePath: `daily/${t}.md` }) as T; }
   if (path === "/ai/status") return done({ enabled: !!(st.ai.baseUrl && st.ai.model), local: st.ai.model ? { provider: "ollama-compatible", chatModel: st.ai.model, embedModel: "" } : undefined,
@@ -1285,10 +1331,10 @@ function planImport(raw: PlanIn, apply: boolean) {
     weeklyGoal: raw.weeklyGoal ?? null,
     notes: (raw.notes ?? []).map((n) => ({ title: n.title, exists: st.notes.some((x) => x.title === n.title) })) };
   if (!apply) return { preview };
-  const proj = ensureProject(projectName);
+  const proj = ensureProject(projectName, inferProjectArea(projectName));
   let booked = 0, bookedPast = 0;
   for (const x of freshTasks) {
-    const p = ensureProject(taskProject(x));
+    const p = ensureProject(taskProject(x), inferProjectArea(taskProject(x)));
     const task = createTask(String(x.title), p.slug);
     if (x.dueDate) task.dueDate = x.dueDate as string;
     if (x.dueTime) task.dueTime = x.dueTime as string;

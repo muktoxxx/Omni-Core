@@ -23,6 +23,7 @@ import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
+import { inferProjectArea, parseProjectArea, setNoteArea, type ProjectArea } from "./area.js";
 import { cleanLocationLabel, cleanLocationUrl, cleanPersonField, hasLocationSection, legacyPersonLocations, LOCATION_HEADING_RE, mergeLocationValues, parsePeople, parseProjectLocation, personLines, renderLocationLine, renderPersonLine, type ProjectLocation, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
@@ -992,14 +993,40 @@ export class TaskService {
   }
 
 
-  /** Drag-reorder the projects list itself. Exact current set or refused. */
-  async reorderProjects(orderedIds: string[]): Promise<{ order: string[] }> {
-    const all = this.db.select().from(projects).all();
-    const ids = new Set(all.map((p) => p.id));
-    if (orderedIds.length !== all.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
+  /**
+   * Drag-reorder the projects list itself. Exact current set or refused.
+   * With `area`, only that section is reordered: its projects keep the
+   * global slots they already held, in the new order, so the other
+   * section's order is untouched.
+   */
+  async reorderProjects(orderedIds: string[], area?: ProjectArea): Promise<{ order: string[] }> {
+    const all = this.db.select().from(projects).all()
+      .sort((a, b) => (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) || a.title.localeCompare(b.title));
+    const scoped = area ? all.filter((p) => p.area === area) : all;
+    const ids = new Set(scoped.map((p) => p.id));
+    if (orderedIds.length !== scoped.length || new Set(orderedIds).size !== orderedIds.length || orderedIds.some((id) => !ids.has(id)))
       throw new ValidationError("That list changed while you were dragging — refresh and try again.");
-    orderedIds.forEach((id, i) => this.db.update(projects).set({ sortOrder: i }).where(eq(projects.id, id)).run());
+    if (!area) {
+      orderedIds.forEach((id, i) => this.db.update(projects).set({ sortOrder: i }).where(eq(projects.id, id)).run());
+    } else {
+      const slots = scoped.map((p) => all.indexOf(p));
+      const next = [...all];
+      orderedIds.forEach((id, i) => { next[slots[i]!] = all.find((p) => p.id === id)!; });
+      next.forEach((p, i) => this.db.update(projects).set({ sortOrder: i }).where(eq(projects.id, p.id)).run());
+    }
     return { order: orderedIds };
+  }
+
+  /** Move a project between Personal and Work. Frontmatter is the truth. */
+  async setProjectArea(slug: string, area: ProjectArea): Promise<{ slug: string; area: ProjectArea }> {
+    const parsed = parseProjectArea(area);
+    if (!parsed) throw new ValidationError("Pick Personal or Work for this project.");
+    const p = this.projectBySlug(slug);
+    const path = await this.projectNotePath(slug);
+    await this.withNote(path, todayInTz(this.timeZone), (raw) => setNoteArea(raw, parsed, p.title));
+    const at = new Date().toISOString();
+    this.db.update(projects).set({ area: parsed, areaUpdatedAt: at }).where(eq(projects.id, p.id)).run();
+    return { slug, area: parsed };
   }
 
   /** Drag-reorder a project's ideas: rewrites the ## Ideas lines in place. */
@@ -1099,22 +1126,31 @@ export class TaskService {
    * New project → `projects/<slug>.md` with `project:` frontmatter (that's what makes it a project
    * in the index) and an empty `## Tasks` section. Returns the existing file if there is one.
    */
-  async createProject(rawName: string, now = new Date()): Promise<{ slug: string; path: string; created: boolean }> {
+  async createProject(rawName: string, now = new Date(), opts: { area?: ProjectArea } = {}): Promise<{ slug: string; path: string; created: boolean; area: ProjectArea }> {
     const name = singleLine(rawName).replace(/^#?project\//i, "").trim();
     if (!name) throw new ValidationError("Give the project a name first.");
     const slug = slugify(name) || `project-${sha256(name).slice(0, 8)}`;
     const path = `projects/${slug}.md`;
     const today = todayInTz(this.timeZone, now);
+    // Explicit choice wins; otherwise a brand-new project auto-sorts by
+    // name (CCNA/cyber/personal/Omni/OpenQuran → Personal, else Work).
+    // Quick-add tag creation never reaches here, so it stays Work.
+    const area = parseProjectArea(opts.area) ?? inferProjectArea(name, slug);
     let created = false;
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Location\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\narea: ${area}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Location\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);
     });
-    return { slug, path, created };
+    // Re-creating an existing name with an explicit section moves it there:
+    // the user just told us where it belongs.
+    const existing = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
+    if (!created && opts.area && existing && existing.area !== area) await this.setProjectArea(slug, area);
+    const finalArea = this.db.select().from(projects).where(eq(projects.slug, slug)).get()?.area ?? area;
+    return { slug, path, created, area: finalArea };
   }
 
   /** `/note Title\ncontent` → inbox/<slug>.md (append with a timestamp if it already exists). */

@@ -30,6 +30,7 @@ export interface TaskCard extends Task {
   inquiryLocationUrl?: string | null;
   projectTitle: string | null;
   projectSlug: string | null;
+  projectArea: "work" | "personal" | null;
   notePath: string | null;
   sub: { done: number; total: number };
   lastRemark: Remark | null;
@@ -90,6 +91,7 @@ export function toCards(db: DB, rows: Task[], cfg: NagConfig, now = new Date()):
         return loc && (loc.label || loc.url) ? { inquiryLocation: loc.label, inquiryLocationUrl: loc.url } : { inquiryLocationUrl: null }; })(),
       projectTitle: p?.title ?? null,
       projectSlug: p?.slug ?? null,
+      projectArea: p?.area ?? null,
       notePath: t.noteId ? (noteMap.get(t.noteId) ?? null) : null,
       sub,
       lastRemark: t.remarks.at(-1) ?? null,
@@ -214,16 +216,19 @@ export function inquiries(db: DB, cfg: NagConfig, now = new Date()) {
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.priority - b.priority || a.title.localeCompare(b.title));
   const answered = cards.filter((c) => c.status === "done")
     .sort((a, b) => (b.inquiryAnsweredAt ?? b.completedAt ?? "").localeCompare(a.inquiryAnsweredAt ?? a.completedAt ?? ""));
-  const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; open: TaskCard[]; answered: TaskCard[] }>();
+  const groups = new Map<string, { projectTitle: string | null; projectSlug: string | null; projectArea: "work" | "personal" | null; open: TaskCard[]; answered: TaskCard[] }>();
   const put = (c: TaskCard, key: "open" | "answered") => {
     const k = c.projectSlug ?? "";
-    if (!groups.has(k)) groups.set(k, { projectTitle: c.projectTitle, projectSlug: c.projectSlug, open: [], answered: [] });
+    if (!groups.has(k)) groups.set(k, { projectTitle: c.projectTitle, projectSlug: c.projectSlug, projectArea: c.projectArea, open: [], answered: [] });
     groups.get(k)![key].push(c);
   };
   open.forEach((c) => put(c, "open"));
   answered.forEach((c) => put(c, "answered"));
   return {
-    groups: [...groups.values()].sort((a, b) => (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
+    // Work projects first, then Personal, no-project last; title inside each.
+    groups: [...groups.values()].sort((a, b) =>
+      (a.projectArea === "work" ? 0 : a.projectArea === "personal" ? 1 : 2) - (b.projectArea === "work" ? 0 : b.projectArea === "personal" ? 1 : 2)
+      || (a.projectTitle ?? "\uffff").localeCompare(b.projectTitle ?? "\uffff")),
     counts: { open: open.length, answered: answered.length },
   };
 }
@@ -279,6 +284,7 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
       title: projects.title,
       slug: projects.slug,
       status: projects.status,
+      area: projects.area,
       locationLabel: projects.locationLabel,
       locationUrl: projects.locationUrl,
       total: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} != 'cancelled')`,

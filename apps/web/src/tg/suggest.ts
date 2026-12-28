@@ -21,7 +21,7 @@ function addDaysIso(iso: string, n: number) {
 }
 
 /** Suggestions for the word ending at the cursor (pure, so it's easy to test). */
-export function suggestFor(word: string, ctx: { today: string; projects: { slug: string; title: string }[]; tags: string[] }): Suggestion[] {
+export function suggestFor(word: string, ctx: { today: string; projects: { slug: string; title: string; area?: "work" | "personal" }[]; tags: string[] }): Suggestion[] {
   const w = word.toLowerCase();
   if (w.startsWith("@")) {
     const q = w.slice(1);
@@ -43,14 +43,16 @@ export function suggestFor(word: string, ctx: { today: string; projects: { slug:
     const q = w.slice(1).replace(/^project\/?/, "");
     const asProject = w.startsWith("#project/") || w === "#p" || w === "#pr" || "#project".startsWith(w);
     const qSlug = q.replace(/[^\p{L}\p{N}]+/gu, "-");
+    // Work projects first, then Personal, so the picker reads grouped.
     const projects = ctx.projects
       .filter((p) => !q || p.slug.includes(qSlug) || p.title.toLowerCase().includes(q))
-      .map((p) => ({ label: p.title, hint: "project", insert: `#project/${p.slug}` }));
+      .sort((a, b) => (a.area === "personal" ? 1 : 0) - (b.area === "personal" ? 1 : 0) || a.title.localeCompare(b.title))
+      .map((p) => ({ label: p.title, hint: p.area === "personal" ? "Personal project" : "Work project", insert: `#project/${p.slug}` }));
     const tags = asProject && w.startsWith("#project/") ? [] : ctx.tags.filter((t) => !q || t.toLowerCase().startsWith(q)).map((t) => ({ label: `#${t}`, hint: "tag", insert: `#${t}` }));
     const slug = qSlug.replace(/^-+|-+$/g, "");
     const spaced = q.trim().includes(" ");
     const fresh = slug && !(spaced && projects.length > 0) && !ctx.projects.some((p) => p.slug === slug)
-      ? [{ label: `New project “${spaced ? q.trim() : slug}”`, hint: "create", insert: spaced ? `#project/"${q.trim()}"` : `#project/${slug}` }]
+      ? [{ label: `New project “${spaced ? q.trim() : slug}”`, hint: "create in Work", insert: spaced ? `#project/"${q.trim()}"` : `#project/${slug}` }]
       : [];
     return [...projects, ...tags, ...fresh].slice(0, 12);
   }

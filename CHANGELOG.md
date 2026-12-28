@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.21] — 2026-12-28 · Personal and Work project sections
+- **Projects** is now split into **Work** and **Personal** sections,
+  each collapsible and drag-reorderable on its own. Existing projects
+  sort themselves once by name: study and personal projects go to
+  Personal; client/site and smart-home projects stay in Work. A
+  project created without choosing a section (plan import, capture)
+  is sorted by its name the same way.
+- **New project** asks Work or Personal, defaulting to the section you
+  tapped New in. Move a project later with the ⇄ button on its row,
+  or from **Project info — section** inside the project.
+- The section is saved as `area:` in the project note, so it travels
+  with the vault. Inquiry and the quick-add project picker are
+  grouped Work first, then Personal; a brand-new project created
+  from quick-add lands in Work, and the preview chip says so before
+  you save.
+
 ## [0.9.20] — 2026-12-27 · Back button stays after adding a task
 - **Back** no longer disappears after you add a task inside a project:
   closing the add sheet restores the project's Back button and its

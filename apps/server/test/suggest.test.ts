@@ -27,6 +27,16 @@ describe("quick-add suggestions (Mini App)", () => {
     expect(suggestFor("#project/harbor_vi", spaced).map((x) => x.insert)).toContain("#project/harbor-view");
     expect(suggestFor("#project/new site", ctx)[0]).toMatchObject({ label: "New project “new site”", insert: '#project/"new site"' });
   });
+  it("# → projects grouped Work first, new project disclosed as Work", () => {
+    const grouped = { ...ctx, projects: [
+      { slug: "ccna", title: "CCNA", area: "personal" as const },
+      { slug: "site", title: "Client Site", area: "work" as const },
+    ] };
+    const out = suggestFor("#project/", grouped);
+    expect(out.map((x) => x.insert)).toEqual(["#project/site", "#project/ccna"]);
+    expect(out.map((x) => x.hint)).toEqual(["Work project", "Personal project"]);
+    expect(suggestFor("#project/garden", grouped)[0]!.hint).toBe("create in Work");
+  });
   it("numbers → times; every → repeats; plain words → nothing", () => {
     expect(ins("9")).toEqual(["09:00", "09:30", "21:00", "21:30"]);
     expect(ins("18:3")).toEqual(["18:30"]);

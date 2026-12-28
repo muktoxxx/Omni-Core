@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, MessageCircle, Mic, NotebookPen, Phone, Users, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Bell, Briefcase, CalendarDays, ChevronDown, ChevronRight, Download, FileSpreadsheet, FileText, Flame, FolderOpen, HelpCircle, Lightbulb, ListChecks, MapPin, MessageCircle, Mic, NotebookPen, Phone, Users, Paperclip, Pencil, Pin, PinOff, Plus, Search, Settings as SettingsIcon, Sun, Target, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import { coordsLabel, isPoorAccuracy, mapsUrlFor, sampleCurrentLocation, telegramGeo, type LocationFix } from "../lib/currentLocation";
-import type { ProjectIdea, ProjectPerson, ProjectVisit } from "../lib/types";
+import type { Project, ProjectArea, ProjectIdea, ProjectPerson, ProjectVisit } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -128,35 +128,116 @@ export function UpcomingScreen() {
 }
 
 // ---------------------------------------------------------------- Projects
+export const AREA_LABEL: Record<ProjectArea, string> = { work: "Work", personal: "Personal" };
+
+export function AreaToggle({ value, onChange, label }: { value: ProjectArea; onChange: (a: ProjectArea) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-[16px] p-1" style={{ background: "var(--tg-secondary)" }}>
+      {(["work", "personal"] as ProjectArea[]).map((a) => (
+        <button key={a} type="button" role="radio" aria-checked={value === a} onClick={() => onChange(a)}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-[12px] px-3 py-2 text-[14.5px] font-semibold"
+          style={value === a ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { color: "var(--tg-fg)" }}>
+          {a === "work" ? <Briefcase size={15} aria-hidden /> : <Sun size={15} aria-hidden />}{AREA_LABEL[a]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const collapseKey = (a: ProjectArea) => `oc-projects-collapsed-${a}`;
+const loadCollapsed = (a: ProjectArea) => { try { return localStorage.getItem(collapseKey(a)) === "1"; } catch { return false; } };
+
 export function ProjectsScreen() {
   const q = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const navigate = useNavigate();
   const to = useTo();
-  const [creating, setCreating] = useState(false);
-  usePrimary(creating ? null : { label: "New project", onClick: () => setCreating(true) }, [creating]);
+  const toast = useToast();
+  const [creating, setCreating] = useState<ProjectArea | null>(null);
+  const [moving, setMoving] = useState<Project | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<ProjectArea, boolean>>(() => ({ work: loadCollapsed("work"), personal: loadCollapsed("personal") }));
+  usePrimary(creating || moving ? null : { label: "New project", onClick: () => setCreating("work") }, [creating, moving]);
+  const toggle = (a: ProjectArea) => setCollapsed((c) => {
+    const next = { ...c, [a]: !c[a] };
+    try { localStorage.setItem(collapseKey(a), next[a] ? "1" : "0"); } catch { /* private mode */ }
+    return next;
+  });
+  const move = async (proj: Project, area: ProjectArea) => {
+    try {
+      await api.setProjectArea(proj.slug, area);
+      haptic.ok(); setMoving(null); await refreshAll();
+      toast.show({ text: `${proj.title} moved to ${AREA_LABEL[area]}` });
+    } catch (e) { haptic.err(); toast.show({ text: errorText(e, "Couldn't move that project. Try again.") }); }
+  };
+  const row = (proj: Project) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => { timer = setTimeout(() => { haptic.ok(); setMoving(proj); }, 550); };
+    const stop = () => { if (timer) clearTimeout(timer); };
+    return (
+      <div className="flex w-full items-center">
+        <button type="button" onClick={() => navigate(to(`/project/${encodeURIComponent(proj.slug)}`))}
+          onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+          onContextMenu={(e) => { e.preventDefault(); setMoving(proj); }}
+          className="flex min-w-0 flex-1 items-center gap-3.5 px-4 py-3.5 text-left">
+          <Ring percent={proj.percent} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-[16px] font-semibold">{proj.title}</span>
+            <span className="text-[13.5px]" style={{ color: proj.overdue || proj.blocked ? "var(--tg-warn)" : "var(--tg-hint)" }}>
+              {proj.total ? [`${proj.done} of ${proj.total} done`, proj.overdue ? `${proj.overdue} late` : "", proj.blocked ? `${proj.blocked} waiting` : "", proj.dueToday ? `${proj.dueToday} today` : "", proj.inquiryCount ? `${proj.inquiryCount} inquiry` : ""].filter(Boolean).join(" · ") : proj.inquiryCount ? `${proj.inquiryCount} inquiry to check` : "No tasks yet"}
+            </span>
+          </span>
+          <ChevronRight size={16} style={hint} aria-hidden />
+        </button>
+        <button type="button" aria-label={`Move ${proj.title} to ${proj.area === "work" ? "Personal" : "Work"}`}
+          onClick={() => setMoving(proj)} className="flex-none rounded-full p-2.5" style={hint}>
+          <ArrowRightLeft size={16} aria-hidden />
+        </button>
+      </div>
+    );
+  };
   return (
     <div className="flex flex-col gap-4 pb-6 pt-2">
-      <PageTitle icon={<FolderOpen size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Projects" sub="Group related tasks. Each project is a note in your vault." />
-      <div className="flex flex-col gap-3 px-4">
-        {q.data && q.data.length > 0 && (
-          <Card>
-            <DraggableList items={q.data} onSave={(order) => api.reorderProjects(order)} renderItem={(p) => (
-              <button type="button" onClick={() => navigate(to(`/project/${encodeURIComponent(p.slug)}`))} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left">
-                <Ring percent={p.percent} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[16px] font-semibold">{p.title}</span>
-                  <span className="text-[13.5px]" style={{ color: p.overdue || p.blocked ? "var(--tg-warn)" : "var(--tg-hint)" }}>
-                    {p.total ? [`${p.done} of ${p.total} done`, p.overdue ? `${p.overdue} late` : "", p.blocked ? `${p.blocked} waiting` : "", p.dueToday ? `${p.dueToday} today` : "", p.inquiryCount ? `${p.inquiryCount} inquiry` : ""].filter(Boolean).join(" · ") : p.inquiryCount ? `${p.inquiryCount} inquiry to check` : "No tasks yet"}
-                  </span>
-                </span>
-                <ChevronRight size={16} style={hint} aria-hidden />
-              </button>
-            )} />
-          </Card>
-        )}
-        {q.data?.length === 0 && <Empty title="No projects yet" text="A project groups tasks that belong together, like “Home lab” or “Move house”." />}
+      <PageTitle icon={<FolderOpen size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Projects" sub="Work and personal, kept apart. Each project is a note in your vault." />
+      <div className="flex flex-col gap-5 px-4">
+        {(["work", "personal"] as ProjectArea[]).map((area) => {
+          const items = (q.data ?? []).filter((x) => (x.area ?? "work") === area);
+          return (
+            <section key={area} aria-label={`${AREA_LABEL[area]} projects`} className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 px-1">
+                <button type="button" aria-expanded={!collapsed[area]} onClick={() => toggle(area)}
+                  className="flex flex-1 items-center gap-2 text-left">
+                  {area === "work" ? <Briefcase size={17} style={{ color: "var(--tg-accent)" }} aria-hidden /> : <Sun size={17} style={{ color: "var(--tg-accent)" }} aria-hidden />}
+                  <span className="font-display text-[17px] font-extrabold">{AREA_LABEL[area]}</span>
+                  <span className="text-[13px]" style={hint}>{items.length} project{items.length === 1 ? "" : "s"}</span>
+                  <ChevronDown size={16} style={{ ...hint, transform: collapsed[area] ? "rotate(-90deg)" : undefined }} aria-hidden />
+                </button>
+                <button type="button" aria-label={`New ${AREA_LABEL[area]} project`} onClick={() => setCreating(area)}
+                  className="flex items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-semibold" style={{ background: "var(--tg-chip)" }}>
+                  <Plus size={14} aria-hidden />New
+                </button>
+              </div>
+              {!collapsed[area] && (items.length > 0 ? (
+                <Card>
+                  <DraggableList items={items} onSave={(order) => api.reorderProjects(order, area)} renderItem={row} />
+                </Card>
+              ) : (
+                <p className="m-0 px-2 py-1 text-[13.5px]" style={hint}>
+                  No {AREA_LABEL[area].toLowerCase()} projects yet. Tap New, or move one here with the ⇄ button.
+                </p>
+              ))}
+            </section>
+          );
+        })}
+        {q.data?.length === 0 && <Empty title="No projects yet" text="A project groups tasks that belong together, like “Home lab” or a client site. Work projects and personal projects stay in their own sections." />}
       </div>
-      {creating && <NewProjectSheet onClose={() => setCreating(false)} />}
+      {creating && <NewProjectSheet initialArea={creating} onClose={() => setCreating(null)} />}
+      {moving && (
+        <Sheet title={`Move “${moving.title}”`} onClose={() => setMoving(null)}>
+          <p className="m-0 text-[14px]" style={hint}>It is in {AREA_LABEL[moving.area ?? "work"]} now. Moving keeps its tasks, people, location and order in the new section.</p>
+          <AreaToggle label={`Section for ${moving.title}`} value={moving.area ?? "work"}
+            onChange={(a) => { if (a !== (moving.area ?? "work")) void move(moving, a); }} />
+          <Button onClick={() => setMoving(null)}>Cancel</Button>
+        </Sheet>
+      )}
     </div>
   );
 }
@@ -198,6 +279,7 @@ export function ProjectScreen() {
           <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
         </Group>
       )}
+      <AreaSection slug={p.slug} title={p.title} area={p.area ?? "work"} />
       <LocationSection slug={p.slug} />
       <PeopleSection slug={p.slug} />
       <IdeasSection slug={p.slug} />
@@ -245,6 +327,31 @@ export function ProjectScreen() {
   );
 }
 
+
+function AreaSection({ slug, title, area }: { slug: string; title: string; area: ProjectArea }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const move = async (next: ProjectArea) => {
+    if (next === area || busy) return;
+    setBusy(true);
+    try {
+      await api.setProjectArea(slug, next);
+      haptic.ok(); await refreshAll();
+      toast.show({ text: `${title} moved to ${AREA_LABEL[next]}` });
+    } catch (e) { haptic.err(); toast.show({ text: errorText(e, "Couldn't move that project. Try again.") }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Group title="Project info — section" help="Work projects and personal projects live in separate sections on the Projects screen. This is saved as area: in the project note, so it syncs with the vault.">
+      <Card>
+        <div className="flex flex-col gap-2.5 px-4 py-3.5">
+          <span className="text-[14px]" style={hint}>{title} is a {AREA_LABEL[area].toLowerCase()} project.</span>
+          <AreaToggle label={`Section for ${title}`} value={area} onChange={(a) => void move(a)} />
+        </div>
+      </Card>
+    </Group>
+  );
+}
 
 function LocationSection({ slug }: { slug: string }) {
   const toast = useToast();
@@ -729,15 +836,16 @@ function VisitSheet({ slug, visit, onClose }: { slug: string; visit: ProjectVisi
   );
 }
 
-export function NewProjectSheet({ onClose }: { onClose: () => void }) {
+export function NewProjectSheet({ onClose, initialArea = "work" }: { onClose: () => void; initialArea?: ProjectArea }) {
   const navigate = useNavigate();
   const to = useTo();
   const [name, setName] = useState("");
+  const [area, setArea] = useState<ProjectArea>(initialArea);
   const [error, setError] = useState("");
   const submit = async () => {
     if (!name.trim()) return;
     try {
-      const p = await api.createProject(name.trim());
+      const p = await api.createProject(name.trim(), area);
       haptic.ok();
       await refreshAll();
       onClose();
@@ -754,7 +862,8 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="New project" onClose={onClose}>
       <label htmlFor="new-proj" className="sr-only">Project name</label>
       <input id="new-proj" autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void submit()} placeholder="e.g. Home lab" className="rounded-[18px] px-3.5 py-3 text-[16.5px] outline-none" style={{ background: "var(--tg-secondary)", color: "var(--tg-fg)" }} />
-      <span className="text-[12.5px]" style={hint}>Creates <code>projects/{name.trim() ? name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "name"}.md</code> in your notes.</span>
+      <AreaToggle label="Project section" value={area} onChange={setArea} />
+      <span className="text-[12.5px]" style={hint}>Creates <code>projects/{name.trim() ? name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "name"}.md</code> in your notes, in the {AREA_LABEL[area]} section.</span>
       {error && <p className="m-0 text-[13px]" style={{ color: "var(--tg-danger)" }}>{error}</p>}
       {!tg && <Button tone="accent" disabled={!name.trim()} onClick={() => void submit()}>Create project</Button>}
     </Sheet>

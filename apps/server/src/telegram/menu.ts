@@ -303,14 +303,16 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
 
   // ---------- projects ----------
   const projectList = () => {
-    const all = db.select().from(projects).orderBy(asc(projects.title)).all();
+    // Work projects first, then Personal (same grouping as the app).
+    const all = db.select().from(projects).orderBy(asc(projects.title)).all()
+      .sort((a, b) => (a.area === "personal" ? 1 : 0) - (b.area === "personal" ? 1 : 0) || a.title.localeCompare(b.title));
     const counts = new Map(
       (db.$client.prepare("SELECT project_id AS id, sum(status = 'done') AS done, sum(status != 'cancelled') AS total FROM tasks WHERE project_id IS NOT NULL GROUP BY project_id").all() as { id: string; done: number; total: number }[]).map((r) => [r.id, r]),
     );
     const kb = new InlineKeyboard();
     for (const p of all.slice(0, 30)) {
       const c = counts.get(p.id);
-      kb.text(`📁 ${clip(p.title, 28)}${c?.total ? `  ${c.done}/${c.total}` : ""}`, `pj:${p.id}`).row();
+      kb.text(`${p.area === "personal" ? "🏠" : "💼"} ${clip(p.title, 28)}${c?.total ? `  ${c.done}/${c.total}` : ""}`, `pj:${p.id}`).row();
     }
     kb.text("➕ New project", "pj:new").text("⬅️ Menu", "m:menu");
     const text = all.length ? `📁 <b>Projects</b> (${all.length})\nTap one to see its tasks.` : "📁 <b>No projects yet</b>\nCreate one, then add tasks to it.";

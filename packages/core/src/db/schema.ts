@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { ProjectArea } from "../tasks/area.js";
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
 
@@ -18,6 +19,10 @@ export const projects = sqliteTable("projects", {
   /** Project location (## Location in the project note): label + maps URL. Not a person field. */
   locationLabel: text("location_label"),
   locationUrl: text("location_url"),
+  /** Personal / Work section (`area:` frontmatter in the project note indexes here). */
+  area: text("area").$type<ProjectArea>().notNull().default("work"),
+  /** When the area last changed; snapshot merge lets the newer move win. */
+  areaUpdatedAt: text("area_updated_at"),
   /** Manual position in the projects list; null = never reordered. */
   sortOrder: integer("sort_order"),
   createdAt: text("created_at").notNull().default(now),

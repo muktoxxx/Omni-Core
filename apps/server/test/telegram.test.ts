@@ -248,7 +248,7 @@ describe("telegram buttons", () => {
     expect(h.vaultFile("projects/emo.md")).toContain("- [ ] Order cables");
 
     await h.send("📁 Projects");
-    expect(buttons(h.last("sendMessage")).map((b) => b.text)).toContain("📁 emo  0/1");
+    expect(buttons(h.last("sendMessage")).map((b) => b.text)).toContain("💼 emo  0/1");
     await h.tap(`pd:${t.id}`);
     expect(h.ctx.tasks.get(t.id).status).toBe("done");
     expect(h.last("editMessageText").payload.text).toContain("1/1 done");
