@@ -91,6 +91,17 @@ inserts the next occurrence above it.
   was edited in two places, the newer edit keeps the name and the other version is kept next to it as
   `name.conflict-<timestamp>.md` on both sides, never silently overwritten. Sync never deletes a file:
   a deletion on one side is reported in Settings and the remaining copy is left for you to remove.
+- **Standalone mode** (no server, everything on the device): Settings → Standalone can
+  migrate from your server, sync two-way Markdown with it, export/import a snapshot
+  file, or sync a snapshot through Google Drive. The Drive **snapshot**
+  (`omnicore-standalone.json` in Drive's private app folder) is **not encrypted** and
+  includes contacts, exact locations and health — it is a sync copy, not the
+  encrypted Drive backup in Settings, and the two are labelled separately. Snapshot
+  merges are field by field: edits on two devices combine, an explicit clear stays
+  cleared, an old snapshot cannot undo a newer edit, and a version that loses a
+  merge is kept as a visible conflict copy. Sync one device, then the other:
+  two devices uploading at the same moment can still overwrite each other,
+  because the snapshot file itself is replaced whole.
 - **Rollover:** at 23:59:59 local, open tasks due today or earlier move to tomorrow and get `rollover_cnt += 1`.
   The new date is written to the file, and a catch-up pass runs on startup.
 
@@ -178,8 +189,16 @@ Sessions and sign-in:
   Changing your password signs out every other session. Rotating the main token or the
   bot token logs everyone out.
 - **Settings → Account → API tokens**: create named tokens for scripts or other
-  people/agents — *read-only* (can look, never change) or *full*. Shown once, stored
-  hashed, revocable any time, with last-used times. Scoped tokens cannot manage accounts.
+  people/agents — *read-only* or *full*. Read-only tokens can read tasks, notes and
+  projects but never change anything, and they cannot see phone numbers, exact
+  location pins, health or habit data, exports or vault files (keep phone numbers
+  in contact fields: a number typed freeform in a note is hidden only when it
+  looks like a number). Full tokens can read
+  and write everything except account/token and backup settings. Either kind can be
+  given an expiry (30 days, 90 days or 1 year) or none — never is the default,
+  and expiry can't be edited later, so revoke and recreate to change it. Shown once, stored hashed,
+  revocable any time, with last-used and expiry times. Scoped tokens cannot manage
+  accounts.
 - **Rotate main token** (same screen) replaces the main API token immediately and saves
   the new one to `data/api-token`. If `API_TOKEN` is set in `.env`, remove it there too,
   or the old value returns on restart — the app warns you when that applies.

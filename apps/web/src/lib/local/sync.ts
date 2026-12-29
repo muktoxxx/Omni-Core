@@ -19,16 +19,146 @@ const b64encode = (s: string) => btoa(unescape(encodeURIComponent(s)));
 const b64decode = (s: string) => decodeURIComponent(escape(atob(s)));
 
 /* ---------- snapshot merge (Drive / file import) ---------- */
-export function mergeSnapshot(remote: LocalState): { conflicts: string[] } {
+/**
+ * Per-field three-way merge for everything a snapshot carries (audit P0-3).
+ *
+ * Rules, in order, for each field (project title/location/people, habit
+ * name/template/config, health day fields, prefs, settings):
+ *  1. Absent in the remote snapshot (legacy snapshot missing the field)
+ *     never resets local data. Absent is not a clear.
+ *  2. A newer explicit stamp wins, including an explicit clear (null/"").
+ *     Stamps are read defensively as optional fields — `titleUpdatedAt` /
+ *     `locationUpdatedAt` on a project, `updatedAt` on a person/habit,
+ *     `prefsFieldUpdatedAt` / `settingsFieldUpdatedAt` per-key maps on the
+ *     state, and `person`/`health` tombstones — so snapshots from a build
+ *     that stamps mutations merge exactly, and older snapshots still merge
+ *     by the rules below.
+ *  3. Anchor: `mergeAnchors` on the local state remembers the value each
+ *     field had at the last merge (the common ancestor). Local unchanged
+ *     since the anchor + remote changed = adopt remote (explicit clears
+ *     included; person deletion only via tombstone — absence is not a
+ *     delete, it may just be a snapshot that predates the person). Remote still at the anchor + local changed =
+ *     keep local; a stale snapshot can never revert a local edit.
+ *  4. No anchor and no stamp: fill gaps only. A remote value adopts over a
+ *     local empty/default; a remote empty/default never clears a local
+ *     value; two different non-empty values keep local and preserve the
+ *     remote value as a conflict note (reported, never silent) until the
+ *     next explicit edit/stamp resolves it — same tie rule as area.
+ * Qada cleared counts merge by max per prayer: the count only ever rises
+ * (engine increments it), so max never resurrects owed prayers and never
+ * double-counts the same clearing synced from both devices; two devices
+ * clearing different prayers concurrently undercount by the overlap, which
+ * errs toward "still owed" and self-corrects on the next clear. Summing
+ * would double-count.
+ * `merged` lists the categories that actually changed on this device.
+ */
+export interface SnapshotMergeResult { conflicts: string[]; merged: string[] }
+type SyncFields = {
+  mergeAnchors?: Record<string, unknown>;
+  mergeAnchorAt?: Record<string, string>;
+  prefsFieldUpdatedAt?: Record<string, string>;
+  settingsFieldUpdatedAt?: Record<string, string>;
+};
+type ProjectSyncFields = { titleUpdatedAt?: string | null; locationUpdatedAt?: string | null };
+type HabitSyncFields = { updatedAt?: string | null; qadaUpdatedAt?: string | null };
+
+export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
   const local = load(); const conflicts: string[] = [];
+  const merged = new Set<string>(); const mark = (c: string) => merged.add(c);
   if (!remote || typeof remote !== "object") throw new Error("That snapshot isn't a usable OmniCore standalone state.");
+  const remoteRec = remote as unknown as Record<string, unknown>;
+  const localSync = local as LocalState & SyncFields;
+  if (!localSync.mergeAnchors || typeof localSync.mergeAnchors !== "object" || Array.isArray(localSync.mergeAnchors))
+    localSync.mergeAnchors = {};
+  const anchors = localSync.mergeAnchors;
+  if (!localSync.mergeAnchorAt || typeof localSync.mergeAnchorAt !== "object" || Array.isArray(localSync.mergeAnchorAt))
+    localSync.mergeAnchorAt = {};
+  const anchorAt = localSync.mergeAnchorAt;
+  const setAnchor = (key: string, value: unknown) => {
+    anchors[key] = clone(value); anchorAt[key] = new Date().toISOString();
+  };
+  // A remote snapshot older than the moment an anchor was established may
+  // simply predate the anchored value; trusting it would revert local data.
+  // It is trusted for anchor purposes only if it is at least that new, or
+  // it carries the same anchor itself (same common ancestor).
+  const remoteAnchors = ((remote as LocalState & SyncFields).mergeAnchors ?? {}) as Record<string, unknown>;
+  const anchorTrusted = (key: string) =>
+    (key in remoteAnchors && eq(remoteAnchors[key], anchors[key])) ||
+    !anchorAt[key] || (remote.updatedAt ?? "") >= anchorAt[key]!;
+  const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T);
+  const has = (o: unknown, k: string) => !!o && typeof o === "object" && k in (o as Record<string, unknown>);
+  const preserveConflict = (label: string, anchorKey: string, loser: unknown) => {
+    conflicts.push(label);
+    addConflictNote(`sync-${anchorKey}.md`,
+      `# Conflict copy: ${label}\n\nThis version lost a sync merge and was kept here instead of being dropped.\n\n\`\`\`json\n${JSON.stringify(loser ?? null, null, 2)}\n\`\`\`\n`,
+      `Conflict copy: ${label}`);
+  };
+  interface FieldOpts {
+    anchorKey: string; category: string; label: string;
+    localValue: unknown; remotePresent: boolean; remoteValue: unknown;
+    localStamp?: string | null; remoteStamp?: string | null;
+    defaultValue?: unknown; apply: (v: never) => void; applyStamp?: (s: string) => void;
+    /** Health day fields only: the day stamp is not a per-field clear, so an older remote day may fill a missing field. Elsewhere a stamped empty is an explicit clear and must not resurrect. */
+    allowOlderGapFill?: boolean;
+  }
+  const mergeField = (o: FieldOpts): boolean => {
+    if (!o.remotePresent) return false; // absent (legacy) is never a clear
+    const isEmpty = (v: unknown) => v === null || v === undefined || v === "" ||
+      (o.defaultValue !== undefined && eq(v, o.defaultValue));
+    const anchorKnown = o.anchorKey in anchors;
+    const adopt = () => {
+      o.apply(clone(o.remoteValue) as never);
+      if (o.remoteStamp) o.applyStamp?.(o.remoteStamp);
+      setAnchor(o.anchorKey, o.remoteValue);
+      mark(o.category); return true;
+    };
+    if (eq(o.localValue, o.remoteValue)) {
+      setAnchor(o.anchorKey, o.remoteValue);
+      if (o.remoteStamp && o.remoteStamp > (o.localStamp ?? "")) o.applyStamp?.(o.remoteStamp);
+      return false;
+    }
+    if (o.remoteStamp && o.remoteStamp > (o.localStamp ?? "")) {
+      // Newer explicit edit/clear wins; preserve a divergent local value.
+      const localDivergent = anchorKnown && anchorTrusted(o.anchorKey) && !eq(o.localValue, anchors[o.anchorKey]);
+      if (localDivergent) preserveConflict(o.label, o.anchorKey, o.localValue);
+      return adopt();
+    }
+    if (o.localStamp && o.remoteStamp && o.localStamp >= o.remoteStamp) {
+      if (o.allowOlderGapFill && isEmpty(o.localValue) && !isEmpty(o.remoteValue)) return adopt();
+      if (o.localStamp === o.remoteStamp && !isEmpty(o.remoteValue))
+        preserveConflict(o.label, o.anchorKey, o.remoteValue);
+      return false; // older remote edit is superseded, not a conflict
+    }
+    if (anchorKnown && anchorTrusted(o.anchorKey)) {
+      if (eq(o.localValue, anchors[o.anchorKey])) return adopt(); // only remote moved (incl. clear)
+      if (eq(o.remoteValue, anchors[o.anchorKey])) return false; // only local moved; stale remote
+      preserveConflict(o.label, o.anchorKey, o.remoteValue); // both moved
+      return false;
+    }
+    // A stamped local clear vs an unstamped (legacy) remote value: the
+    // remote cannot prove it is newer than the clear, so gap-filling
+    // would resurrect what was cleared. Keep local, preserve remote.
+    if (o.localStamp && !o.remoteStamp && !o.allowOlderGapFill && isEmpty(o.localValue) && !isEmpty(o.remoteValue)) {
+      preserveConflict(o.label, o.anchorKey, o.remoteValue);
+      return false;
+    }
+    if (isEmpty(o.localValue) && !isEmpty(o.remoteValue)) return adopt();
+    if (isEmpty(o.remoteValue)) return false; // stale empty/default never clears
+    if (isEmpty(o.localValue)) return adopt();
+    preserveConflict(o.label, o.anchorKey, o.remoteValue);
+    return false;
+  };
+
   // Tombstones first: union them, then let them delete/block records.
   for (const rt of remote.tombstones ?? []) {
     const mine = local.tombstones.find((x) => x.kind === rt.kind && x.id === rt.id);
     if (!mine) local.tombstones.push(rt);
     else if (rt.deletedAt > mine.deletedAt) Object.assign(mine, rt);
   }
-  const dead = (kind: Tombstone["kind"], id: string, updatedAt?: string) => !!tombstoneFor(kind, { id }, updatedAt);
+  const dead = (kind: string, id: string, updatedAt?: string) =>
+    !!tombstoneFor(kind as Tombstone["kind"], { id }, updatedAt);
+  const dropTombstone = (kind: string, id: string) => removeTombstone(kind as Tombstone["kind"], id);
   local.tasks = local.tasks.filter((t) => !dead("task", t.id, t.updatedAt));
   local.notes = local.notes.filter((n) => !dead("note", n.id, n.updatedAt));
   local.habits = local.habits.filter((h) => !dead("habit", h.id));
@@ -36,86 +166,397 @@ export function mergeSnapshot(remote: LocalState): { conflicts: string[] } {
   for (const p of local.projects) {
     p.ideas = p.ideas.filter((i) => !dead("idea", i.id));
     p.visits = p.visits.filter((v) => !dead("visit", v.id));
+    // Person tombstones (defensive: kind "person" once the engine stamps
+    // person deletes) delete unless the person was edited after the delete.
+    const before = (p.people ?? []).length;
+    p.people = (p.people ?? []).filter((person) => {
+      const stamp = (person as { updatedAt?: string }).updatedAt;
+      if (!dead("person", person.id, stamp)) return true;
+      local.tasks.forEach((t) => { if (t.inquiryPersonId === person.id) t.inquiryPersonId = null; });
+      return false;
+    });
+    if (p.people.length !== before) mark("people");
+  }
+  if (Array.isArray(local.health)) {
+    const before = local.health.length;
+    local.health = local.health.filter((d) => !dead("health", d.day, d.updatedAt));
+    if (local.health.length !== before) mark("health");
   }
   const byId = <T extends { id: string; updatedAt?: string }>(mine: T[], theirs: T[], kind: "task" | "note",
       label: (x: T) => string, loserText: (x: T) => string) => {
     for (const r of theirs ?? []) {
       if (dead(kind, r.id, r.updatedAt)) continue; // deleted here (or there) at least as recently
-      removeTombstone(kind, r.id); // a strictly newer remote copy resurrects deliberately
+      dropTombstone(kind, r.id); // a strictly newer remote copy resurrects deliberately
       const m = mine.find((x) => x.id === r.id);
-      if (!m) mine.push(r);
+      // Conflict copies are content-addressed by path; two devices that
+      // independently kept the same loser hold different note ids for the
+      // same path+content — keep one, not a duplicate path in the vault.
+      const dupConflict = kind === "note" && !m && mine.some((x) =>
+        (x as { path?: string }).path === (r as { path?: string }).path &&
+        (x as { path?: string }).path?.startsWith("notes/conflicts/") &&
+        (x as { content?: string }).content === (r as { content?: string }).content);
+      if (dupConflict) continue;
+      if (!m) { mine.push(r); mark(kind === "task" ? "tasks" : "notes"); }
       else if (JSON.stringify(m) !== JSON.stringify(r)) {
         conflicts.push(label(r));
         const remoteWins = (r.updatedAt ?? "") > (m.updatedAt ?? "");
         addConflictNote(`${kind}-${r.id}.md`, loserText(remoteWins ? m : r), `Conflict copy: ${label(r)}`);
-        if (remoteWins) Object.assign(m, r);
+        if (remoteWins) { Object.assign(m, r); mark(kind === "task" ? "tasks" : "notes"); }
       }
     }
   };
   byId(local.tasks, remote.tasks ?? [], "task", (t) => `task: ${t.title}`,
     (t) => `# Conflict copy: ${t.title}\n\nThis version lost a sync merge and was kept here instead of being dropped.\n\n\`\`\`json\n${JSON.stringify(t, null, 2)}\n\`\`\`\n`);
   byId(local.notes, remote.notes ?? [], "note", (n) => `note: ${n.path}`, (n) => n.content);
-  for (const rp of remote.projects ?? []) {
-    if (dead("project", rp.id) || tombstoneFor("project", { slug: rp.slug })) continue;
-    removeTombstone("project", rp.id);
-    const mp = local.projects.find((p) => p.slug === rp.slug);
-    if (!mp) { if (!parseProjectArea(rp.area)) rp.area = inferProjectArea(rp.title ?? "", rp.slug); local.projects.push(rp); }
-    else {
-      // Section merge: the newer explicit move wins. A remote snapshot
-      // from before areas existed carries no area/timestamp and must not
-      // reset a section chosen here; a local legacy project adopts the
-      // remote area when only the remote side has one.
-      const remoteArea = parseProjectArea(rp.area);
-      const localArea = parseProjectArea(mp.area);
-      if (remoteArea && (!localArea || (rp.areaUpdatedAt ?? "") > (mp.areaUpdatedAt ?? ""))) {
-        mp.area = remoteArea; mp.areaUpdatedAt = rp.areaUpdatedAt ?? mp.areaUpdatedAt ?? null;
-      } else if (!localArea) mp.area = inferProjectArea(mp.title ?? "", mp.slug);
-      // Work info merge: newer explicit save wins; legacy snapshot with
-      // no timestamp/values never resets local Work type / Quote No.
-      if ((rp.workInfoUpdatedAt && rp.workInfoUpdatedAt > (mp.workInfoUpdatedAt ?? "")) ||
-          (!rp.workInfoUpdatedAt && (rp.workType || rp.quoteNo) && !mp.workType && !mp.quoteNo)) {
-        mp.workType = rp.workType ?? null; mp.quoteNo = rp.quoteNo ?? null;
-        mp.workInfoUpdatedAt = rp.workInfoUpdatedAt ?? mp.workInfoUpdatedAt ?? null;
-      }
-      for (const i of rp.ideas ?? []) {
-        if (dead("idea", i.id)) continue;
-        const mi = mp.ideas.find((x) => x.id === i.id);
-        if (!mi) mp.ideas.push(i);
-        else if (JSON.stringify(mi) !== JSON.stringify(i)) {
-          conflicts.push(`idea: ${i.text}`);
-          addConflictNote(`idea-${i.id}.md`, `# Conflict copy: idea\n\n${i.text}${i.topic ? `\n\nTopic: ${i.topic}` : ""}\n`, `Conflict copy: idea ${i.text}`);
-        }
-      }
-      for (const v of rp.visits ?? []) {
-        if (dead("visit", v.id)) continue;
-        const mv = mp.visits.find((x) => x.id === v.id);
-        if (!mv) mp.visits.push(v);
-        else if (JSON.stringify(mv) !== JSON.stringify(v)) {
-          conflicts.push(`visit: ${v.site} ${v.date}`);
-          addConflictNote(`visit-${v.id}.md`, `# Conflict copy: visit ${v.site} ${v.date}\n\n\`\`\`json\n${JSON.stringify(v, null, 2)}\n\`\`\`\n`, `Conflict copy: visit ${v.site}`);
+
+  type Person = LocalState["projects"][number]["people"][number] & { updatedAt?: string };
+  const personAnchor = (slug: string, id: string) => `person:${slug}:${id}`;
+  const setPersonAnchors = (slug: string, person: Person) => {
+    for (const f of ["name", "role", "phone"] as const)
+      setAnchor(`${personAnchor(slug, person.id)}:${f}`, person[f] ?? null);
+  };
+  const mergePeople = (mp: LocalState["projects"][number], rp: LocalState["projects"][number]) => {
+    if (!has(rp, "people") || !Array.isArray(rp.people)) return; // legacy: never reset
+    mp.people ??= [];
+    for (const raw of rp.people as Person[]) {
+      if (!raw?.id || !raw.name) continue;
+      if (dead("person", raw.id, raw.updatedAt)) continue;
+      dropTombstone("person", raw.id);
+      // Same person created independently on both devices (different id,
+      // same name+phone) merges into the local record instead of duplicating.
+      let mine = mp.people.find((x) => x.id === raw.id) as Person | undefined
+        ?? (raw.phone ? mp.people.find((x) => x.name === raw.name && x.phone === raw.phone) as Person | undefined : undefined);
+      if (!mine) {
+        mine = clone(raw); mp.people.push(mine); mark("people");
+        setPersonAnchors(mp.slug, mine);
+      } else {
+        const localStamp = mine.updatedAt; // capture: an equal sibling field must not bump it mid-merge
+        for (const f of ["name", "role", "phone"] as const) {
+          if (!has(raw, f)) continue;
+          mergeField({
+            anchorKey: `${personAnchor(mp.slug, mine.id)}:${f}`, category: "people",
+            label: `person: ${mine.name} (${f})`,
+            localValue: mine[f] ?? null, remotePresent: true, remoteValue: raw[f] ?? null,
+            localStamp, remoteStamp: raw.updatedAt,
+            apply: (v) => { (mine as unknown as Record<string, unknown>)[f] = v; },
+            applyStamp: (s) => { mine!.updatedAt = s; },
+          });
         }
       }
     }
+    // A person missing from the remote list is NOT deleted here: absence
+    // cannot distinguish "deleted there" from "that snapshot predates /
+    // never had this person", and guessing would drop contacts. Only a
+    // person tombstone (above) deletes. Union is the safe direction.
+  };
+
+  for (const rp of remote.projects ?? []) {
+    if (dead("project", rp.id) || tombstoneFor("project", { slug: rp.slug })) continue;
+    dropTombstone("project", rp.id);
+    const mp = local.projects.find((p) => p.slug === rp.slug);
+    if (!mp) {
+      if (!parseProjectArea(rp.area)) rp.area = inferProjectArea(rp.title ?? "", rp.slug);
+      rp.people = Array.isArray(rp.people) ? rp.people : [];
+      rp.ideas = Array.isArray(rp.ideas) ? rp.ideas : [];
+      rp.visits = Array.isArray(rp.visits) ? rp.visits : [];
+      if (!rp.location || typeof rp.location !== "object") rp.location = { label: null, url: null };
+      local.projects.push(rp); mark("projects");
+      if (rp.title) { setAnchor(`project:${rp.slug}:title`, rp.title); mark("project-title"); }
+      for (const f of ["label", "url"] as const)
+        if (has(rp.location, f)) setAnchor(`project:${rp.slug}:location:${f}`, rp.location[f] ?? null);
+      if (rp.location.label || rp.location.url) mark("location");
+      for (const person of rp.people as Person[]) if (person?.id) setPersonAnchors(rp.slug, person);
+      if (rp.people.length) mark("people");
+      if (rp.noteExtra?.trim()) { setAnchor(`project:${rp.slug}:noteExtra`, rp.noteExtra); mark("project-notes"); }
+      if (Array.isArray(rp.noteFrontmatterExtra) && rp.noteFrontmatterExtra.length) mark("project-notes");
+      continue;
+    }
+    const mSync = mp as typeof mp & ProjectSyncFields;
+    const rSync = rp as typeof rp & ProjectSyncFields;
+    // Title: absent/empty remote title never resets; rename adopts by
+    // stamp, by anchor, or not at all (conflict-preserved).
+    if (has(rp, "title") && typeof rp.title === "string" && rp.title.trim()) {
+      mergeField({
+        anchorKey: `project:${mp.slug}:title`, category: "project-title",
+        label: `project title: ${mp.slug}`,
+        localValue: mp.title, remotePresent: true, remoteValue: rp.title,
+        localStamp: mSync.titleUpdatedAt, remoteStamp: rSync.titleUpdatedAt,
+        apply: (v) => { mp.title = v as string; },
+        applyStamp: (s) => { mSync.titleUpdatedAt = s; },
+      });
+    }
+    // Location, field by field: one device can set the label while the
+    // other sets the maps URL. Absent location/field never clears.
+    if (has(rp, "location") && rp.location && typeof rp.location === "object") {
+      mp.location ??= { label: null, url: null };
+      const localLocStamp = mSync.locationUpdatedAt;
+      for (const f of ["label", "url"] as const) {
+        if (!has(rp.location, f)) continue;
+        mergeField({
+          anchorKey: `project:${mp.slug}:location:${f}`, category: "location",
+          label: `location: ${mp.title} (${f})`,
+          localValue: mp.location[f] ?? null, remotePresent: true, remoteValue: rp.location[f] ?? null,
+          localStamp: localLocStamp, remoteStamp: rSync.locationUpdatedAt,
+          apply: (v) => { mp.location![f] = v as string | null; },
+          applyStamp: (s) => { mSync.locationUpdatedAt = s; },
+        });
+      }
+    }
+    mergePeople(mp, rp);
+    // Freeform project-note text: absent/empty remote never resets local;
+    // a gap fills, an anchored one-sided change adopts, and divergent
+    // text on both sides keeps local with the remote preserved as a
+    // conflict note (no stamp exists for noteExtra, so never guess).
+    if (has(rp, "noteExtra")) {
+      mergeField({
+        anchorKey: `project:${mp.slug}:noteExtra`, category: "project-notes",
+        label: `project note: ${mp.slug}`,
+        localValue: mp.noteExtra ?? null, remotePresent: true,
+        remoteValue: typeof rp.noteExtra === "string" && rp.noteExtra.trim() ? rp.noteExtra : null,
+        apply: (v) => { mp.noteExtra = v as string | null; },
+      });
+    }
+    // Unknown frontmatter lines union verbatim; the same key with a
+    // different value on each side is a conflict (kept local, remote
+    // preserved), never a duplicated key.
+    if (has(rp, "noteFrontmatterExtra") && Array.isArray(rp.noteFrontmatterExtra)) {
+      mp.noteFrontmatterExtra ??= [];
+      const keyOf = (line: string) => line.match(/^([A-Za-z0-9_-]+)\s*:/)?.[1]?.toLowerCase() ?? null;
+      const divergent: string[] = [];
+      for (const line of rp.noteFrontmatterExtra) {
+        if (typeof line !== "string" || !line.trim() || mp.noteFrontmatterExtra.includes(line)) continue;
+        const k = keyOf(line);
+        if (k && mp.noteFrontmatterExtra.some((x) => keyOf(x) === k)) divergent.push(line);
+        else { mp.noteFrontmatterExtra.push(line); mark("project-notes"); }
+      }
+      if (divergent.length) preserveConflict(`project frontmatter: ${mp.slug}`,
+        `project:${mp.slug}:noteFrontmatterExtra`, divergent);
+    }
+    // Section merge: the newer explicit move wins. A remote snapshot
+    // from before areas existed carries no area/timestamp and must not
+    // reset a section chosen here; a local legacy project adopts the
+    // remote area when only the remote side has one.
+    const remoteArea = parseProjectArea(rp.area);
+    const localArea = parseProjectArea(mp.area);
+    if (remoteArea && (!localArea || (rp.areaUpdatedAt ?? "") > (mp.areaUpdatedAt ?? ""))) {
+      if (mp.area !== remoteArea) mark("area");
+      mp.area = remoteArea; mp.areaUpdatedAt = rp.areaUpdatedAt ?? mp.areaUpdatedAt ?? null;
+    } else if (!localArea) mp.area = inferProjectArea(mp.title ?? "", mp.slug);
+    // Work info merge: newer explicit save wins (explicit clear included);
+    // legacy snapshot with no timestamp/values never resets local values,
+    // and a field absent from the remote project is never cleared.
+    if ((rp.workInfoUpdatedAt && rp.workInfoUpdatedAt > (mp.workInfoUpdatedAt ?? "")) ||
+        (!rp.workInfoUpdatedAt && (rp.workType || rp.quoteNo) && !mp.workType && !mp.quoteNo)) {
+      const nextType = has(rp, "workType") ? rp.workType ?? null : mp.workType ?? null;
+      const nextQuote = has(rp, "quoteNo") ? rp.quoteNo ?? null : mp.quoteNo ?? null;
+      if (nextType !== (mp.workType ?? null) || nextQuote !== (mp.quoteNo ?? null)) mark("work-info");
+      mp.workType = nextType; mp.quoteNo = nextQuote;
+      mp.workInfoUpdatedAt = rp.workInfoUpdatedAt ?? mp.workInfoUpdatedAt ?? null;
+    }
+    for (const i of rp.ideas ?? []) {
+      if (dead("idea", i.id)) continue;
+      const mi = mp.ideas.find((x) => x.id === i.id);
+      if (!mi) { mp.ideas.push(i); mark("ideas"); }
+      else if (JSON.stringify(mi) !== JSON.stringify(i)) {
+        conflicts.push(`idea: ${i.text}`);
+        addConflictNote(`idea-${i.id}.md`, `# Conflict copy: idea\n\n${i.text}${i.topic ? `\n\nTopic: ${i.topic}` : ""}\n`, `Conflict copy: idea ${i.text}`);
+      }
+    }
+    for (const v of rp.visits ?? []) {
+      if (dead("visit", v.id)) continue;
+      const mv = mp.visits.find((x) => x.id === v.id);
+      if (!mv) { mp.visits.push(v); mark("visits"); }
+      else if (JSON.stringify(mv) !== JSON.stringify(v)) {
+        conflicts.push(`visit: ${v.site} ${v.date}`);
+        addConflictNote(`visit-${v.id}.md`, `# Conflict copy: visit ${v.site} ${v.date}\n\n\`\`\`json\n${JSON.stringify(v, null, 2)}\n\`\`\`\n`, `Conflict copy: visit ${v.site}`);
+      }
+    }
   }
+
+  // Preserved freeform Markdown for managed files (inbox.md): same rules
+  // as project note text — absent/empty never resets, gaps fill, anchored
+  // one-sided changes adopt, divergent text conflict-preserves.
+  if (has(remoteRec, "vaultExtra") && remote.vaultExtra && typeof remote.vaultExtra === "object") {
+    local.vaultExtra ??= {};
+    for (const [path, text] of Object.entries(remote.vaultExtra)) {
+      if (typeof text !== "string") continue;
+      mergeField({
+        anchorKey: `vaultExtra:${path}`, category: "vault-extra",
+        label: `vault file: ${path}`,
+        localValue: local.vaultExtra[path] ?? null, remotePresent: true,
+        remoteValue: text.trim() ? text : null,
+        apply: (v) => { if (v) local.vaultExtra![path] = v as string; },
+      });
+    }
+  }
+
   for (const rh of remote.habits ?? []) {
-    if (dead("habit", rh.id)) continue;
-    const mh = local.habits.find((h) => h.id === rh.id || h.name === rh.name);
-    if (!mh) local.habits.push(rh);
-    else { for (const [d, v] of Object.entries(rh.days ?? {})) mh.days[d] = Math.max(mh.days[d] ?? 0, v);
-           for (const [d, p] of Object.entries(rh.prayers ?? {})) mh.prayers[d] = { ...p, ...(mh.prayers[d] ?? {}) }; }
+    if (!rh?.id || dead("habit", rh.id)) continue;
+    const rSync = rh as typeof rh & HabitSyncFields;
+    let mh = local.habits.find((h) => h.id === rh.id)
+      ?? local.habits.find((h) => h.name === rh.name &&
+          (!has(rh, "template") || (h.template ?? null) === (rh.template ?? null)));
+    if (!mh) {
+      mh = clone(rh);
+      mh.config = (mh.config && typeof mh.config === "object") ? mh.config : {};
+      mh.days ??= {}; mh.prayers ??= {}; mh.qadaCleared ??= {};
+      local.habits.push(mh); mark("habits");
+      if (mh.name) setAnchor(`habit:${mh.id}:name`, mh.name);
+      if (has(rh, "template")) setAnchor(`habit:${mh.id}:template`, mh.template ?? null);
+      for (const [k, v] of Object.entries(mh.config as Record<string, unknown>))
+        setAnchor(`habit:${mh.id}:config:${k}`, v);
+      if (Object.keys(mh.qadaCleared).length) mark("qada");
+      continue;
+    }
+    const mSync = mh as typeof mh & HabitSyncFields;
+    const localHabitStamp = mSync.updatedAt; // capture before sibling fields bump it
+    const habitField = (field: string, localValue: unknown, remotePresent: boolean, remoteValue: unknown,
+        apply: (v: never) => void) => mergeField({
+      anchorKey: `habit:${mh!.id}:${field}`, category: "habit-config",
+      label: `habit: ${mh!.name} (${field})`,
+      localValue, remotePresent, remoteValue,
+      localStamp: localHabitStamp, remoteStamp: rSync.updatedAt,
+      apply, applyStamp: (s) => { mSync.updatedAt = s; },
+    });
+    if (has(rh, "name") && typeof rh.name === "string" && rh.name.trim())
+      habitField("name", mh.name, true, rh.name, (v) => { mh!.name = v as string; });
+    if (has(rh, "template"))
+      habitField("template", mh.template ?? null, true, rh.template ?? null,
+        (v) => { mh!.template = v as typeof mh.template; });
+    if (has(rh, "config") && rh.config && typeof rh.config === "object") {
+      mh.config = (mh.config && typeof mh.config === "object") ? mh.config : {};
+      for (const [k, v] of Object.entries(rh.config as Record<string, unknown>)) {
+        // Explicit config clear arrives as a null value (stamp/anchor
+        // decides); a key absent from remote config never clears local.
+        habitField(`config:${k}`, (mh.config as Record<string, unknown>)[k] ?? null, true, v ?? null,
+          (next) => {
+            if (next === null || next === undefined) delete (mh!.config as Record<string, unknown>)[k];
+            else (mh!.config as Record<string, unknown>)[k] = next;
+          });
+      }
+    }
+    for (const [d, v] of Object.entries(rh.days ?? {}))
+      if (typeof v === "number" && v > (mh.days[d] ?? 0)) { mh.days[d] = v; mark("habits"); }
+    for (const [d, p] of Object.entries(rh.prayers ?? {})) {
+      const before = JSON.stringify(mh.prayers[d] ?? {});
+      mh.prayers[d] = { ...p, ...(mh.prayers[d] ?? {}) };
+      if (JSON.stringify(mh.prayers[d]) !== before) mark("habits");
+    }
+    if (has(rh, "qadaCleared") && rh.qadaCleared && typeof rh.qadaCleared === "object") {
+      mh.qadaCleared ??= {};
+      for (const [k, v] of Object.entries(rh.qadaCleared as Record<string, unknown>))
+        if (typeof v === "number" && v > ((mh.qadaCleared as Record<string, number>)[k] ?? 0)) {
+          (mh.qadaCleared as Record<string, number>)[k] = v; mark("qada");
+        }
+      if (rSync.qadaUpdatedAt && rSync.qadaUpdatedAt > (mSync.qadaUpdatedAt ?? ""))
+        mSync.qadaUpdatedAt = rSync.qadaUpdatedAt;
+    }
   }
+
+  // Health: union by day; per-field stamp/anchor/gap rules. A day absent
+  // from the remote snapshot is kept (no health delete exists to propagate
+  // except a defensive "health" tombstone, handled above); a field absent
+  // from a remote day never clears the local field.
+  if (has(remoteRec, "health") && Array.isArray(remote.health)) {
+    local.health ??= [];
+    for (const rd of remote.health) {
+      if (!rd?.day || dead("health", rd.day, rd.updatedAt)) continue;
+      dropTombstone("health", rd.day);
+      const mine = local.health.find((x) => x.day === rd.day);
+      if (!mine) {
+        local.health.push(clone(rd)); mark("health");
+        for (const [k, v] of Object.entries(rd))
+          if (k !== "day" && k !== "updatedAt" && k !== "source") setAnchor(`health:${rd.day}:${k}`, v ?? null);
+        continue;
+      }
+      for (const [k, v] of Object.entries(rd)) {
+        if (k === "day" || k === "updatedAt" || k === "source") continue;
+        mergeField({
+          anchorKey: `health:${rd.day}:${k}`, category: "health",
+          label: `health: ${rd.day} (${k})`,
+          localValue: mine[k] ?? null, remotePresent: true, remoteValue: v ?? null,
+          localStamp: mine.updatedAt, remoteStamp: rd.updatedAt,
+          apply: (next) => { if (next === null) delete mine[k]; else mine[k] = next; },
+          allowOlderGapFill: true,
+        });
+      }
+      if ((rd.updatedAt ?? "") > (mine.updatedAt ?? "")) {
+        mine.updatedAt = rd.updatedAt;
+        if (typeof rd.source === "string") mine.source = rd.source;
+      }
+    }
+    local.health.sort((a, b) => b.day.localeCompare(a.day));
+  }
+
+  // Prefs + settings: the mergeMigration anchor rule, generalised — a
+  // remote value applies over a local default or an unchanged-since-anchor
+  // local value; a local edit is never reverted by a stale snapshot.
+  // Absent object/key never resets; secret-looking settings never travel.
+  const prefDefaults: Record<string, unknown> = { name: "", theme: "auto", accent: "blue",
+    startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null };
+  const settingDefaults: Record<string, string> = { NAME: "", TIMEZONE: "Asia/Riyadh",
+    QUIET_HOURS: "23:00-07:00", NAG_INTERVAL_MINUTES: "30", name: "", theme: "auto", accent: "blue",
+    startScreen: "today", weekStart: "sun", timeFormat: "24h", timezone: "", quietHours: "23:00-07:00",
+    everyOverdue: "30" };
+  let adoptedPrefsName = false, adoptedSettingsName = false;
+  if (has(remoteRec, "prefs") && remote.prefs && typeof remote.prefs === "object") {
+    localSync.prefsFieldUpdatedAt ??= {};
+    const remoteStamps = (remote as LocalState & SyncFields).prefsFieldUpdatedAt ?? {};
+    for (const [k, v] of Object.entries(remote.prefs as unknown as Record<string, unknown>)) {
+      if (k === "pausedUntil" && typeof v === "string" && v <= new Date().toISOString()) continue; // expired pause never resurrects/clears
+      const changed = mergeField({
+        anchorKey: `prefs:${k}`, category: "prefs", label: `prefs: ${k}`,
+        localValue: (local.prefs as unknown as Record<string, unknown>)[k] ?? null,
+        remotePresent: true, remoteValue: v ?? null,
+        localStamp: localSync.prefsFieldUpdatedAt[k], remoteStamp: remoteStamps[k],
+        defaultValue: prefDefaults[k],
+        apply: (next) => { (local.prefs as unknown as Record<string, unknown>)[k] = next; },
+        applyStamp: (s) => { localSync.prefsFieldUpdatedAt![k] = s; },
+      });
+      if (k === "name" && changed) adoptedPrefsName = true;
+    }
+  }
+  if (has(remoteRec, "settings") && remote.settings && typeof remote.settings === "object") {
+    localSync.settingsFieldUpdatedAt ??= {};
+    const remoteStamps = (remote as LocalState & SyncFields).settingsFieldUpdatedAt ?? {};
+    const secretKey = /(key|token|secret|password|credential)/i;
+    for (const [k, v] of Object.entries(remote.settings)) {
+      if (secretKey.test(k) || typeof v !== "string") continue;
+      const changed = mergeField({
+        anchorKey: `settings:${k}`, category: "settings", label: `settings: ${k}`,
+        localValue: local.settings[k] ?? null, remotePresent: true, remoteValue: v,
+        localStamp: localSync.settingsFieldUpdatedAt[k], remoteStamp: remoteStamps[k],
+        defaultValue: settingDefaults[k],
+        apply: (next) => { local.settings[k] = next as string; },
+        applyStamp: (s) => { localSync.settingsFieldUpdatedAt![k] = s; },
+      });
+      if (k === "NAME" && changed) adoptedSettingsName = true;
+    }
+  }
+  // NAME and prefs.name are one value in the engine; keep them in step with
+  // whichever side this merge actually adopted (never a stale mirror).
+  if (adoptedSettingsName) {
+    local.prefs.name = local.settings.NAME ?? "";
+    setAnchor("prefs:name", local.prefs.name);
+  } else if (adoptedPrefsName) {
+    local.settings.NAME = local.prefs.name;
+    setAnchor("settings:NAME", local.settings.NAME);
+  }
+
   for (const [id, rec] of Object.entries(remote.ink ?? {}))
-    if (!local.ink[id] || rec.updatedAt > local.ink[id]!.updatedAt) local.ink[id] = rec;
+    if (!local.ink[id] || rec.updatedAt > local.ink[id]!.updatedAt) { local.ink[id] = rec; mark("ink"); }
   for (const [key, rec] of Object.entries(remote.attachments ?? {}))
-    if (!local.attachments[key] || rec.updatedAt > local.attachments[key]!.updatedAt) local.attachments[key] = rec;
+    if (!local.attachments[key] || rec.updatedAt > local.attachments[key]!.updatedAt) { local.attachments[key] = rec; mark("attachments"); }
   for (const [taskId, plan] of Object.entries(remote.plans ?? {}))
-    if (!local.plans[taskId] || plan.updatedAt > local.plans[taskId]!.updatedAt) local.plans[taskId] = plan;
-  save(); return { conflicts };
+    if (!local.plans[taskId] || plan.updatedAt > local.plans[taskId]!.updatedAt) { local.plans[taskId] = plan; mark("plans"); }
+  save(); return { conflicts, merged: [...merged].sort() };
 }
 export const exportSnapshotJson = () => JSON.stringify({ format: "omnicore-standalone", version: 1, exportedAt: new Date().toISOString(), state: snapshot() }, null, 2);
-export function importSnapshotJson(text: string): { conflicts: string[] } {
-  const parsed = JSON.parse(text) as { format?: string; state?: LocalState };
+export function importSnapshotJson(text: string): SnapshotMergeResult {
+  const parsed = JSON.parse(text) as { format?: string; version?: unknown; state?: LocalState };
   if (parsed.format !== "omnicore-standalone" || !parsed.state) throw new Error("That file isn't an OmniCore standalone snapshot.");
+  if (parsed.version !== undefined && parsed.version !== 1)
+    throw new Error(`That snapshot is format version ${String(parsed.version)}, which this build doesn't understand. Update OmniCore first — nothing was merged.`);
   if (parsed.state.ai) parsed.state.ai.apiKey = ""; // snapshots never carry a key; ignore one if present
   return mergeSnapshot(parsed.state);
 }
@@ -145,15 +586,15 @@ const driveFetch = async (url: string, init: RequestInit = {}) => {
   if (!res.ok) throw new Error(`Google Drive answered ${res.status}. ${res.status === 401 ? "Reconnect Drive." : "Try again."}`);
   return res;
 };
-export async function syncDrive(): Promise<{ conflicts: string[]; direction: string }> {
+export async function syncDrive(): Promise<{ conflicts: string[]; direction: string; merged: string[] }> {
   const st = load();
   try {
     const list = await (await driveFetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name='${DRIVE_FILE}'&fields=files(id,modifiedTime)`)).json() as { files: { id: string; modifiedTime: string }[] };
     const remote = list.files[0];
-    let conflicts: string[] = []; let direction = "uploaded";
+    let conflicts: string[] = []; let merged: string[] = []; let direction = "uploaded";
     if (remote && remote.modifiedTime !== st.sync.drive.remoteUpdatedAt) {
       const text = await (await driveFetch(`https://www.googleapis.com/drive/v3/files/${remote.id}?alt=media`)).text();
-      conflicts = importSnapshotJson(text).conflicts; direction = "merged + uploaded";
+      ({ conflicts, merged } = importSnapshotJson(text)); direction = "merged + uploaded";
     }
     const body = exportSnapshotJson();
     if (remote) {
@@ -168,7 +609,7 @@ export async function syncDrive(): Promise<{ conflicts: string[]; direction: str
       st.sync.drive.remoteUpdatedAt = meta.modifiedTime; st.sync.drive.fileId = meta.id;
     }
     st.sync.drive.lastSyncAt = new Date().toISOString(); st.sync.drive.lastError = null; save();
-    return { conflicts, direction };
+    return { conflicts, direction, merged };
   } catch (e) { st.sync.drive.lastError = e instanceof Error ? e.message : String(e); save(); throw e; }
 }
 
@@ -178,7 +619,12 @@ const serverFetch = async (cfg: ServerSyncConfig, path: string, init: RequestIni
   const res = await fetch(`${cfg.url.replace(/\/+$/, "")}/api${path}`, { ...init,
     headers: { "x-omnicore": "1", authorization: `Bearer ${cfg.token}`, ...(init.body ? { "content-type": "application/json" } : {}) } })
     .catch(() => { throw new Error(`Couldn't reach the Omni server at ${cfg.url}.`); });
-  if (!res.ok) throw new Error(`Omni server answered ${res.status}${res.status === 401 ? " — check the token" : ""}.`);
+  if (!res.ok) {
+    // Surface the server's own explanation (e.g. read-token scope) instead
+    // of a bare status code.
+    const detail = await res.json().then((b: { message?: string }) => b?.message ?? "").catch(() => "");
+    throw new Error(`Omni server answered ${res.status}${res.status === 401 ? " — check the token" : ""}${detail ? ` — ${detail}` : ""}.`);
+  }
   return res.json() as Promise<never>;
 };
 

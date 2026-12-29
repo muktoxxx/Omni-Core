@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.9.24] — 2026-12-28 · Moving and merging no longer lose your data
+- **Standalone import/export** now carries everything: doing, blocked
+  and cancelled tasks, inquiries with their contact details, subtasks,
+  progress, remarks, people, locations, ideas, visit reports and free
+  text you wrote in project notes. Exporting and re-importing returns
+  the same data instead of quietly dropping parts of it.
+- **Drive / snapshot sync merges field by field.** Edits on two devices
+  combine instead of one overwriting the other when the devices sync in
+  turn; an old snapshot can no longer undo a newer edit, and clearing a
+  location, contact or setting on one device now stays cleared on the
+  other. When both sides changed the same thing and neither is newer,
+  your version stays live and the other is kept as a visible conflict
+  copy. Sync one device, then the other — two devices uploading at the
+  same moment can still overwrite each other.
+- The Drive **snapshot** used for standalone sync is now labelled for
+  what it is: it is **not encrypted** and includes contact phone
+  numbers, exact locations and health. It is separate from the encrypted Drive backup.
+- **Read-only API tokens** can no longer use exports or vault files, or
+  read health or habit data, and structured phone numbers and exact
+  location pins are hidden from them — they read tasks, notes and
+  projects only. (A phone number typed freeform inside a note is
+  scrubbed when it looks like a number; oddly formatted ones can still
+  show, so keep numbers in contact fields.) Tokens can also be given an
+  expiry (30 days, 90 days or 1 year) when you create them; existing
+  tokens keep working, and an expiry can't be edited later — revoke and
+  recreate to change one.
+
 ## [0.9.23] — 2026-12-28 · Section stays on the Projects screen
 - A project no longer shows its Work/Personal section inside the
   project. The sections and the ⇄ move button stay on the Projects

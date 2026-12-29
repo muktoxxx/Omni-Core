@@ -1,6 +1,22 @@
 # Progress
 
-_Last updated: 2026-12-16 · 0.8.13 auth upgrade (username/password + scoped tokens)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-28 · 0.9.24 data-integrity (below)._ Update this file whenever you finish, start or drop something.
+
+## 0.9.24 Data integrity: round-trip, merge, read tokens (2026-12-28)
+Standalone vault export/import round-trips every task status/kind, subtasks,
+progress/pinned/snooze/remarks/answer/person-link (sidecar), people/location/
+ideas/visits and freeform project-note text + unknown frontmatter
+(`noteExtra`/`noteFrontmatterExtra`/`vaultExtra`, also carried by snapshot
+merge: gap-fill/union, absent/empty never resets, divergent conflict-copied).
+Snapshot merge is per-field three-way (anchors + engine stamps:
+title/location/people/habit/qada/prefs/settings, person/health tombstones);
+explicit clears travel, stale snapshots cannot revert local edits, qada by max.
+Read-only tokens: sensitive/bulk GETs 403 `read_token_scope`, phones/pins/
+quote/name redacted, People/Location sections scrubbed; optional token expiry
+(migration 0020, `expires_at`). Drive standalone snapshot labelled unencrypted
+(not the encrypted Drive backup) in Settings/GUIDE.
+Tests: standalone, standalone-roundtrip, sync-merge, auth-accounts (targeted).
+NOT verified: on-device, Telegram, real Google Drive, real server migration 0020.
 
 ## 0.9.17 Location belongs to the project (2026-12-26)
 Person location removed; ## Location (label + maps URL, Open in Maps)

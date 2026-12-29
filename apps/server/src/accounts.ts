@@ -151,22 +151,27 @@ export interface ApiTokenRow {
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
+  /** ISO instant after which the token is dead; null = never expires. */
+  expires_at: string | null;
 }
 
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export function listTokens(db: DB): ApiTokenRow[] {
   return db.$client
-    .prepare("SELECT id, name, scope, created_at, last_used_at, revoked_at FROM api_tokens ORDER BY created_at")
+    .prepare("SELECT id, name, scope, created_at, last_used_at, revoked_at, expires_at FROM api_tokens ORDER BY created_at")
     .all() as unknown as ApiTokenRow[];
 }
 
 export function hasActiveToken(db: DB): boolean {
-  return !!db.$client.prepare("SELECT 1 FROM api_tokens WHERE revoked_at IS NULL LIMIT 1").get();
+  const rows = db.$client
+    .prepare("SELECT expires_at FROM api_tokens WHERE revoked_at IS NULL")
+    .all() as unknown as { expires_at: string | null }[];
+  return rows.some((r) => r.expires_at === null || Date.parse(r.expires_at) > Date.now());
 }
 
 /** Create a scoped token. The plaintext is returned once and never stored. */
-export function createToken(db: DB, name: string, scope: TokenScope): { row: ApiTokenRow; token: string } {
+export function createToken(db: DB, name: string, scope: TokenScope, expiresAt: string | null = null): { row: ApiTokenRow; token: string } {
   const token = `oc_${randomBytes(32).toString("base64url")}`;
   const row: ApiTokenRow = {
     id: randomBytes(9).toString("base64url"),
@@ -175,10 +180,11 @@ export function createToken(db: DB, name: string, scope: TokenScope): { row: Api
     created_at: now(),
     last_used_at: null,
     revoked_at: null,
+    expires_at: expiresAt,
   };
   db.$client
-    .prepare("INSERT INTO api_tokens (id, name, scope, token_hash, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(row.id, row.name, row.scope, tokenHash(token), row.created_at);
+    .prepare("INSERT INTO api_tokens (id, name, scope, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(row.id, row.name, row.scope, tokenHash(token), row.created_at, row.expires_at);
   return { row, token };
 }
 
@@ -189,15 +195,19 @@ export function revokeToken(db: DB, id: string): boolean {
   return r.changes > 0;
 }
 
-/** Look up a presented bearer token; null when unknown or revoked. */
+/** Look up a presented bearer token; null when unknown, revoked or expired. */
 export function findToken(db: DB, presented: string): ApiTokenRow | null {
   if (!presented.startsWith("oc_") || presented.length < 20) return null;
   const row = db.$client
     .prepare(
-      "SELECT id, name, scope, created_at, last_used_at, revoked_at FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+      "SELECT id, name, scope, created_at, last_used_at, revoked_at, expires_at FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)",
     )
-    .get(tokenHash(presented)) as ApiTokenRow | undefined;
+    .get(tokenHash(presented), now()) as ApiTokenRow | undefined;
   if (!row) return null;
+  // A malformed expires_at (manual DB edit / bad restore) string-compares
+  // as "in the future" in SQL; parse it here so it can never mean
+  // never-expires. Unparseable or past = dead, like revoked.
+  if (row.expires_at !== null && !(Date.parse(row.expires_at) > Date.now())) return null;
   // last_used_at is for the owner's audit list; update at most once a minute
   // so a chatty integration doesn't write on every request.
   if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 60_000) {

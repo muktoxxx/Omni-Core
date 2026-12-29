@@ -371,7 +371,74 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
   });
 
   // ------------------------------------------------------------ protected
+  // Read-token minimisation (audit P1-3): a scoped "read" token is for an
+  // agent/script reading tasks, notes and projects. It must not bulk-export
+  // or read contacts / exact pins / health, even though those ride along in
+  // project notes and task cards. Two layers, read-scope only — session,
+  // main-token, full-token and Telegram auth are untouched:
+  //  1. Gate: sensitive/bulk GETs return 403 read_token_scope.
+  //  2. Redact: every other JSON response has phone/pin/quote fields nulled
+  //     and ## People / ## Location note sections + maps URLs + phone-like
+  //     numbers scrubbed from note bodies/snippets.
+  const READ_GATED = new Set([
+    "/migration/export", "/export.json", "/vault-sync/list", "/vault-sync/file",
+    "/health", "/habits", "/calendar.ics", "/captures",
+    "/notifications", "/notifications/schedule", "/notifications/vapid",
+    "/antipro", "/shield/status",
+  ]);
+  const READ_GATED_RE = [
+    /^\/projects\/[^/]+\/(people|location|work-info|visits)(\/.*)?$/,
+    /^\/notes\/[^/]+\/ink(\/.*)?$/,
+    /^\/tasks\/[^/]+\/plan$/,
+  ];
+  const scrubText = (text: string): string => {
+    // Drop ## People / ## Location sections (until the next heading).
+    const lines = text.split("\n");
+    const out: string[] = [];
+    let skipping = false;
+    for (const line of lines) {
+      const heading = line.match(/^(#{1,6})\s+(?:📍\s*)?(People|Locations?)\b/i);
+      if (heading) { skipping = true; out.push(line, "_Hidden from read-only tokens._"); continue; }
+      if (skipping && /^#{1,6}\s+/.test(line)) skipping = false;
+      if (!skipping) out.push(line);
+    }
+    return out.join("\n")
+      .replace(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/gi, "[hidden location]")
+      .replace(/-?\d{1,3}\.\d{5,}\s*,\s*-?\d{1,3}\.\d{5,}/g, "[hidden location]")
+      .replace(/\+?\d[\d\s-]{7,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[hidden phone]" : m));
+  };
+  const NULL_KEYS = new Set(["inquiryPhone", "inquiryLocation", "inquiryLocationUrl", "phone", "locationLabel", "locationUrl", "quoteNo"]);
+  const redactForRead = (value: unknown, path: string, key = ""): unknown => {
+    if (Array.isArray(value)) return value.map((v) => redactForRead(v, path));
+    if (!value || typeof value !== "object") return value;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (NULL_KEYS.has(k)) out[k] = null;
+      else if (k === "location") out[k] = v && typeof v === "object" ? { label: null, url: null } : null;
+      else if (k === "habits" || k === "backups") out[k] = [];
+      else if (k === "transcript") out[k] = "[hidden from read-only tokens]";
+      else if (["content", "snippet", "rawLine", "title", "text", "body", "inquiryAnswer"].includes(k) && typeof v === "string") out[k] = scrubText(v);
+      else if (path === "/prefs" && k === "name") out[k] = "";
+      else if (path === "/settings" && k === "value" && (value as { key?: string }).key === "name") out[k] = "";
+      else out[k] = redactForRead(v, path, k);
+    }
+    return out;
+  };
+  const isReadScoped = (req: FastifyRequest) => req.authKind === "scoped" && req.tokenScope === "read";
+  const apiPath = (req: FastifyRequest) => req.url.split("?")[0]!.replace(/^\/api(?=\/)/, "");
+
   await app.register(async (api) => {
+    api.addHook("onSend", async (req, reply, payload) => {
+      if (!isReadScoped(req) || typeof payload !== "string") return payload;
+      if (!String(reply.getHeader("content-type") ?? "").includes("application/json")) return payload;
+      try {
+        const redacted = JSON.stringify(redactForRead(JSON.parse(payload), apiPath(req)));
+        reply.removeHeader("content-length");
+        return redacted;
+      } catch {
+        return payload;
+      }
+    });
     api.addHook("onRequest", async (req, reply) => {
       if (authOpen()) {
         req.authKind = "open";
@@ -397,6 +464,15 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
           // Read-only tokens can never write, whatever the route.
           if (scoped.scope === "read" && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
             return reply.status(403).send({ error: "read_only_token", message: "This API token is read-only, so it can't make changes." });
+          }
+          // Read tokens read tasks/notes/projects (redacted, see onSend);
+          // bulk exports, vault download, health/habits, contacts, exact
+          // pins and visit files need a full token or a signed-in session.
+          if (scoped.scope === "read") {
+            const path = apiPath(req);
+            if (READ_GATED.has(path) || READ_GATED_RE.some((re) => re.test(path))) {
+              return reply.status(403).send({ error: "read_token_scope", message: "This read-only token can't access exports, health, contacts or exact locations. Use a full token or sign in as yourself for that." });
+            }
           }
           return;
         }
@@ -439,6 +515,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         createdAt: t.created_at,
         lastUsedAt: t.last_used_at,
         revokedAt: t.revoked_at,
+        expiresAt: t.expires_at,
       })),
     });
 
@@ -478,15 +555,28 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const denied = requireAdmin(req, reply);
       if (denied) return denied;
       const body = z
-        .object({ name: z.string().trim().min(1).max(60), scope: z.enum(["read", "full"]) })
+        .object({
+          name: z.string().trim().min(1).max(60),
+          scope: z.enum(["read", "full"]),
+          // Optional expiry: days from now (UI) or an explicit future instant.
+          expiresInDays: z.number().int().min(1).max(3650).optional(),
+          expiresAt: z.string().datetime({ offset: true }).optional(),
+        })
         .parse(req.body);
-      const { row, token } = createToken(db, body.name, body.scope);
+      if (body.expiresAt && body.expiresInDays)
+        return reply.status(400).send({ error: "validation", message: "Give expiresAt or expiresInDays, not both." });
+      const expiresAt = body.expiresAt ? new Date(body.expiresAt).toISOString()
+        : body.expiresInDays ? new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString() : null;
+      if (expiresAt && Date.parse(expiresAt) <= Date.now())
+        return reply.status(400).send({ error: "validation", message: "Token expiry must be in the future." });
+      const { row, token } = createToken(db, body.name, body.scope, expiresAt);
       return reply.status(201).send({
         token, // shown once; only its sha256 is stored
         id: row.id,
         name: row.name,
         scope: row.scope,
         createdAt: row.created_at,
+        expiresAt: row.expires_at,
         ...accountView(req),
       });
     });

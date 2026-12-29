@@ -665,7 +665,7 @@ describe("standalone project areas (Personal/Work)", () => {
     expect(after.filter((p: any) => p.area === "work").map((p: any) => p.slug)).toEqual(workBefore);
   });
 
-  it("snapshot merge: newer move wins, legacy/tie/no-timestamp never resets, people/location not unioned", async () => {
+  it("snapshot merge: newer move wins, legacy/tie/no-timestamp never resets, people/location unioned", async () => {
     await engine.localReq("PUT", "/projects/area-harbor/area", { area: "personal" });
     const remote = engine.snapshot();
     const rp = remote.projects.find((p: any) => p.slug === "area-harbor");
@@ -692,9 +692,9 @@ describe("standalone project areas (Personal/Work)", () => {
     up.area = "work"; delete up.areaUpdatedAt;
     sync.mergeSnapshot(unstamped);
     expect(proj("area-harbor").area).toBe("personal");
-    // Newer remote move wins. People/location are NOT unioned in this
-    // packet (no deletion tombstones for them, so union would resurrect
-    // a deleted person / cleared location from the other device).
+    // Newer remote move wins. People/location union (P0-3): a remote-only
+    // person and a location set on the other device adopt here; absence
+    // still never deletes/clears (see sync-merge.test.ts).
     const peopleBefore = (proj("area-harbor").people ?? []).map((x: any) => x.id);
     const locationBefore = proj("area-harbor").location;
     const newer = engine.snapshot();
@@ -704,8 +704,9 @@ describe("standalone project areas (Personal/Work)", () => {
     np.location = { label: "Site gate", url: "https://maps.app.goo.gl/example" };
     sync.mergeSnapshot(newer);
     expect(proj("area-harbor").area).toBe("work");
-    expect((proj("area-harbor").people ?? []).map((x: any) => x.id)).toEqual(peopleBefore);
-    expect(proj("area-harbor").location).toEqual(locationBefore);
+    expect((proj("area-harbor").people ?? []).map((x: any) => x.id)).toEqual([...peopleBefore, "person-remote1"]);
+    expect(locationBefore).toBeTruthy();
+    expect(proj("area-harbor").location).toEqual({ label: "Site gate", url: "https://maps.app.goo.gl/example" });
   });
 
   it("legacy state without area auto-sorts on load, stored choice kept", async () => {
@@ -746,5 +747,62 @@ describe("standalone project work info", () => {
     expect(await engine.localReq("GET", "/projects/work-info-site/work-info")).toEqual({ workType: null, quoteNo: null });
     await engine.localReq("POST", "/projects", { name: "Home Info", area: "personal" });
     await expect(engine.localReq("PUT", "/projects/home-info/work-info", { workType: "CCTV" })).rejects.toThrow(/HTTP 400/);
+  });
+});
+
+describe("standalone merge stamps (engine side of snapshot merge)", () => {
+  it("stamps title/location/people/habit/qada/settings/prefs and tombstones person deletes", async () => {
+    await engine.localReq("POST", "/projects", { name: "Stamp Site", area: "work" });
+    const proj = () => engine.snapshot().projects.find((p: any) => p.slug === "stamp-site");
+    expect(proj().titleUpdatedAt).toBeTruthy();
+    expect(proj().locationUpdatedAt).toBeNull(); // empty location carries no stamp
+
+    await engine.localReq("PUT", "/projects/stamp-site/location", { label: "Gate B", url: null });
+    const locStamp = proj().locationUpdatedAt;
+    expect(locStamp).toBeTruthy();
+    await engine.localReq("PUT", "/projects/stamp-site/location", { label: null, url: null }); // explicit clear
+    expect(proj().location).toEqual({ label: null, url: null });
+    expect(proj().locationUpdatedAt >= locStamp).toBe(true);
+
+    const person = await engine.localReq("POST", "/projects/stamp-site/people", { name: "Stamp Person", phone: "+966500000009" });
+    expect(person.updatedAt).toBeTruthy();
+    const patched = await engine.localReq("PATCH", `/projects/stamp-site/people/${person.id}`, { role: "Tech" });
+    expect(patched.updatedAt >= person.updatedAt).toBe(true);
+    await engine.localReq("DELETE", `/projects/stamp-site/people/${person.id}`);
+    expect(engine.snapshot().tombstones).toContainEqual(
+      expect.objectContaining({ kind: "person", id: person.id }));
+
+    await engine.localReq("POST", "/habits", { name: "Stamp habit" });
+    const habit = () => engine.snapshot().habits.find((h: any) => h.name === "Stamp habit");
+    expect(habit().updatedAt).toBeTruthy();
+    expect(habit().qadaUpdatedAt).toBeNull();
+    await engine.localReq("PUT", `/habits/${habit().id}`, { name: "Stamp habit", config: { dailyTarget: 3 } });
+    expect(habit().updatedAt).toBeTruthy();
+    await engine.localReq("POST", `/habits/${habit().id}/qada/clear`, { prayer: "fajr" });
+    expect(habit().qadaCleared.fajr).toBe(1);
+    expect(habit().qadaUpdatedAt).toBeTruthy();
+
+    await engine.localReq("PUT", "/settings", { values: { NAME: "Stamp Name", QUIET_HOURS: "22:00-06:00" } });
+    let st = engine.snapshot();
+    expect(st.settingsFieldUpdatedAt.NAME).toBeTruthy();
+    expect(st.settingsFieldUpdatedAt.QUIET_HOURS).toBeTruthy();
+    expect(st.prefsFieldUpdatedAt.name).toBeTruthy();
+    expect(st.prefs.name).toBe("Stamp Name");
+    await engine.localReq("POST", "/reminders/pause", { minutes: 30 });
+    st = engine.snapshot();
+    expect(st.prefs.pausedUntil).toBeTruthy();
+    expect(st.prefsFieldUpdatedAt.pausedUntil).toBeTruthy();
+    await engine.localReq("POST", "/reminders/pause", { minutes: 0 });
+
+    // Anchors/stamps survive a reload (normalizeState preserves them).
+    const live = engine.load();
+    live.mergeAnchors = { "prefs:theme": "dark" };
+    live.mergeAnchorAt = { "prefs:theme": "2026-12-28T00:00:00.000Z" };
+    engine.save();
+    const reloaded = engine.reloadState();
+    expect(reloaded.mergeAnchors["prefs:theme"]).toBe("dark");
+    expect(reloaded.mergeAnchorAt["prefs:theme"]).toBe("2026-12-28T00:00:00.000Z");
+    expect(reloaded.settingsFieldUpdatedAt.NAME).toBeTruthy();
+    expect(reloaded.prefsFieldUpdatedAt.pausedUntil).toBeTruthy();
   });
 });

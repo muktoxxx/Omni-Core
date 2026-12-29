@@ -64,7 +64,7 @@ export interface TodayBoard {
 
 export type ProjectArea = "work" | "personal";
 export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
-export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null }
+export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null; /** Last explicit edit (standalone snapshot merge stamp); absent on legacy/server records. */ updatedAt?: string | null }
 export interface ProjectLocation { label: string | null; url: string | null }
 export interface ProjectWorkInfo { workType: string | null; quoteNo: string | null }
 export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[]; location?: ProjectLocation; workInfo?: ProjectWorkInfo }

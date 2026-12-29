@@ -9,6 +9,23 @@ Auth: username/password session cookie, main `API_TOKEN` bearer (full), or a sco
 token bearer (`read` = GET/HEAD only, enforced before routing; `full` = read+write).
 Scoped tokens cannot call `/api/account*` and cannot mint a session via `/api/session`.
 Passwords are scrypt-hashed; scoped tokens are stored as sha256 and shown once.
+A scoped token may carry an expiry (`expiresInDays` or `expiresAt` at creation,
+not both; `expiresAt` is an ISO instant, offset forms like `+03:00` accepted and
+stored as UTC). Expiry is set at creation only — revoke and recreate to change
+it. An expired token is rejected exactly like a revoked one (`401`), and counts
+toward the AuthGate throttle like any bad token. Downgrading to a build without
+expiry support leaves the column in place but stops enforcing it, so an expired
+token would work again until you upgrade or revoke it.
+**Read-token minimisation:** a `read` token reads tasks, notes and projects with
+structured phone numbers, exact location pins/URLs, Quote No and your name redacted
+(freeform phone-like numbers in note text are scrubbed when they look like
+numbers; oddly formatted ones can survive), and
+`## People` / `## Location` note sections scrubbed. Bulk/sensitive reads return
+`403 read_token_scope`: `/api/migration/export`, `/api/export.json`,
+`/api/vault-sync/*`, `/api/health`, `/api/habits`, `/api/calendar.ics`,
+`/api/captures`, notification/shield endpoints, project
+`people|location|work-info|visits`, note ink and task plans. Use a `full` token
+or a signed-in session for those (standalone migration/sync needs full).
 Login attempts (password and token) share the AuthGate throttle (per-IP + global budget).
 
 
@@ -17,9 +34,9 @@ Login attempts (password and token) share the AuthGate throttle (per-IP + global
 | POST | `/api/session` · `/api/session/telegram` · `/api/logout`, GET `/api/me` | `{token}` (main token only) / `{initData}` → session cookie; `/me` also reports `hasUser` |
 | POST | `/api/session/password` | `{username, password}` → session cookie + `sessionToken` (Android bearer); unknown user = wrong password (same body/timing) |
 | POST | `/api/setup/user` | first account only: `{username, password, token}` — main token required unless open loopback install; 409 once a user exists |
-| GET | `/api/account` | `{username, hasUser, mainTokenSource, tokens[]}` (no plaintext; session/main-token only) |
+| GET | `/api/account` | `{username, hasUser, mainTokenSource, tokens[]}` incl. `expiresAt` (no plaintext; session/main-token only) |
 | POST | `/api/account/user` · `/api/account/password` | create first user (signed in) · change password `{currentPassword, newPassword}` (kills other sessions) |
-| POST/DELETE | `/api/account/tokens`, `/api/account/tokens/:id` | create named scoped token `{name, scope: read\|full}` (plaintext once) · revoke |
+| POST/DELETE | `/api/account/tokens`, `/api/account/tokens/:id` | create named scoped token `{name, scope: read\|full, expiresInDays?, expiresAt?}` (plaintext once; expiry must be future) · revoke |
 | POST | `/api/account/rotate-main-token` | new main token (once), old invalid immediately, written to `data/api-token`; `envOverride: true` warns `.env` API_TOKEN must be removed |
 | GET | `/api/today/board`, `/api/upcoming?days=`, `/api/inbox`, `/api/board`, `/api/search?q=` | UI views |
 | GET | `/api/tasks/:id/detail` | task + subtasks, remarks, nudge history, source line |

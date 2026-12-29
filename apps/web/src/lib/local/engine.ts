@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -68,8 +68,14 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string }
-export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string }
+export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; titleUpdatedAt?: string | null; locationUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string;
+  /** Unknown/freeform project-note Markdown (preamble, unknown sections,
+   * stray lines in managed sections) preserved verbatim and re-emitted by
+   * vaultFiles() so a standalone export never silently drops note text. */
+  noteExtra?: string | null;
+  /** Unknown frontmatter entries (verbatim lines) preserved the same way. */
+  noteFrontmatterExtra?: string[] }
+export interface LocalHabit { id: string; name: string; template: HabitTemplate | null; config: HabitConfig; days: Record<string, number>; prayers: Record<string, Partial<Record<PrayerKey, boolean>>>; qadaCleared: Partial<Record<PrayerKey, number>>; createdAt: string; updatedAt?: string | null; qadaUpdatedAt?: string | null }
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
   tasks: LocalTask[]; notes: LocalNote[]; projects: LocalProject[]; habits: LocalHabit[];
@@ -92,8 +98,18 @@ export interface LocalState {
   tombstones: Tombstone[];
   /** Manual list order per scope (board/today/upcoming/agenda/focus/inbox). */
   orders?: Record<string, string[]>;
+  /** Preserved freeform Markdown for managed vault files with no project
+   * record to hold it (currently inbox.md), re-emitted by vaultFiles(). */
+  vaultExtra?: Record<string, string>;
+  /** Snapshot-merge anchors/stamps (sync.ts): last-merged value per field
+   * plus per-key prefs/settings edit stamps, so a stale snapshot can
+   * never revert a local edit and an explicit clear can travel. */
+  mergeAnchors?: Record<string, unknown>;
+  mergeAnchorAt?: Record<string, string>;
+  prefsFieldUpdatedAt?: Record<string, string>;
+  settingsFieldUpdatedAt?: Record<string, string>;
 }
-export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
+export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit" | "person" | "health"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
 
 const TEMPLATE_DEFAULTS: Record<HabitTemplate, { name: string; config: HabitConfig }> = {
   prayer: { name: "Prayer", config: { unit: "prayers", dailyTarget: 5, method: "umm-al-qura", asrSchool: "shafii", adhanTone: true } },
@@ -118,6 +134,7 @@ function fresh(): LocalState {
     sync: { drive: { lastSyncAt: null, lastError: null, fileId: null, remoteUpdatedAt: null }, server: { lastSyncAt: null, lastError: null, hashes: {} } },
     ai: { baseUrl: "", model: "", apiKey: "" },
     ink: {}, attachments: {}, tombstones: [],
+    mergeAnchors: {}, mergeAnchorAt: {}, prefsFieldUpdatedAt: {}, settingsFieldUpdatedAt: {},
   };
 }
 /** Where a corrupt state document is quarantined (raw, latest only) instead of silently dropped. */
@@ -146,6 +163,15 @@ function normalizeState(raw: unknown): LocalState | null {
     if (!Array.isArray(s[k])) (s as unknown as Record<string, unknown>)[k] = [];
   for (const k of ["plans", "captures", "ink", "attachments"] as const)
     if (!isObj(s[k])) (s as unknown as Record<string, unknown>)[k] = {};
+  // Merge anchors/stamps survive a reload/restore; junk shapes reset to
+  // empty rather than poisoning the next snapshot merge.
+  if (!isObj(s.mergeAnchors)) s.mergeAnchors = {};
+  for (const k of ["mergeAnchorAt", "prefsFieldUpdatedAt", "settingsFieldUpdatedAt"] as const) {
+    if (!isObj(s[k])) s[k] = {};
+    for (const [key, v] of Object.entries(s[k]!)) if (typeof v !== "string" || !v) delete s[k]![key];
+  }
+  if (!isObj(s.vaultExtra)) s.vaultExtra = {};
+  for (const [k, v] of Object.entries(s.vaultExtra)) if (typeof v !== "string" || !v.trim()) delete s.vaultExtra[k];
   for (const proj of s.projects) {
     // Pre-0.9.21 state has no area: auto-sort once by name. A stored valid
     // area (including Work for a CCNA project the user moved) is kept.
@@ -154,14 +180,24 @@ function normalizeState(raw: unknown): LocalState | null {
     if (typeof proj.workType !== "string") proj.workType = null;
     if (typeof proj.quoteNo !== "string") proj.quoteNo = null;
     if (typeof proj.workInfoUpdatedAt !== "string") proj.workInfoUpdatedAt = null;
+    if (typeof proj.titleUpdatedAt !== "string") proj.titleUpdatedAt = null;
+    if (typeof proj.locationUpdatedAt !== "string") proj.locationUpdatedAt = null;
     if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
+    if (typeof proj.noteExtra !== "string" || !proj.noteExtra.trim()) proj.noteExtra = null;
+    if (!Array.isArray(proj.noteFrontmatterExtra)) proj.noteFrontmatterExtra = [];
+    proj.noteFrontmatterExtra = proj.noteFrontmatterExtra.filter((x) => typeof x === "string" && x.trim());
     if (!proj.location || typeof proj.location !== "object") proj.location = { label: null, url: null };
     // Location belongs to the project: move legacy person locations there, strip from people.
     for (const person of proj.people as (ProjectPerson & { location?: string | null })[]) {
       if (person.location) absorbLocation(proj, [person.location]);
       delete person.location;
+      if (typeof person.updatedAt !== "string") person.updatedAt = null;
     }
     absorbLocation(proj, []); // promote a bare URL merged into the label, so cards show Open in Maps
+  }
+  for (const habit of s.habits) {
+    if (typeof habit.updatedAt !== "string") habit.updatedAt = null;
+    if (typeof habit.qadaUpdatedAt !== "string") habit.qadaUpdatedAt = null;
   }
   // Legacy per-inquiry contact fields move into project info (people).
   for (const task of s.tasks) {
@@ -309,12 +345,13 @@ export function parseTaskText(text: string): Parsed & { cleanTitle: string } {
   return { title: cleanTitle, cleanTitle, priority, dueDate, dueTime, recurrence, project, projectTitle, tags };
 }
 
-function ensureProject(titleOrSlug: string, area?: ProjectArea): LocalProject {
-  const st = load(); const slug = slugify(titleOrSlug);
+function ensureProject(titleOrSlug: string, area?: ProjectArea, slugOverride?: string): LocalProject {
+  const st = load(); const slug = slugOverride || slugify(titleOrSlug);
   let p = st.projects.find((x) => x.slug === slug);
   // Default Work: quick-add #project/… creation lands in Work (disclosed
   // in the Add sheet). Explicit create/import/plan paths pass an area.
-  if (!p) { p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: new Date().toISOString() }; st.projects.push(p); }
+  if (!p) { const now = new Date().toISOString();
+    p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, titleUpdatedAt: now, locationUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: now }; st.projects.push(p); }
   return p;
 }
 /* Project location merge (server parity): every distinct legacy value
@@ -378,24 +415,147 @@ function noteDetail(n: LocalNote) {
   return { ...noteItem(n), content: n.content, checksum: checksum(n.content), frontmatter: {}, backlinks, outgoing,
     tasks: st.tasks.filter((t) => t.noteId === n.id).map(card) };
 }
-export function taskLine(t: LocalTask): string {
-  const box = t.status === "done" ? "x" : " ";
-  const bits = [`- [${box}] ${t.title}`];
-  if (t.priority) bits.push(`!p${t.priority}`);
+/* ---- vault round-trip (audit P0-1/P0-2) ----
+ * The Markdown line/section formats mirror the server (packages/core:
+ * markdown/tasks.ts, tasks/people.ts, tasks/ideas.ts, tasks/visits.ts) so a
+ * standalone export indexes identically on the server and in Obsidian:
+ * status chars [ ] [/] [!] [-] [x], #inquiry kind, indent = subtask parent,
+ * ## People/Location/Ideas/Visit reports canonical lines, area/work_type/
+ * quote_no frontmatter. Task fields Markdown cannot carry (progress,
+ * pinned, snooze, remarks, inquiry answer/person link, backlog vs ready,
+ * rollover, exact completion/creation times, ids) ride in one trailing
+ * HTML-comment sidecar per file — invisible in Obsidian reading view and
+ * ignored by the server indexer, read back on standalone import. Line
+ * fields always win over the sidecar, so a server/Obsidian edit to the
+ * visible line is never overridden by stale sidecar data. Unknown/freeform
+ * note text is preserved verbatim (LocalProject.noteExtra) and re-emitted. */
+const singleLine = (s: string) => s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+const STATUS_CHAR: Record<TaskStatus, string> = { backlog: " ", ready: " ", in_progress: "/", blocked: "!", done: "x", cancelled: "-" };
+const statusFromChar = (ch: string): TaskStatus =>
+  ch === " " ? "ready" : ch === "/" ? "in_progress" : ch === "!" ? "blocked" : ch === "-" ? "cancelled" : "done";
+const TASK_LINE_RE = /^(\s*)([-*+]|\d+[.)])\s+\[(.)\]\s+(.*)$/;
+const FENCE_RE = /^\s*(```|~~~)/;
+const indentWidth = (ws: string) => [...ws].reduce((w, c) => w + (c === "\t" ? 4 : 1), 0);
+
+export function taskLine(t: LocalTask, indent = ""): string {
+  const bits = [`${indent}- [${STATUS_CHAR[t.status] ?? " "}] ${singleLine(t.title) || "(untitled)"}`];
+  if (t.priority >= 1 && t.priority <= 4) bits.push(`!p${t.priority}`);
+  if (t.recurrence) bits.push(`🔁 ${singleLine(t.recurrence)}`);
   if (t.dueDate) bits.push(`📅 ${t.dueDate}${t.dueTime ? " " + t.dueTime : ""}`);
-  if (t.recurrence) bits.push(`🔁 ${t.recurrence}`);
-  for (const tag of t.tags) bits.push(`#${tag}`);
-  if (t.kind === "inquiry" && !t.tags.includes("inquiry")) bits.push("#inquiry");
-  if (t.completedAt) bits.push(`✅ ${t.completedAt.slice(0, 10)}`);
-  bits.push(`^${t.anchor}`);
+  if (t.status === "done" && t.completedAt) bits.push(`✅ ${t.completedAt.slice(0, 10)}`);
+  const tags = [...new Set(t.tags.filter((x) => x && !x.startsWith("project/")))];
+  if (t.kind === "inquiry" && !tags.includes("inquiry")) tags.push("inquiry");
+  for (const tag of tags) bits.push(`#${singleLine(tag).replace(/\s/g, "-")}`);
+  if (t.anchor) bits.push(`^${t.anchor}`);
   return bits.join(" ");
 }
+/** Parents before children, children indented under them; orphans/cycles top-level. */
+function orderedTaskLines(tasks: LocalTask[]): { task: LocalTask; line: string; parentInFile: boolean }[] {
+  const ids = new Set(tasks.map((t) => t.id));
+  const kids = new Map<string, LocalTask[]>();
+  for (const t of tasks) if (t.parentTaskId && ids.has(t.parentTaskId) && t.parentTaskId !== t.id)
+    kids.set(t.parentTaskId, [...(kids.get(t.parentTaskId) ?? []), t]);
+  const out: { task: LocalTask; line: string; parentInFile: boolean }[] = [];
+  const seen = new Set<string>();
+  const walk = (t: LocalTask, depth: number, parentInFile: boolean) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push({ task: t, line: taskLine(t, "  ".repeat(depth)), parentInFile });
+    for (const k of kids.get(t.id) ?? []) walk(k, depth + 1, true);
+  };
+  for (const t of tasks) if (!t.parentTaskId || !ids.has(t.parentTaskId)) walk(t, 0, false);
+  for (const t of tasks) walk(t, 0, false); // cycle leftovers
+  return out;
+}
+interface TaskSidecar { [anchor: string]: Record<string, unknown> }
+function taskSidecar(entries: { task: LocalTask; parentInFile: boolean }[], project?: LocalProject): string {
+  if (!entries.length && !project) return "";
+  const tasks: TaskSidecar = {};
+  for (const { task: t, parentInFile } of entries) {
+    if (!t.anchor) continue;
+    const e: Record<string, unknown> = { id: t.id, createdAt: t.createdAt };
+    if (t.status === "backlog") e.status = "backlog"; // [ ] cannot tell backlog from ready
+    if (t.progress !== (t.status === "done" ? 100 : 0)) e.progress = t.progress;
+    if (t.pinned) e.pinned = true;
+    if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
+    if (t.rolloverCount) e.rolloverCount = t.rolloverCount;
+    if (t.remarks.length) e.remarks = t.remarks;
+    if (t.inquiryPersonId) e.inquiryPersonId = t.inquiryPersonId;
+    if (t.inquiryAnswer) e.inquiryAnswer = t.inquiryAnswer;
+    if (t.inquiryAnsweredAt) e.inquiryAnsweredAt = t.inquiryAnsweredAt;
+    for (const k of ["inquiryContact", "inquiryRole", "inquiryPhone", "inquiryLocation", "inquiryLocationUrl"] as const)
+      if (t[k]) e[k] = t[k];
+    if (t.parentTaskId && !parentInFile) {
+      const parent = load().tasks.find((x) => x.id === t.parentTaskId);
+      if (parent?.anchor) e.parentAnchor = parent.anchor;
+    }
+    if (t.status === "done" && t.completedAt) e.completedAt = t.completedAt;
+    const projectTags = t.tags.filter((x) => x.startsWith("project/"));
+    if (projectTags.length) e.projectTags = projectTags;
+    tasks[t.anchor] = e;
+  }
+  const data: Record<string, unknown> = { v: 1, tasks };
+  if (project) data.project = { id: project.id, createdAt: project.createdAt,
+    ...(project.areaUpdatedAt ? { areaUpdatedAt: project.areaUpdatedAt } : {}),
+    ...(project.workInfoUpdatedAt ? { workInfoUpdatedAt: project.workInfoUpdatedAt } : {}),
+    ...(project.titleUpdatedAt ? { titleUpdatedAt: project.titleUpdatedAt } : {}),
+    ...(project.locationUpdatedAt ? { locationUpdatedAt: project.locationUpdatedAt } : {}),
+    ...(project.people.some((x) => x.updatedAt)
+      ? { peopleUpdatedAt: Object.fromEntries(project.people.filter((x) => x.updatedAt).map((x) => [x.id, x.updatedAt])) } : {}) };
+  // Escape "<" so remark/answer text can never close the HTML comment.
+  return `<!-- omnicore:task-data ${JSON.stringify(data).replace(/</g, "\\u003c")} -->`;
+}
+const SIDECAR_RE = /<!--\s*omnicore:task-data\s+(\{.*\})\s*-->/;
+function parseSidecar(content: string): { tasks: TaskSidecar; project?: Record<string, unknown> } | null {
+  const line = content.split("\n").find((l) => l.includes("omnicore:task-data"));
+  const m = line?.match(SIDECAR_RE);
+  if (!m) return null;
+  try {
+    const data = JSON.parse(m[1]!) as { v?: unknown; tasks?: unknown; project?: unknown };
+    // Unknown sidecar version: ignore the sidecar (visible line fields
+    // still import) rather than misreading a future format as v1.
+    if (data.v !== 1) return null;
+    return { tasks: isObj(data.tasks) ? data.tasks as TaskSidecar : {},
+      project: isObj(data.project) ? data.project : undefined };
+  } catch { return null; }
+}
+const renderPersonLine = (x: ProjectPerson) =>
+  `- **${singleLine(x.name)}**${x.role ? ` (${singleLine(x.role)})` : ""}${x.phone ? ` · 📞 ${singleLine(x.phone)}` : ""} ^${x.id}`;
+const renderIdeaLine = (i: ProjectIdea) => {
+  const parts = ["-"];
+  if (i.pinned) parts.push("📌");
+  if (i.topic) parts.push(`[${singleLine(i.topic).replace(/[[\]]/g, "")}]`);
+  const text = singleLine(i.text);
+  parts.push(text.startsWith("[") ? `\\${text}` : text);
+  if (i.created) parts.push(`➕ ${i.created}`);
+  parts.push(`^${i.id}`);
+  return parts.join(" ");
+};
+const renderVisitBlock = (v: ProjectVisit) => {
+  const lines = [`### ${v.date} — ${singleLine(v.site)} ^${v.id}`];
+  if (v.who) lines.push(`- Who: ${singleLine(v.who)}`);
+  if (v.purpose) lines.push(`- Purpose: ${singleLine(v.purpose)}`);
+  if (v.comments) lines.push(`- Comments: ${v.comments.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).join(" ↩ ")}`);
+  if (v.followUp) lines.push(`- Follow-up: ${singleLine(v.followUp)}${v.followUpDue ? ` (due ${v.followUpDue})` : ""}`);
+  if (v.followUpTaskAnchor) lines.push(`- Follow-up task: ^${v.followUpTaskAnchor}`);
+  if (v.attachments.length)
+    lines.push(`- Attachments: ${v.attachments.map((a) => /\.(png|jpe?g|gif|webp)$/i.test(a) ? `![[${a}]]` : `[[${a}]]`).join(" ")}`);
+  return lines.join("\n");
+};
 /** Obsidian-compatible Markdown files for the whole local vault. */
 export function vaultFiles(): { path: string; content: string }[] {
   const st = load(); const files: { path: string; content: string }[] = [];
+  // Anchor is task identity in the vault; assign one to any task missing
+  // it so export -> import merges instead of duplicating.
+  let anchored = false;
+  for (const t of st.tasks) if (!t.anchor) { t.anchor = "oc-" + uid().slice(0, 8); anchored = true; }
+  if (anchored) save();
   for (const p of st.projects) {
-    const tasks = st.tasks.filter((t) => t.projectId === p.id);
-    let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\n${p.workType ? `work_type: ${JSON.stringify(p.workType)}\n` : ""}${p.quoteNo ? `quote_no: ${JSON.stringify(p.quoteNo)}\n` : ""}tags: [project]\n---\n\n# ${p.title}\n\n## Tasks\n${tasks.map(taskLine).join("\n")}\n`;
+    const ordered = orderedTaskLines(st.tasks.filter((t) => t.projectId === p.id));
+    const fmExtra = (p.noteFrontmatterExtra ?? []).filter((x) => x.trim());
+    let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\n${p.workType ? `work_type: ${JSON.stringify(p.workType)}\n` : ""}${p.quoteNo ? `quote_no: ${JSON.stringify(p.quoteNo)}\n` : ""}${fmExtra.length ? fmExtra.join("\n") + "\n" : ""}${fmExtra.some((x) => /^tags\s*:/i.test(x)) ? "" : "tags: [project]\n"}---\n\n# ${singleLine(p.title)}\n`;
+    if (p.noteExtra?.trim()) c += `\n${p.noteExtra.trim()}\n`;
+    c += `\n## Tasks\n${ordered.map((x) => x.line).join("\n")}${ordered.length ? "\n" : ""}`;
     if (p.location?.label || p.location?.url) {
       const parts = (p.location.label ?? "").split(" · ").filter(Boolean);
       const labels = parts.filter((x) => !cleanLocUrl(x));
@@ -404,14 +564,47 @@ export function vaultFiles(): { path: string; content: string }[] {
       else if (labels.length) c += `- ${labels.join(" · ")}\n`;
       for (const u of parts.filter((x) => cleanLocUrl(x))) c += `- ${u}\n`;
     }
-    if (p.people?.length) c += `\n## People\n${p.people.map((x) => `- **${x.name}**${x.role ? ` (${x.role})` : ""}${x.phone ? ` · 📞 ${x.phone}` : ""} ^${x.id}`).join("\n")}\n`;
-    if (p.ideas.length) c += `\n## Ideas\n${p.ideas.map((i) => `- ${i.topic ? `[${i.topic}] ` : ""}${i.text}${i.pinned ? " 📌" : ""}`).join("\n")}\n`;
-    if (p.visits.length) c += `\n## Visit reports\n${p.visits.map((v) => `- ${v.date} · ${v.site}${v.comments ? " — " + v.comments : ""}${v.followUp ? ` (follow-up: ${v.followUp}${v.followUpDue ? " by " + v.followUpDue : ""})` : ""}`).join("\n")}\n`;
+    if (p.people?.length) c += `\n## People\n${p.people.map(renderPersonLine).join("\n")}\n`;
+    if (p.ideas.length) c += `\n## Ideas\n${p.ideas.map(renderIdeaLine).join("\n")}\n`;
+    if (p.visits.length) c += `\n## Visit reports\n${p.visits.map(renderVisitBlock).join("\n\n")}\n`;
+    const sidecar = taskSidecar(ordered, p);
+    if (sidecar) c += `\n${sidecar}\n`;
     files.push({ path: `projects/${p.slug}.md`, content: c });
   }
-  const inbox = st.tasks.filter((t) => !t.projectId);
-  if (inbox.length) files.push({ path: "inbox.md", content: `# Inbox\n\n${inbox.map(taskLine).join("\n")}\n` });
-  for (const n of st.notes) files.push({ path: n.path, content: n.content });
+  const inbox = orderedTaskLines(st.tasks.filter((t) => !t.projectId && !t.noteId));
+  const inboxExtra = st.vaultExtra?.["inbox.md"]?.trim();
+  if (inbox.length || inboxExtra) {
+    let c = `# Inbox\n`;
+    if (inboxExtra) c += `\n${inboxExtra}\n`;
+    if (inbox.length) c += `\n${inbox.map((x) => x.line).join("\n")}\n`;
+    const sidecar = taskSidecar(inbox);
+    if (sidecar) c += `\n${sidecar}\n`;
+    files.push({ path: "inbox.md", content: c });
+  }
+  for (const n of st.notes) {
+    if (n.path === "inbox.md") continue; // managed above, never a duplicate file
+    // Patch this note's task lines from current task state (status/title
+    // edits made in the app), leaving every other byte of the note alone.
+    const noteTasks = st.tasks.filter((t) => t.noteId === n.id && t.anchor);
+    let content = n.content;
+    if (noteTasks.length) {
+      const byAnchor = new Map(noteTasks.map((t) => [t.anchor!, t]));
+      content = content.split("\n").flatMap((line) => {
+        const m = line.match(TASK_LINE_RE);
+        const anchor = m?.[4]!.match(/\s\^([A-Za-z0-9-]+)\s*$/)?.[1];
+        if (anchor && tombstoneFor("task", { anchor })) return []; // deleted here: don't re-emit
+        const t = anchor ? byAnchor.get(anchor) : undefined;
+        return [t ? taskLine(t, m![1]!) : line];
+      }).join("\n");
+      const missing = noteTasks.filter((t) => !content.includes(`^${t.anchor}`));
+      if (missing.length) content = `${content.replace(/\n+$/, "")}\n${missing.map((t) => taskLine(t)).join("\n")}\n`;
+      // Note lines keep their own indent, so parent links ride the sidecar.
+      const sidecar = taskSidecar(orderedTaskLines(noteTasks).map((x) => ({ ...x, parentInFile: false })));
+      if (sidecar && !SIDECAR_RE.test(content)) content = `${content.replace(/\n+$/, "")}\n\n${sidecar}\n`;
+      else if (sidecar) content = content.replace(SIDECAR_RE, sidecar);
+    }
+    files.push({ path: n.path, content });
+  }
   return files;
 }
 /** Keep a losing/diverged version as a plain note under notes/conflicts/ — never merged back into projects/tasks. Deduped by content. */
@@ -427,9 +620,252 @@ export function addConflictNote(sourcePath: string, content: string, label?: str
   return n;
 }
 const isConflictPath = (p: string) => p.startsWith("notes/conflicts/") || /\.conflict-[^/]+\.md$/.test(p);
-/** Import Markdown vault files (server migration / sync pull). Merges by anchor/path. Conflict copies import as notes only. */
+/* ---- vault import parsers (server-format parity, see vaultFiles) ---- */
+function fmParse(content: string): { values: Map<string, string>; extra: string[]; bodyStart: number } {
+  const lines = content.split("\n");
+  const values = new Map<string, string>(); const extra: string[] = [];
+  if (lines[0]?.trim() !== "---") return { values, extra, bodyStart: 0 };
+  const end = lines.findIndex((l, i) => i > 0 && (l.trim() === "---" || l.trim() === "..."));
+  if (end < 0) return { values, extra, bodyStart: 0 };
+  const managed = new Set(["project", "title", "area", "work_type", "quote_no"]);
+  let entry: string[] = []; let entryKey = "";
+  const flush = () => {
+    if (!entry.length) return;
+    const isDefaultTags = entryKey === "tags" && entry.length === 1 && /^tags:\s*\[project\]\s*$/i.test(entry[0]!);
+    if (!managed.has(entryKey) && !isDefaultTags) extra.push(...entry);
+    entry = []; entryKey = "";
+  };
+  for (let i = 1; i < end; i++) {
+    const line = lines[i]!;
+    const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (m && !/^\s/.test(line)) {
+      flush(); entry = [line]; entryKey = m[1]!.toLowerCase();
+      let v = m[2]!.trim();
+      if (v.startsWith('"')) { try { v = JSON.parse(v) as string; } catch { v = v.replace(/^"|"$/g, ""); } }
+      else v = v.replace(/^'|'$/g, "");
+      if (!values.has(entryKey)) values.set(entryKey, v);
+    } else if (entry.length) entry.push(line);
+    else if (line.trim()) extra.push(line);
+  }
+  flush();
+  return { values, extra, bodyStart: end + 1 };
+}
+const cleanField = (v: string | null | undefined, max: number): string | null => {
+  if (!v) return null;
+  const t = singleLine(v).replace(/[·*^]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return t || null;
+};
+function parsePersonLine(line: string): { person: ProjectPerson; legacyLocations: string[] } | null {
+  const m = line.match(/^\s*[-*+]\s+(.*\S)\s*$/);
+  if (!m || TASK_LINE_RE.test(line)) return null;
+  let rest = m[1]!.trim();
+  let id: string | null = null;
+  const anchor = rest.match(/\s\^(person-[a-z0-9]+)\s*$/i);
+  if (anchor) { id = anchor[1]!.toLowerCase(); rest = rest.slice(0, anchor.index).trim(); }
+  const segs = rest.split("·").map((x) => x.trim()).filter(Boolean);
+  const head = segs.shift() ?? "";
+  let phone: string | null = null; const legacyLocations: string[] = [];
+  for (const seg of segs) { // every segment counts — the phone is usually the first
+    if (seg.startsWith("📞")) phone = cleanField(seg.slice(2), 40);
+    else if (!phone && /^[+\d][\d\s-]{5,}$/.test(seg)) phone = cleanField(seg, 40);
+    else { const v = cleanField(seg.startsWith("📍") ? seg.slice(2) : seg, 200); if (v) legacyLocations.push(v); }
+  }
+  const rm = head.match(/^(.*?)\s*\(([^)]{1,60})\)\s*$/);
+  const name = cleanField((rm ? rm[1]! : head).replace(/\*\*/g, ""), 120);
+  if (!name) return null;
+  return { person: { id: id ?? `person-${sha256Hex(line.trim()).slice(0, 8)}`, name,
+    role: rm ? cleanField(rm[2], 60) : null, phone }, legacyLocations };
+}
+function parseIdeaLine(line: string): ProjectIdea | null {
+  const m = line.match(/^\s*[-*+]\s+(.*\S)\s*$/);
+  if (!m || TASK_LINE_RE.test(line)) return null;
+  let rest = m[1]!.trim();
+  let id: string | null = null;
+  const anchor = rest.match(/\s\^(idea-[a-z0-9]+)\s*$/i);
+  if (anchor) { id = anchor[1]!.toLowerCase(); rest = rest.slice(0, anchor.index).trim(); }
+  let created: string | null = null;
+  const cm = rest.match(/\s➕\s*(\d{4}-\d{2}-\d{2})\s*$/);
+  if (cm) { created = cm[1]!; rest = rest.slice(0, cm.index).trim(); }
+  let pinned = false;
+  if (rest.startsWith("📌")) { pinned = true; rest = rest.slice(2).trim(); }
+  if (rest.endsWith("📌")) { pinned = true; rest = rest.slice(0, -2).trim(); } // pre-round-trip standalone format
+  let topic: string | null = null;
+  const escaped = rest.startsWith("\\[");
+  if (escaped) rest = rest.slice(1);
+  const tm = escaped ? null : rest.match(/^\[([^\]]{1,60})\]\s+(.+)$/);
+  if (tm) { topic = tm[1]!.trim(); rest = tm[2]!.trim(); }
+  const text = singleLine(rest);
+  if (!text) return null;
+  return { id: id ?? `idea-${sha256Hex(line.trim()).slice(0, 8)}`, text, topic, pinned, created };
+}
+const VISIT_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*[—-]\s*(.+?)(?:\s+\^(visit-[a-z0-9]+))?\s*$/i;
+const VISIT_FIELD_RE = /^\s*[-*+]\s+(Who|Purpose|Comments|Follow-up task|Follow-up|Attachments):\s*(.*)$/i;
+const blankVisit = (id: string, date: string, site: string): ProjectVisit => ({ id, date, site, who: null,
+  purpose: null, comments: null, followUp: null, followUpDue: null, followUpTaskAnchor: null,
+  attachments: [], followUpOpen: null, followUpTaskId: null });
+/** Legacy one-line standalone visit: `- 2026-12-16 · Site — comments (follow-up: X by 2026-12-20)` */
+function parseLegacyVisitLine(line: string): ProjectVisit | null {
+  const m = line.match(/^\s*[-*+]\s+(\d{4}-\d{2}-\d{2})\s+·\s+(.+?)(?:\s+—\s+(.*?))?(?:\s+\(follow-up:\s+(.+?)(?:\s+by\s+(\d{4}-\d{2}-\d{2}))?\))?\s*$/);
+  if (!m) return null;
+  const v = blankVisit(`visit-${sha256Hex(line.trim()).slice(0, 8)}`, m[1]!, m[2]!.trim());
+  v.comments = m[3]?.trim() || null;
+  v.followUp = m[4]?.trim() || null;
+  v.followUpDue = m[5] ?? null;
+  return v;
+}
+function parseVisitLines(lines: string[]): ProjectVisit[] {
+  const out: ProjectVisit[] = []; let cur: ProjectVisit | null = null;
+  for (const line of lines) {
+    const head = line.match(VISIT_HEAD_RE);
+    if (head) { cur = blankVisit(head[3]?.toLowerCase() ?? `visit-${sha256Hex(line.trim()).slice(0, 8)}`, head[1]!, head[2]!.trim()); out.push(cur); continue; }
+    if (/^#{1,6}\s/.test(line)) { cur = null; continue; }
+    if (!cur) { const legacy = parseLegacyVisitLine(line); if (legacy) out.push(legacy); continue; }
+    const f = line.match(VISIT_FIELD_RE);
+    if (!f) continue;
+    const key = f[1]!.toLowerCase(); const val = f[2]!.trim();
+    if (key === "who") cur.who = val || null;
+    else if (key === "purpose") cur.purpose = val || null;
+    else if (key === "comments") cur.comments = val ? val.split(" ↩ ").join("\n") : null;
+    else if (key === "follow-up task") cur.followUpTaskAnchor = val.replace(/^\^/, "").trim() || null;
+    else if (key === "follow-up") {
+      const due = val.match(/^(.*?)\s*\(due (\d{4}-\d{2}-\d{2})\)\s*$/);
+      cur.followUp = (due ? due[1]! : val).trim() || null;
+      cur.followUpDue = due ? due[2]! : null;
+    } else if (key === "attachments")
+      cur.attachments = [...val.matchAll(/!?\[\[([^\]]+)\]\]/g)].map((x) => x[1]!.trim()).filter(Boolean);
+  }
+  return out;
+}
+/** Lines under a `## Name` section (server heading rules per section). */
+function sectionLines(content: string, name: string, endAtAnyHeading: boolean): string[] {
+  const out: string[] = []; let inside = false;
+  for (const line of content.split("\n")) {
+    if (new RegExp(`^##\\s+${name}\\s*$`, "i").test(line)) { inside = true; continue; }
+    if (inside && (endAtAnyHeading ? /^#{1,6}\s/ : /^#{1,2}\s/).test(line)) inside = false;
+    if (inside) out.push(line);
+  }
+  return out;
+}
+const MANAGED_SECTIONS = new Set(["tasks", "people", "ideas", "visit reports", "location", "locations", "systems", "references"]);
+/** Unknown/freeform Markdown of a project (or inbox) note, verbatim, minus
+ * managed task lines and the sidecar (both re-emitted from state). Stray
+ * lines inside managed sections are kept under their original heading. */
+function extractNoteExtra(content: string, title: string): string | null {
+  const { bodyStart } = fmParse(content);
+  const lines = content.split("\n").slice(bodyStart);
+  interface Seg { heading: string | null; level: number; body: string[] }
+  const segs: Seg[] = [{ heading: null, level: 0, body: [] }];
+  let inFence = false;
+  for (const line of lines) {
+    if (FENCE_RE.test(line)) inFence = !inFence;
+    const h = !inFence && line.match(/^(#{1,2})\s+(.+?)\s*$/);
+    if (h) segs.push({ heading: line, level: h[1]!.length, body: [] });
+    else segs[segs.length - 1]!.body.push(line);
+  }
+  const chunks: string[] = [];
+  let titleSeen = false;
+  for (const seg of segs) {
+    const name = seg.heading?.replace(/^#{1,2}\s+/, "").replace(/:$/, "").trim().toLowerCase() ?? "";
+    let fence = false;
+    const visible = seg.body.filter((line) => {
+      if (FENCE_RE.test(line)) { fence = !fence; return true; }
+      if (fence) return true;
+      return !SIDECAR_RE.test(line);
+    });
+    const trimBlanks = (xs: string[]) => {
+      const a = [...xs];
+      while (a.length && !a[0]!.trim()) a.shift();
+      while (a.length && !a[a.length - 1]!.trim()) a.pop();
+      return a;
+    };
+    if (seg.level === 0) {
+      const body = trimBlanks(visible.filter((l) => !TASK_LINE_RE.test(l)));
+      if (body.some((l) => l.trim())) chunks.push(body.join("\n"));
+    } else if (seg.level === 1) {
+      const body = trimBlanks(visible.filter((l) => !TASK_LINE_RE.test(l)));
+      if (!titleSeen && name === title.trim().toLowerCase()) {
+        titleSeen = true;
+        if (body.some((l) => l.trim())) chunks.push(body.join("\n"));
+      } else chunks.push([seg.heading!, ...body].join("\n"));
+    } else if (!MANAGED_SECTIONS.has(name)) {
+      const body = trimBlanks(visible.filter((l) => !TASK_LINE_RE.test(l)));
+      chunks.push([seg.heading!, ...body].join("\n"));
+    } else if (name !== "location" && name !== "locations" && name !== "systems" && name !== "references") {
+      // Managed section: keep only lines the structured parser cannot read.
+      const stray: string[] = []; let f2 = false; let inVisit = false;
+      for (const line of visible) {
+        if (FENCE_RE.test(line)) { f2 = !f2; stray.push(line); continue; }
+        if (f2) { stray.push(line); continue; }
+        if (!line.trim()) continue;
+        if (TASK_LINE_RE.test(line)) continue;
+        if (name === "people" && parsePersonLine(line)) continue;
+        if (name === "ideas" && parseIdeaLine(line)) continue;
+        if (name === "visit reports") {
+          if (VISIT_HEAD_RE.test(line)) { inVisit = true; continue; }
+          if (/^#{3,6}\s/.test(line)) { inVisit = false; stray.push(line); continue; }
+          if (inVisit && VISIT_FIELD_RE.test(line)) continue;
+          if (!inVisit && parseLegacyVisitLine(line)) continue;
+        }
+        stray.push(line);
+      }
+      if (stray.length) chunks.push([seg.heading!, ...stray].join("\n"));
+    }
+  }
+  const extra = chunks.join("\n\n").trim();
+  return extra || null;
+}
+interface ParsedVaultTask { status: TaskStatus; title: string; priority: number; dueDate: string | null;
+  dueTime: string | null; tags: string[]; recurrence: string | null; doneDate: string | null;
+  anchor: string | null; indent: number; parentIndex: number | null }
+function parseVaultTaskText(text: string): Omit<ParsedVaultTask, "status" | "indent" | "parentIndex"> {
+  let rest = text; let anchor: string | null = null;
+  const a = rest.match(/\s\^([A-Za-z0-9-]+)\s*$/);
+  if (a) { anchor = a[1]!; rest = rest.slice(0, a.index); }
+  let priority = 4;
+  const p = rest.match(/(?:^|\s)!p([1-4])(?=\s|$)/i);
+  if (p) { priority = Number(p[1]); rest = rest.replace(p[0], " "); }
+  let dueDate: string | null = null, dueTime: string | null = null;
+  const d = rest.match(/(?:^|\s)(?:📅|@)\s?(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?(?=\s|$)/u);
+  if (d) { dueDate = d[1]!; dueTime = d[2] ?? null; rest = rest.replace(d[0], " "); }
+  let doneDate: string | null = null;
+  const dn = rest.match(/(?:^|\s)✅\s?(\d{4}-\d{2}-\d{2})(?=\s|$)/u);
+  if (dn) { doneDate = dn[1]!; rest = rest.replace(dn[0], " "); }
+  let recurrence: string | null = null;
+  const rc = rest.match(/(?:^|\s)🔁\s*(every(?:\s+[a-z0-9,]+)+?)(?=\s+(?:📅|⏳|🛫|✅|#|\^|!p[1-4]|@\d)|\s*$)/iu);
+  if (rc) { recurrence = rc[1]!.trim().toLowerCase(); rest = rest.replace(rc[0], " "); }
+  const tags = [...rest.matchAll(/(?:^|\s)#([\p{L}\p{N}_/-]+)/gu)].map((m) => m[1]!).filter((t) => t !== "project/");
+  const title = rest.replace(/(?:^|\s)#[\p{L}\p{N}_/-]+/gu, " ").replace(/\s+/g, " ").trim();
+  return { title: title || "(untitled)", priority, dueDate, dueTime, tags, recurrence, doneDate, anchor };
+}
+function collectVaultTasks(content: string): ParsedVaultTask[] {
+  const { bodyStart } = fmParse(content);
+  const lines = content.split("\n");
+  const out: ParsedVaultTask[] = [];
+  const stack: { indent: number; index: number }[] = [];
+  let inFence = false;
+  for (let i = bodyStart; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (FENCE_RE.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const m = line.match(TASK_LINE_RE);
+    if (!m) {
+      if (line.trim() !== "" && !/^\s/.test(line)) stack.length = 0;
+      continue;
+    }
+    const indent = indentWidth(m[1]!);
+    while (stack.length && stack[stack.length - 1]!.indent >= indent) stack.pop();
+    out.push({ ...parseVaultTaskText(m[4]!), status: statusFromChar(m[3]!), indent,
+      parentIndex: stack.length ? stack[stack.length - 1]!.index : null });
+    stack.push({ indent, index: out.length - 1 });
+  }
+  return out;
+}
+const strOrNull = (v: unknown) => typeof v === "string" && v ? v : null;
+
+/** Import Markdown vault files (server migration / sync pull). Merges by anchor/path: line/section fields are the file's truth, absent records are never deleted (partial files are safe), conflict copies import as notes only. */
 export function importVaultFiles(files: { path: string; content: string }[]): { tasks: number; notes: number; projects: number; conflicts: string[] } {
   const st = load(); let tasks = 0, notes = 0, projects = 0; const conflicts: string[] = [];
+  const pendingParent: { task: LocalTask; anchor: string }[] = [];
   for (const f of files) {
     if (isConflictPath(f.path)) { // a conflict copy is evidence, not a project/task source
       if (!st.notes.some((n) => n.path === f.path)) {
@@ -438,34 +874,51 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
       }
       continue;
     }
+    if (!f.path.endsWith(".md")) continue;
     if (tombstoneFor("note", { path: f.path }) || tombstoneFor("project", { path: f.path })) continue; // deleted here; don't resurrect
     const projMatch = f.path.match(/^projects\/([^/]+)\.md$/);
-    const fm = f.content.match(/^---\n([\s\S]*?)\n---/);
-    const fmArea = fm ? parseProjectArea(fm[1]!.match(/^area:\s*["']?([a-z]+)["']?\s*$/im)?.[1]) : null;
-    const fmTitle = fm ? (fm[1]!.match(/^project:\s*"?([^"\n]+)"?\s*$/im)?.[1] ?? fm[1]!.match(/^title:\s*"?([^"\n]+)"?\s*$/im)?.[1])?.trim() : undefined;
-    const proj = projMatch ? ensureProject(fmTitle ?? projMatch[1]!, fmArea ?? inferProjectArea(fmTitle ?? projMatch[1]!, projMatch[1]!)) : null;
-    if (proj && fmTitle) proj.title = fmTitle;
-    // Frontmatter area is the file's truth; a missing one never resets a
-    // section chosen on this device.
-    if (proj && fmArea) proj.area = fmArea;
-    if (proj) { // Work type / Quote No: frontmatter wins, legacy Systems/References read until saved
-      const fmVal = (key: string) => { const v = fm?.[1]!.match(new RegExp(`^${key}:\\s*(.+)$`, "im"))?.[1]?.trim(); if (!v) return undefined; try { return JSON.parse(v) as string; } catch { return v.replace(/^['"]|['"]$/g, ""); } };
-      const section = (heading: string) => { let inside = false; const parts: string[] = [];
-        for (const line of f.content.split("\n")) {
-          if (new RegExp(`^##\\s+${heading}\\s*:?\\s*$`, "i").test(line)) { inside = true; continue; }
-          if (/^#{1,2}\s/.test(line)) { inside = false; continue; }
-          if (!inside || !line.trim()) continue;
+    const isInbox = f.path === "inbox.md";
+    const fm = fmParse(f.content);
+    const sidecar = parseSidecar(f.content);
+    const h1 = f.content.split("\n").slice(fm.bodyStart).find((l) => /^#\s+\S/.test(l))?.replace(/^#\s+/, "").trim();
+    let proj: LocalProject | null = null;
+    if (projMatch) {
+      projects++;
+      const slug = projMatch[1]!;
+      const fmArea = parseProjectArea(fm.values.get("area"));
+      const title = fm.values.get("project")?.trim() || h1 || fm.values.get("title")?.trim() || slug;
+      const existed = st.projects.some((x) => x.slug === slug);
+      proj = ensureProject(title, fmArea ?? inferProjectArea(title, slug), slug);
+      if ((fm.values.get("project")?.trim() || h1 || fm.values.get("title")?.trim()) && proj.title !== title) {
+        proj.title = title; proj.titleUpdatedAt = new Date().toISOString();
+      }
+      // Frontmatter area is the file's truth; a missing one never resets a
+      // section chosen on this device.
+      if (fmArea) proj.area = fmArea;
+      if (sidecar?.project) {
+        const sp = sidecar.project;
+        if (!existed && typeof sp.id === "string" && !st.projects.some((x) => x !== proj && x.id === sp.id)) proj.id = sp.id;
+        if (!existed && typeof sp.createdAt === "string") proj.createdAt = sp.createdAt;
+        for (const k of ["areaUpdatedAt", "workInfoUpdatedAt", "titleUpdatedAt", "locationUpdatedAt"] as const)
+          // Fresh import: the sidecar stamp is the truth (ensureProject
+          // just stamped "now", which would churn every round-trip).
+          if (typeof sp[k] === "string" && (!existed || !proj[k] || (sp[k] as string) > proj[k]!)) proj[k] = sp[k] as string;
+      }
+      // Work type / Quote No: frontmatter wins, legacy Systems/References read until saved.
+      const legacySection = (heading: string) => {
+        const parts: string[] = [];
+        for (const line of sectionLines(f.content, heading, false)) {
+          if (!line.trim() || /^#{1,2}\s/.test(line)) continue;
           const body = (line.match(/^\s*[-*+]\s+(.*\S)\s*$/)?.[1] ?? line).trim();
           if (body && !parts.includes(body)) parts.push(body);
-        } return parts.length ? parts.join(" · ") : null; };
-      const wt = fmVal("work_type"), qn = fmVal("quote_no");
-      const nextWt = wt ? wt : section("Systems");
-      const nextQn = qn ? qn : section("References");
+        }
+        return parts.length ? parts.join(" · ") : null;
+      };
+      const nextWt = fm.values.get("work_type")?.trim() || legacySection("Systems");
+      const nextQn = fm.values.get("quote_no")?.trim() || legacySection("References");
       if (nextWt) proj.workType = nextWt;
       if (nextQn) proj.quoteNo = nextQn;
-    }
-    if (projMatch) projects++;
-    if (proj) { // ## Location line -> project location
+      // ## Location lines -> project location (merge, never silently clear).
       let inLoc = false;
       for (const line of f.content.split("\n")) {
         if (/^#{1,6}\s*(?:📍\s*)?Locations?\s*:?\s*$/i.test(line)) { inLoc = true; continue; }
@@ -476,61 +929,124 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         if (link) absorbLocation(proj, [link[1] === "Open in Maps" ? "" : link[1]!, link[2]!]);
         else absorbLocation(proj, [body]);
       }
-    }
-    if (proj) { // ## People lines -> project info
-      let inPeople = false;
-      for (const line of f.content.split("\n")) {
-        if (/^#{1,6}\s/.test(line)) { inPeople = /^##\s+People\s*$/i.test(line); continue; }
-        if (!inPeople) continue;
-        const m = line.match(/^\s*[-*+]\s+(.*\S)\s*$/); if (!m || /^\[[ xX/-]\]/.test(m[1]!)) continue;
-        let rest = m[1]!.trim();
-        const anchor = rest.match(/\s\^(person-[a-z0-9]+)\s*$/i);
-        const pid = anchor ? anchor[1]!.toLowerCase() : null;
-        if (anchor) rest = rest.slice(0, anchor.index).trim();
-        const segs = rest.split("·").map((x) => x.trim()).filter(Boolean);
-        const head = segs.shift() ?? "";
-        let phone: string | null = null;
-        segs.forEach((seg, i) => {
-          if (i === 0) return;
-          const bare = seg.replace(/\^person-[a-z0-9]+\s*$/i, "").trim();
-          if (bare.startsWith("📞")) phone = bare.slice(2).trim() || null;
-          else if (/^[+\d][\d\s-]{5,}$/.test(bare)) phone = phone ?? bare;
-          else if (bare) absorbLocation(proj, [bare.startsWith("📍") ? bare.slice(2).trim() : bare]);
-        });
-        const rm = head.match(/^(.*?)\s*\(([^)]{1,60})\)\s*$/);
-        const name = (rm ? rm[1]! : head).replace(/\*\*/g, "").trim();
-        if (!name) continue;
-        const person: ProjectPerson = { id: pid ?? uid("person-"), name, role: rm ? rm[2]!.trim() : null, phone };
-        const at = proj.people.findIndex((x) => x.id === person.id);
-        if (at >= 0) proj.people[at] = person; else proj.people.push(person);
+      // ## People lines -> project info (phone is the first · segment).
+      for (const line of sectionLines(f.content, "People", true)) {
+        const parsed = parsePersonLine(line);
+        if (!parsed) continue;
+        for (const loc of parsed.legacyLocations) absorbLocation(proj, [loc]);
+        const at = proj.people.findIndex((x) => x.id === parsed.person.id);
+        const sidecarStamp = isObj(sidecar?.project?.peopleUpdatedAt)
+          ? (sidecar!.project!.peopleUpdatedAt as Record<string, unknown>)[parsed.person.id] : undefined;
+        const keptStamp = [at >= 0 ? proj.people[at]!.updatedAt : null,
+          typeof sidecarStamp === "string" ? sidecarStamp : null].filter(Boolean).sort().pop() ?? null;
+        parsed.person.updatedAt = keptStamp;
+        if (at >= 0) proj.people[at] = parsed.person; else proj.people.push(parsed.person);
       }
-    }
-    for (const line of f.content.split("\n")) {
-      const m = line.match(/^\s*- \[([ xX])\]\s+(.*)$/);
-      if (!m) continue;
-      const anchor = line.match(/\^(oc-[\w-]+)/)?.[1] ?? null;
-      if (anchor && tombstoneFor("task", { anchor })) continue; // deleted here; don't resurrect
-      const existing = anchor ? st.tasks.find((t) => t.anchor === anchor) : null;
-      const parsed = parseTaskText(m[2]!.replace(/\^oc-[\w-]+/, "").replace(/📅\s*/g, "").replace(/🔁\s*/g, "every ").replace(/✅\s*\d{4}-\d\d-\d\d/, ""));
-      if (!parsed.cleanTitle) continue;
-      if (existing) {
-        if (existing.title !== parsed.cleanTitle || (existing.status === "done") !== (m[1]!.toLowerCase() === "x")) conflicts.push(existing.title);
-        existing.title = parsed.cleanTitle; existing.dueDate = parsed.dueDate ?? existing.dueDate;
-        existing.status = m[1]!.toLowerCase() === "x" ? "done" : existing.status === "done" ? "ready" : existing.status;
-        existing.updatedAt = new Date().toISOString();
-      } else {
-        const t = createTask(m[2]!.replace(/\^oc-[\w-]+/, "").replace(/📅\s*/g, "").replace(/🔁\s*/g, "every ").replace(/✅\s*\d{4}-\d\d-\d\d/, ""), proj?.slug);
-        if (anchor) t.anchor = anchor;
-        if (m[1]!.toLowerCase() === "x") { t.status = "done"; t.progress = 100; t.completedAt = new Date().toISOString(); }
-        tasks++;
+      // ## Ideas / ## Visit reports -> structured records, ids preserved.
+      for (const line of sectionLines(f.content, "Ideas", true)) {
+        const idea = parseIdeaLine(line);
+        if (!idea || tombstoneFor("idea", { id: idea.id })) continue;
+        const at = proj.ideas.findIndex((x) => x.id === idea.id);
+        if (at >= 0) proj.ideas[at] = idea; else proj.ideas.push(idea);
       }
+      for (const visit of parseVisitLines(sectionLines(f.content, "Visit reports", false))) {
+        if (tombstoneFor("visit", { id: visit.id })) continue;
+        const at = proj.visits.findIndex((x) => x.id === visit.id);
+        if (at >= 0) proj.visits[at] = visit; else proj.visits.push(visit);
+      }
+      // Freeform/unknown note text: replace when the file carries some,
+      // keep the local copy when it carries none (partial-file safety).
+      const extra = extractNoteExtra(f.content, proj.title);
+      if (extra) proj.noteExtra = extra;
+      if (fm.extra.length) proj.noteFrontmatterExtra = fm.extra;
     }
-    if (!projMatch && f.path.endsWith(".md")) {
-      const title = f.content.match(/^#\s+(.+)$/m)?.[1]?.trim() || f.path.split("/").pop()!.replace(/\.md$/, "");
-      const existing = st.notes.find((n) => n.path === f.path);
-      if (existing) { if (existing.content !== f.content) conflicts.push(f.path); existing.content = f.content; existing.title = title; existing.updatedAt = new Date().toISOString(); }
-      else { st.notes.push({ id: uid("note-"), title, path: f.path, content: f.content, updatedAt: new Date().toISOString() }); notes++; }
+    // Non-project notes keep their full Markdown; inbox is managed state.
+    let note: LocalNote | null = null;
+    if (!projMatch && !isInbox) {
+      const title = h1 || f.path.split("/").pop()!.replace(/\.md$/, "");
+      note = st.notes.find((n) => n.path === f.path) ?? null;
+      if (note) { if (note.content !== f.content) conflicts.push(f.path); note.content = f.content; note.title = title; note.updatedAt = new Date().toISOString(); }
+      else { note = { id: uid("note-"), title, path: f.path, content: f.content, updatedAt: new Date().toISOString() }; st.notes.push(note); notes++; }
     }
+    if (isInbox) {
+      const extra = extractNoteExtra(f.content, "Inbox");
+      if (extra) (st.vaultExtra ??= {})["inbox.md"] = extra;
+    }
+    // Tasks: every status char, #inquiry kind, indent parent, sidecar extras.
+    const parsedTasks = collectVaultTasks(f.content);
+    const byIndex: (LocalTask | null)[] = [];
+    for (const pt of parsedTasks) {
+      if (pt.anchor && tombstoneFor("task", { anchor: pt.anchor })) { byIndex.push(null); continue; }
+      const existing = pt.anchor ? st.tasks.find((t) => t.anchor === pt.anchor) : undefined;
+      const extra = pt.anchor ? sidecar?.tasks[pt.anchor] : undefined;
+      const projectTag = pt.tags.find((t) => t.startsWith("project/"))?.slice("project/".length);
+      const taskProj = proj ?? (projectTag ? ensureProject(projectTag, inferProjectArea(projectTag), slugify(projectTag)) : null);
+      const kind = pt.tags.includes("inquiry") ? "inquiry" as const : existing?.kind ?? "task" as const;
+      const status = pt.status === "ready" && extra?.status === "backlog" ? "backlog" as const : pt.status;
+      const now = new Date().toISOString();
+      const t: LocalTask = existing ?? {
+        id: typeof extra?.id === "string" && !st.tasks.some((x) => x.id === extra.id) ? extra.id : uid("task-"),
+        title: pt.title, status, priority: pt.priority, dueDate: pt.dueDate, dueTime: pt.dueTime,
+        tags: [], rolloverCount: 0, remarks: [], pinned: false, progress: 0, snoozedUntil: null,
+        recurrence: pt.recurrence, kind, inquiryPersonId: null, inquiryContact: null, inquiryRole: null,
+        inquiryPhone: null, inquiryLocation: null, inquiryLocationUrl: null, inquiryAnswer: null,
+        inquiryAnsweredAt: null, anchor: pt.anchor ?? "oc-" + uid().slice(0, 8), noteId: null,
+        projectId: null, parentTaskId: null, completedAt: null, projectTitle: null, projectSlug: null,
+        notePath: null, createdAt: typeof extra?.createdAt === "string" ? extra.createdAt : now, updatedAt: now,
+      };
+      if (existing && (existing.title !== pt.title || existing.status !== status)) conflicts.push(existing.title);
+      t.title = pt.title; t.status = status; t.priority = pt.priority;
+      t.dueDate = pt.dueDate; t.dueTime = pt.dueTime; t.recurrence = pt.recurrence; t.kind = kind;
+      t.tags = [...new Set([...pt.tags, ...(Array.isArray(extra?.projectTags) ? extra.projectTags.filter((x): x is string => typeof x === "string") : [])])];
+      t.projectId = taskProj?.id ?? null;
+      t.projectTitle = taskProj?.title ?? null;
+      t.projectSlug = taskProj?.slug ?? null;
+      t.noteId = note?.id ?? null;
+      t.notePath = f.path;
+      t.completedAt = status === "done"
+        ? strOrNull(extra?.completedAt) ?? (existing?.status === "done" && existing.completedAt ? existing.completedAt
+          : pt.doneDate ? `${pt.doneDate}T12:00:00.000Z` : now)
+        : null;
+      if (extra) { // sidecar present for this anchor: it is the extras truth
+        t.progress = typeof extra.progress === "number" ? extra.progress : status === "done" ? 100 : 0;
+        t.pinned = extra.pinned === true;
+        t.snoozedUntil = strOrNull(extra.snoozedUntil);
+        t.rolloverCount = typeof extra.rolloverCount === "number" ? extra.rolloverCount : 0;
+        t.remarks = Array.isArray(extra.remarks)
+          ? extra.remarks.filter((r): r is LocalTask["remarks"][number] => isObj(r) && typeof r.at === "string" && typeof r.text === "string")
+              .map((r) => ({ at: r.at, text: r.text, source: typeof r.source === "string" ? r.source : "user" }))
+          : [];
+        t.inquiryPersonId = strOrNull(extra.inquiryPersonId);
+        t.inquiryAnswer = strOrNull(extra.inquiryAnswer);
+        t.inquiryAnsweredAt = strOrNull(extra.inquiryAnsweredAt);
+        t.inquiryContact = strOrNull(extra.inquiryContact);
+        t.inquiryRole = strOrNull(extra.inquiryRole);
+        t.inquiryPhone = strOrNull(extra.inquiryPhone);
+        t.inquiryLocation = strOrNull(extra.inquiryLocation);
+        t.inquiryLocationUrl = strOrNull(extra.inquiryLocationUrl);
+      } else if (status === "done") t.progress = 100;
+      else if (t.progress === 100) t.progress = 0;
+      // Parent: indent in this file wins; an indented line with no parent
+      // in the file keeps the known parent; sidecar parentAnchor is the
+      // cross-file fallback (resolved after all files are read).
+      const parent = pt.parentIndex !== null ? byIndex[pt.parentIndex] : null;
+      if (parent) t.parentTaskId = parent.id;
+      else if (pt.indent > 0 && existing?.parentTaskId) { /* keep */ }
+      else if (typeof extra?.parentAnchor === "string") pendingParent.push({ task: t, anchor: extra.parentAnchor });
+      else t.parentTaskId = null;
+      t.updatedAt = now;
+      if (!existing) { st.tasks.push(t); tasks++; }
+      byIndex.push(t);
+    }
+    if (proj) for (const v of proj.visits) { // follow-up task link/open state
+      const ft = v.followUpTaskAnchor ? st.tasks.find((x) => x.anchor === v.followUpTaskAnchor) : undefined;
+      v.followUpTaskId = ft?.id ?? null;
+      v.followUpOpen = v.followUp ? !(ft && ft.status === "done") : null;
+    }
+  }
+  for (const { task, anchor } of pendingParent) {
+    const parent = st.tasks.find((x) => x.anchor === anchor);
+    task.parentTaskId = parent && parent.id !== task.id ? parent.id : null;
   }
   save(); return { tasks, notes, projects, conflicts };
 }
@@ -724,8 +1240,8 @@ function legacyToPerson(task: LocalTask) {
   if (task.inquiryLocation) absorbLocation(proj, [task.inquiryLocation]);
   const fields = { name: task.inquiryContact ?? current?.name ?? task.inquiryRole ?? task.inquiryPhone ?? "Project contact",
     role: task.inquiryRole ?? current?.role ?? null, phone: task.inquiryPhone ?? current?.phone ?? null };
-  if (current) Object.assign(current, fields);
-  else { const person = { id: uid("person-"), ...fields }; proj.people.push(person); task.inquiryPersonId = person.id; }
+  if (current) { Object.assign(current, fields); current.updatedAt = new Date().toISOString(); }
+  else { const person = { id: uid("person-"), ...fields, updatedAt: new Date().toISOString() }; proj.people.push(person); task.inquiryPersonId = person.id; }
   task.inquiryContact = task.inquiryRole = task.inquiryPhone = task.inquiryLocation = null;
 }
 function checkPerson(task: LocalTask, personId: string | null | undefined) {
@@ -749,11 +1265,20 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/prefs") return done(st.prefs) as T;
   if (path === "/settings" && method === "GET") return done(settingsPage()) as T;
   if (path === "/settings" && method === "PUT") {
-    for (const [k, v] of Object.entries((b?.values ?? {}) as Record<string, string | null>)) { if (v == null) delete st.settings[k]; else st.settings[k] = v; }
-    if (st.settings.NAME != null) st.prefs.name = st.settings.NAME;
+    const now = new Date().toISOString();
+    st.settingsFieldUpdatedAt ??= {}; st.prefsFieldUpdatedAt ??= {};
+    for (const [k, v] of Object.entries((b?.values ?? {}) as Record<string, string | null>)) {
+      if (v == null) delete st.settings[k]; else st.settings[k] = v;
+      st.settingsFieldUpdatedAt[k] = now; // explicit set/clear travels in snapshot merge
+    }
+    if (st.settings.NAME != null) { st.prefs.name = st.settings.NAME; st.prefsFieldUpdatedAt.name = now; }
+    else if (b?.values && "NAME" in (b.values as Record<string, unknown>)) {
+      st.prefs.name = ""; st.prefsFieldUpdatedAt.name = now;
+    }
     save(); return done({ ...settingsPage(), restart: [] }) as T;
   }
-  if (path === "/reminders/pause") { const m = Number(b?.minutes ?? 0); st.prefs.pausedUntil = m > 0 ? new Date(Date.now() + m * 60000).toISOString() : null; save(); return done({ pausedUntil: st.prefs.pausedUntil }) as T; }
+  if (path === "/reminders/pause") { const m = Number(b?.minutes ?? 0); st.prefs.pausedUntil = m > 0 ? new Date(Date.now() + m * 60000).toISOString() : null;
+    (st.prefsFieldUpdatedAt ??= {}).pausedUntil = new Date().toISOString(); save(); return done({ pausedUntil: st.prefs.pausedUntil }) as T; }
   if (path === "/version" || path === "/version/check") return done({ version: "standalone", sha: null, builtAt: null, latest: null, updateAvailable: false, updateCommand: "" }) as T;
   if (path === "/system") return done({ version: { version: "standalone", sha: null, builtAt: null, latest: null, updateAvailable: false, updateCommand: "" }, updateCommand: "",
     telegram: { status: "optional-server", miniApp: false }, ai: { ask: !!(st.ai.baseUrl && st.ai.model), model: st.ai.model || null },
@@ -1073,19 +1598,22 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
           if (!url) throw bad("That location link isn't valid — paste the plain maps share link, starting with https:// (no username/password, no spaces)."); } }
       p.location = { label: label?.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\[\]()]/g, " ").replace(/\s+/g, " ").trim() || null, url };
       absorbLocation(p, []); // promote a bare URL component in the label
+      p.locationUpdatedAt = new Date().toISOString(); // stamped even on explicit clear, so the clear travels
       save(); return done(p.location) as T; }
     if (seg[2] === "people" && method === "GET" && !seg[3]) return done({ people: p.people ?? [] }) as T;
     if (seg[2] === "people" && method === "POST" && !seg[3]) {
       const v = validatePersonPatch(b); if (!v.name) throw bad("Add the person's name first.");
-      const person: ProjectPerson = { id: uid("person-"), name: v.name, role: v.role ?? null, phone: v.phone ?? null };
-      p.people.push(person); if (v.location) absorbLocation(p, [v.location]); save(); return done(person) as T; }
+      const person: ProjectPerson = { id: uid("person-"), name: v.name, role: v.role ?? null, phone: v.phone ?? null, updatedAt: new Date().toISOString() };
+      p.people.push(person); if (v.location) { absorbLocation(p, [v.location]); p.locationUpdatedAt = new Date().toISOString(); } save(); return done(person) as T; }
     if (seg[2] === "people" && seg[3]) { const person = p.people.find((x) => x.id === seg[3]);
       if (!person) throw new ApiError(404, { message: "Person not found." });
       if (method === "DELETE") { p.people = p.people.filter((x) => x.id !== person.id);
         st.tasks.forEach((x) => { if (x.inquiryPersonId === person.id) x.inquiryPersonId = null; });
+        addTombstone({ kind: "person", id: person.id });
         save(); return done({ name: person.name }) as T; }
       const v = validatePersonPatch(b); const { location: legacyLoc, ...rest } = v;
-      Object.assign(person, rest); if (legacyLoc) absorbLocation(p, [legacyLoc]);
+      Object.assign(person, rest); person.updatedAt = new Date().toISOString();
+      if (legacyLoc) { absorbLocation(p, [legacyLoc]); p.locationUpdatedAt = new Date().toISOString(); }
       save(); return done(person) as T; }
     if (seg[2] === "ideas" && seg[3] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
@@ -1148,7 +1676,8 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/habits" && method === "GET") return done(habitsPayload()) as T;
   if (path === "/habits" && method === "POST") { const template = (b?.template as HabitTemplate) ?? null;
     const def = template ? TEMPLATE_DEFAULTS[template] : null;
-    st.habits.push({ id: uid("habit-"), name: String(b?.name ?? def?.name ?? "Habit"), template, config: { ...(def?.config ?? {}), ...((b?.config as HabitConfig) ?? {}) }, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    st.habits.push({ id: uid("habit-"), name: String(b?.name ?? def?.name ?? "Habit"), template, config: { ...(def?.config ?? {}), ...((b?.config as HabitConfig) ?? {}) }, days: {}, prayers: {}, qadaCleared: {}, createdAt: now, updatedAt: now, qadaUpdatedAt: null });
     save(); return done({ habits: st.habits.map(habitView) }) as T; }
   if (seg[0] === "habits" && seg[1]) { const h = st.habits.find((x) => x.id === seg[1]); if (!h) throw new ApiError(404, { message: "Habit not found." });
     if (seg[2] === "tick") { const target = h.config.dailyTarget ?? 1; h.days[t] = (h.days[t] ?? 0) >= target ? 0 : target; }
@@ -1159,9 +1688,10 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       const n = PRAYER_KEYS.filter((k) => h.prayers[day]![k]).length;
       if (n === 0) delete h.days[day]; else h.days[day] = n; }
     else if (seg[2] === "qada") { const k = seg[3] === "clear" ? String(b?.prayer) as PrayerKey : seg[3] as PrayerKey;
-      h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; }
+      h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; h.qadaUpdatedAt = new Date().toISOString(); }
     else if (method === "DELETE") { st.habits = st.habits.filter((x) => x.id !== h.id); addTombstone({ kind: "habit", id: h.id }); }
-    else if (method === "PUT") { if (b?.name) h.name = String(b.name); if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) }; }
+    else if (method === "PUT") { if (b?.name) h.name = String(b.name); if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) };
+      h.updatedAt = new Date().toISOString(); }
     save(); return done({ habits: st.habits.map(habitView) }) as T; }
   if (path === "/health") return done({ health: { days: st.health, lastSync: st.health.map((d) => d.updatedAt).sort().pop() ?? null } }) as T;
   if (path === "/health/sync" || path === "/health/import-huawei") {
@@ -1257,7 +1787,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/integrations/openquran/reading-events") {
     const events = ((b?.events ?? []) as Record<string, unknown>[]);
     let h = st.habits.find((x) => x.template === "quran");
-    if (!h) { h = { id: uid("habit-"), name: "Quran", template: "quran", config: { ...TEMPLATE_DEFAULTS.quran.config }, days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() }; st.habits.push(h); }
+    if (!h) { const now = new Date().toISOString(); h = { id: uid("habit-"), name: "Quran", template: "quran", config: { ...TEMPLATE_DEFAULTS.quran.config }, days: {}, prayers: {}, qadaCleared: {}, createdAt: now, updatedAt: now, qadaUpdatedAt: null }; st.habits.push(h); }
     const acked: string[] = [];
     for (const e of events) { const day = String(e.date ?? t); const value = Number(e.pages ?? e.ayahs ?? e.minutes ?? 0);
       if (value > (h.days[day] ?? 0)) h.days[day] = value; if (e.id) acked.push(String(e.id)); }
@@ -1391,9 +1921,10 @@ function planImport(raw: PlanIn, apply: boolean) {
   let habitCreated = false;
   if (raw.habit && !st.habits.some((h) => h.name === raw.habit!.name)) {
     const template = raw.habit.template && HABIT_TEMPLATES.includes(raw.habit.template) ? raw.habit.template : null;
+    const habitNow = new Date().toISOString();
     st.habits.push({ id: uid("habit-"), name: raw.habit.name ?? "Habit", template,
       config: { ...(template ? TEMPLATE_DEFAULTS[template].config : {}), ...(raw.habit.config ?? {}) },
-      days: {}, prayers: {}, qadaCleared: {}, createdAt: new Date().toISOString() });
+      days: {}, prayers: {}, qadaCleared: {}, createdAt: habitNow, updatedAt: habitNow, qadaUpdatedAt: null });
     habitCreated = true; }
   let notesCreated = 0;
   for (const n of raw.notes ?? []) if (!st.notes.some((x) => x.title === n.title)) {

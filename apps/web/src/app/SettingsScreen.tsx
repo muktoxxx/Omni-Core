@@ -648,8 +648,9 @@ function SystemSection() {
         <Button onClick={async () => { try { const b = await api.backupNow(); await qc.invalidateQueries({ queryKey: ["system"] }); toast.show({ text: `Backed up (${Math.round(b.bytes / 1024)} KB)` }); } catch (e) { toast.show({ text: errorText(e, "Backup failed. Check the server logs, then try again.") }); } }}>Back up now</Button>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadCalendar(); toast.show({ text: "Calendar file downloaded. Import it into your calendar app." }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the calendar file.") }); } }}>Calendar (.ics)</button>
-          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadExport(); toast.show({ text: "Export downloaded (JSON snapshot; your vault files are the full backup)" }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the export.") }); } }}>Export everything (.json)</button>
+          <button type="button" className="text-[13px] font-medium" style={{ color: "var(--tg-link)" }} onClick={async () => { try { await api.downloadExport(); toast.show({ text: "Export downloaded — keep it private: it can contain contacts, phone numbers, exact locations and health (JSON snapshot; your vault files are the full backup)." }); } catch (e) { toast.show({ text: errorText(e, "Couldn't download the export.") }); } }}>Export everything (.json)</button>
         </div>
+        <span className="text-[13.5px] leading-snug" style={hint}>“Export everything” is unencrypted and can contain contact phone numbers, exact locations and health — keep the file private and don’t share it as-is.</span>
       </SectionCard>
 
       <EncryptedBackupSection />
@@ -909,6 +910,7 @@ function AccountSection() {
   const [newPassword, setNewPassword] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [tokenScope, setTokenScope] = useState<"read" | "full">("read");
+  const [tokenExpiryDays, setTokenExpiryDays] = useState(0); // 0 = never expires
   const [shownToken, setShownToken] = useState<{ label: string; token: string; warning?: string | null } | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; text: string; action: string; run: () => Promise<void> } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -999,7 +1001,7 @@ function AccountSection() {
       <SectionCard title="API tokens">
         <div className="flex flex-col gap-3 px-4 py-3">
           <p className="m-0 text-[14.5px] leading-snug" style={{ color: "var(--tg-fg-2)" }}>
-            Give a named token to a script or another person/agent. <b>Read-only</b> can look but never change anything; <b>full</b> can also write. Tokens are shown once and stored hashed — revoke any time.
+            Give a named token to a script or another person/agent. <b>Read-only</b> can read tasks, notes and projects but never change anything, and cannot see phone numbers, exact location pins, health or habit data, exports or vault files. <b>Full</b> can read and write everything except account/token and backup settings. Tokens are shown once and stored hashed — revoke any time.
           </p>
           {data.tokens.length === 0 && <p className="m-0 text-[14px]" style={hint}>No tokens yet.</p>}
           {data.tokens.map((t) => (
@@ -1009,7 +1011,7 @@ function AccountSection() {
                   {t.name} <span style={hint}>· {t.scope === "read" ? "read-only" : "full"}{t.revokedAt ? " · revoked" : ""}</span>
                 </div>
                 <div className="text-[13px]" style={hint}>
-                  Created {t.createdAt.slice(0, 10)} · {t.lastUsedAt ? `last used ${t.lastUsedAt.slice(0, 16).replace("T", " ")}` : "never used"}
+                  Created {t.createdAt.slice(0, 10)} · {t.lastUsedAt ? `last used ${t.lastUsedAt.slice(0, 16).replace("T", " ")}` : "never used"}{t.expiresAt ? ` · expires ${t.expiresAt.slice(0, 10)}` : " · never expires"}
                 </div>
               </div>
               {!t.revokedAt && (
@@ -1049,12 +1051,19 @@ function AccountSection() {
               </button>
             ))}
           </div>
+          <label className="text-[14px] font-semibold" htmlFor="token-expiry">Token expires</label>
+          <select id="token-expiry" value={tokenExpiryDays} onChange={(e) => setTokenExpiryDays(Number(e.target.value))} className={field} style={fieldStyle}>
+            <option value={0}>Never</option>
+            <option value={30}>In 30 days</option>
+            <option value={90}>In 90 days</option>
+            <option value={365}>In 1 year</option>
+          </select>
           <Button
             tone="accent"
             disabled={busy || !tokenName.trim()}
             onClick={() =>
               void run(async () => {
-                const r = await api.createApiToken(tokenName.trim(), tokenScope);
+                const r = await api.createApiToken(tokenName.trim(), tokenScope, tokenExpiryDays || undefined);
                 setInfo(r);
                 setShownToken({ label: `Token "${tokenName.trim()}" (${tokenScope === "read" ? "read-only" : "full"}) — copy it now, it won't be shown again`, token: r.token });
                 setTokenName("");

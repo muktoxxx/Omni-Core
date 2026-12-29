@@ -306,6 +306,105 @@ describe("scoped API tokens", () => {
   });
 });
 
+describe("read-token minimisation + expiry (audit P1-3)", () => {
+  it("read token cannot export/health/vault-download and sees no phones or exact pins; session/main/full still can", async () => {
+    const { app, ctx } = await setup();
+    cleanup = () => app.close();
+    const main = bearer(API_TOKEN);
+    // Seed a project with a person (phone) + exact location pin, and health data.
+    const proj = (await app.inject({ method: "POST", url: "/api/projects", headers: main, payload: { name: "Site Alpha" } })).json();
+    const slug = proj.slug as string;
+    expect(slug).toBeTruthy();
+    await app.inject({ method: "POST", url: `/api/projects/${slug}/people`, headers: main, payload: { name: "Contact One", role: "Site lead", phone: "+966512345678" } });
+    await app.inject({ method: "PUT", url: `/api/projects/${slug}/location`, headers: main, payload: { label: "Exact gate pin", url: "https://maps.app.goo.gl/secretpin123" } });
+    await app.inject({ method: "POST", url: "/api/tasks", headers: main, payload: { text: "Inspect Site Alpha", projectSlug: slug } });
+    const health = await app.inject({ method: "POST", url: "/api/health/sync", headers: main, payload: { source: "health-connect", days: [{ day: "2026-12-27", steps: 12345, weightKg: 81.5 }] } });
+    expect(health.statusCode).toBe(200);
+
+    const read = (await app.inject({ method: "POST", url: "/api/account/tokens", headers: main, payload: { name: "agent read", scope: "read", expiresInDays: 30 } })).json();
+    const full = (await app.inject({ method: "POST", url: "/api/account/tokens", headers: main, payload: { name: "script full", scope: "full" } })).json().token as string;
+    const rt = bearer(read.token);
+
+    // Bulk / sensitive exports are gated for read, open for full + main.
+    for (const url of ["/api/migration/export", "/api/export.json", "/api/vault-sync/list", "/api/health", "/api/calendar.ics", "/api/habits", "/api/captures", "/api/notifications", `/api/projects/${slug}/people`, `/api/projects/${slug}/location`, `/api/projects/${slug}/visits/export`]) {
+      const r = await app.inject({ url, headers: rt });
+      expect(r.statusCode, url).toBe(403);
+      expect(r.json().error, url).toBe("read_token_scope");
+      expect(r.body, url).not.toContain("966512345678");
+    }
+    const vaultFile = await app.inject({ url: `/api/vault-sync/file?path=${encodeURIComponent(proj.path)}`, headers: rt });
+    expect(vaultFile.statusCode).toBe(403);
+    for (const url of ["/api/migration/export", "/api/export.json", "/api/health"]) {
+      expect((await app.inject({ url, headers: bearer(full) })).statusCode, `full ${url}`).toBe(200);
+      expect((await app.inject({ url, headers: main })).statusCode, `main ${url}`).toBe(200);
+    }
+    // Normal session auth is untouched.
+    const login = await app.inject({ method: "POST", url: "/api/session", payload: { token: API_TOKEN } });
+    expect((await app.inject({ url: "/api/export.json", headers: { cookie: cookieOf(login) } })).statusCode).toBe(200);
+
+    // Tasks/projects/notes/search still work for read — minus phones/pins.
+    for (const url of ["/api/today/board", "/api/tasks", "/api/projects", `/api/projects/${slug}`, "/api/inquiries", "/api/search?q=Site", "/api/notes", "/api/system", "/api/settings", "/api/prefs", "/api/version"]) {
+      const r = await app.inject({ url, headers: rt });
+      expect(r.statusCode, url).toBe(200);
+      expect(r.body, url).not.toContain("966512345678");
+      expect(r.body, url).not.toContain("secretpin123");
+      expect(r.body, url).not.toContain("Exact gate pin");
+    }
+    const detail = (await app.inject({ url: `/api/projects/${slug}`, headers: rt })).json();
+    expect(detail.people[0]).toMatchObject({ name: "Contact One", phone: null });
+    expect(detail.location).toMatchObject({ label: null, url: null });
+    // Note body: ## People / ## Location sections are hidden from read.
+    const notes = (await app.inject({ url: "/api/notes", headers: main })).json() as { id: string; path: string }[];
+    const projNote = notes.find((n) => n.path === proj.path)!;
+    const noteRead = await app.inject({ url: `/api/notes/${projNote.id}`, headers: rt });
+    expect(noteRead.statusCode).toBe(200);
+    expect(noteRead.body).not.toContain("966512345678");
+    expect(noteRead.body).not.toContain("secretpin123");
+    const noteMain = await app.inject({ url: `/api/notes/${projNote.id}`, headers: main });
+    expect(noteMain.body).toContain("966512345678");
+
+    expect(read.expiresAt).toBeTruthy();
+    expect(Date.parse(read.expiresAt)).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+    // Expiry: once expires_at passes the token is dead (401), like revoked.
+    ctx.db.$client.prepare("UPDATE api_tokens SET expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), read.id);
+    expect((await app.inject({ url: "/api/today/board", headers: rt })).statusCode).toBe(401);
+    expect((await app.inject({ url: "/api/me", headers: rt })).json().authenticated).toBe(false);
+  });
+
+  it("expiry edges: offset form accepted+normalised, past/malformed/both-fields 400, malformed DB expiry is dead", async () => {
+    const { app, ctx } = await setup();
+    cleanup = () => app.close();
+    const main = bearer(API_TOKEN);
+    const future = new Date(Date.now() + 10 * 86_400_000);
+    const offset = future.toISOString().replace("Z", "+03:00"); // same wall digits, +03 offset
+    const ok = await app.inject({ method: "POST", url: "/api/account/tokens", headers: main, payload: { name: "offset", scope: "read", expiresAt: offset } });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().expiresAt).toBe(new Date(offset).toISOString()); // stored as UTC instant
+    for (const payload of [
+      { name: "past", scope: "read", expiresAt: new Date(Date.now() - 1000).toISOString() },
+      { name: "garbage", scope: "read", expiresAt: "not-a-date" },
+      { name: "dateonly", scope: "read", expiresAt: "2027-01-01" },
+      { name: "both", scope: "read", expiresAt: future.toISOString(), expiresInDays: 30 },
+      { name: "zerodays", scope: "read", expiresInDays: 0 },
+    ]) {
+      const r = await app.inject({ method: "POST", url: "/api/account/tokens", headers: main, payload });
+      expect(r.statusCode, payload.name).toBe(400);
+    }
+    // No edit route for expiry: revoke + recreate is the only path.
+    const patch = await app.inject({ method: "PATCH", url: `/api/account/tokens/${ok.json().id}`, headers: main, payload: { expiresInDays: 90 } });
+    expect([404, 405]).toContain(patch.statusCode);
+    // Malformed expires_at written directly to the DB must not mean never-expires.
+    ctx.db.$client.prepare("UPDATE api_tokens SET expires_at = 'garbage' WHERE id = ?").run(ok.json().id);
+    expect((await app.inject({ url: "/api/today/board", headers: bearer(ok.json().token) })).statusCode).toBe(401);
+  });
+
+  it("token-creation UI warns what read can and cannot see, and offers expiry", () => {
+    const ui = readFileSync(join(process.cwd(), "../web/src/app/SettingsScreen.tsx"), "utf8");
+    expect(ui).toContain("cannot see phone numbers, exact location pins, health");
+    expect(ui).toContain("expires");
+  });
+});
+
 describe("main token rotation", () => {
   it("old token dies at once, new token works, env override is reported honestly", async () => {
     const { app, dir } = await setup();

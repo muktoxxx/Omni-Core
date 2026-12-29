@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
-import { localReq, standaloneMode, load as loadLocal, vaultFiles } from "./local/engine";
+import { localReq, standaloneMode, load as loadLocal } from "./local/engine";
 import { exportSnapshotJson } from "./local/sync";
 import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectPerson, ProjectWorkInfo, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
@@ -137,6 +137,7 @@ export interface AccountToken {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  expiresAt: string | null;
 }
 export interface AccountInfo {
   username: string | null;
@@ -221,8 +222,8 @@ export const api = {
     if (serverUrl()) store.set("oc-token", r.sessionToken);
     return r;
   },
-  createApiToken: (name: string, scope: "read" | "full") =>
-    req<AccountInfo & { token: string }>("POST", "/account/tokens", { name, scope }),
+  createApiToken: (name: string, scope: "read" | "full", expiresInDays?: number) =>
+    req<AccountInfo & { token: string }>("POST", "/account/tokens", { name, scope, ...(expiresInDays ? { expiresInDays } : {}) }),
   revokeApiToken: (id: string) => req<AccountInfo>("DELETE", `/account/tokens/${encodeURIComponent(id)}`),
   rotateMainToken: async () => {
     const r = await req<AccountInfo & { token: string; sessionToken: string; envOverride: boolean; warning: string | null }>(
@@ -444,7 +445,25 @@ export const api = {
     req<VaultSyncMeta & { unchanged: boolean }>("PUT", "/vault-sync/file", { path, contentBase64, baseHash }),
   checkVersion: () => req<VersionInfo>("POST", "/version/check"),
   downloadFile: async (path: string, filename: string) => {
-    if (standaloneMode()) { await saveBlob(new Blob([vaultFiles().map((f) => `===== ${f.path} =====\n${f.content}`).join("\n\n")], { type: "text/markdown" }), filename); return; }
+    if (standaloneMode()) {
+      // Standalone has no server files: serve only what was asked for.
+      // (This used to dump the whole vault Markdown — phone numbers and
+      // all — for any download, including the plan example.)
+      if (path === "/plan/example.json" || path === "/plan/schema.json") {
+        const fmt = await localReq<{ example: unknown; schema: unknown }>("GET", "/plan/format");
+        await saveBlob(new Blob([JSON.stringify(path.includes("example") ? fmt.example : fmt.schema, null, 2)], { type: "application/json" }), filename);
+        return;
+      }
+      const att = Object.values(loadLocal().attachments).find((a) => a.filename === filename);
+      if (att) {
+        const bin = atob(att.contentBase64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        await saveBlob(new Blob([bytes]), filename);
+        return;
+      }
+      throw new ApiError(404, { error: "not_found", message: "That file isn't stored on this device." });
+    }
     const token = store.get("oc-token");
     const res = await fetch(`${serverUrl()}/api${path}`, { credentials: "same-origin", headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => { throw new ApiError(0, { error: "network" }); });
     if (!res.ok) throw new ApiError(res.status, null);

@@ -47,7 +47,7 @@ export function StandaloneSection() {
           </Button>
 
           <h3 className={label}>Import / sync with your Omni server</h3>
-          <p className={hint}>Migration pulls your whole server vault (projects, tasks, notes) plus habits, health and settings onto this device. Keys and secrets never migrate — re-enter them here if needed. Sync is two-way Markdown; if both sides changed the same file, the server copy is kept as a visible conflict copy — nothing is silently lost. Last server sync: {when(st.sync.server.lastSyncAt)}{st.sync.server.lastError ? ` · last error: ${st.sync.server.lastError}` : ""}</p>
+          <p className={hint}>Migration pulls your server vault (projects, tasks, notes) plus habits, health and settings onto this device, including doing/blocked/cancelled tasks, inquiries and contact details. Keys and secrets never migrate — re-enter them here if needed. Use a <strong>full</strong> API token (or the main token) here: a read-only token cannot export the vault, habits or health, so migration/sync with one will be refused. Sync is two-way Markdown; if both sides changed the same file, the server copy is kept as a visible conflict copy instead of being overwritten. Check the import counts below after migrating — they are your proof of what arrived. Last server sync: {when(st.sync.server.lastSyncAt)}{st.sync.server.lastError ? ` · last error: ${st.sync.server.lastError}` : ""}</p>
           <label className={label} htmlFor="sync-server">Server address</label>
           <input id="sync-server" name="sync-server" type="text" inputMode="url" {...noMangle} className={input} placeholder="https://workspace.example.org" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} />
           <label className={label} htmlFor="sync-token">API token</label>
@@ -63,24 +63,25 @@ export function StandaloneSection() {
             })}>{busy === "server-sync" ? "Syncing…" : "Sync with server now"}</Button>
           </div>
 
-          <h3 className={label}>Google Drive sync</h3>
-          <p className={hint}>Stores one snapshot in Drive's private app folder (only OmniCore can see it) and merges it on each sync — newest wins per item, conflicts are reported. Needs your Google OAuth web client ID (the one from your Drive backup setup). Last Drive sync: {when(st.sync.drive.lastSyncAt)}{st.sync.drive.lastError ? ` · last error: ${st.sync.drive.lastError}` : ""}</p>
+          <h3 className={label}>Google Drive sync (snapshot)</h3>
+          <p className={hint}>Stores one snapshot in Drive's private app folder (only OmniCore can see it) and merges it on each sync — newest wins per item, conflicts are reported. This snapshot is <strong>not encrypted</strong> and includes contact phone numbers, exact locations and health — it is not the encrypted Drive backup in Settings. Needs your Google OAuth web client ID (the one from your Drive backup setup). Last Drive sync: {when(st.sync.drive.lastSyncAt)}{st.sync.drive.lastError ? ` · last error: ${st.sync.drive.lastError}` : ""}</p>
           <label className={label} htmlFor="drive-client">Google OAuth web client ID</label>
           <input id="drive-client" name="drive-client" type="text" {...noMangle} className={input} placeholder="…apps.googleusercontent.com" value={driveClientId} onChange={(e) => setDriveClientId(e.target.value)} />
           <Button disabled={!!busy || !driveClientId} onClick={() => void run("drive", async () => {
             localStorage.setItem("oc-drive-client", driveClientId.trim());
             await connectDrive(driveClientId.trim());
             const r = await syncDrive();
-            return `Drive sync ${r.direction}${r.conflicts.length ? `; conflicts merged newest-wins: ${r.conflicts.join(", ")}` : ""}.`;
+            return `Drive sync ${r.direction}${r.conflicts.length ? `; conflicts kept as conflict copies under notes/conflicts (your version stays live where neither side was newer): ${r.conflicts.join(", ")}` : ""}.`;
           })}>{busy === "drive" ? "Syncing Drive…" : "Connect & sync Drive"}</Button>
 
           <h3 className={label}>Snapshot file</h3>
+          <p className={hint}>The snapshot is <strong>not encrypted</strong> and contains tasks, notes, contact phone numbers, exact locations and health. Keep it private — anyone with the file can read all of it.</p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void run("export", async () => { await saveBlob(new Blob([exportSnapshotJson()], { type: "application/json" }), "omnicore-standalone.json"); return "Snapshot saved. Keep it private — it contains all your tasks and notes."; })}>Export snapshot</Button>
+            <Button onClick={() => void run("export", async () => { await saveBlob(new Blob([exportSnapshotJson()], { type: "application/json" }), "omnicore-standalone.json"); return "Snapshot saved. Keep it private — it contains tasks, notes, contact phone numbers, exact locations and health, unencrypted."; })}>Export snapshot</Button>
             <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[18px] px-4 text-[15px] font-medium" style={{ background: "var(--tg-chip)" }}>
               Import snapshot
               <input type="file" accept="application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return;
-                void run("snap-import", async () => { const r = importSnapshotJson(await f.text()); return `Snapshot merged${r.conflicts.length ? `; conflicts newest-wins: ${r.conflicts.join(", ")}` : ""}.`; }); }} />
+                void run("snap-import", async () => { const r = importSnapshotJson(await f.text()); return `Snapshot merged${r.conflicts.length ? `; conflicts kept as conflict copies under notes/conflicts (your version stays live where neither side was newer): ${r.conflicts.join(", ")}` : ""}.`; }); }} />
             </label>
           </div>
 

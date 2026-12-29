@@ -3,7 +3,12 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-12-15 (updater stuck-rebuild fix on branch `iggy/updater-stuck-rebuild`, not pushed; anti-procrastination pack, see PROGRESS) · previously 2026-12-12 · version 0.8.0 · PR #1 merged to `main` by the owner (workflow files uploaded by the owner); Dependabot PRs #2–#9 reviewed and merged; Dependabot reconfigured to one grouped monthly PR per ecosystem (security updates still immediate)._
+_Last updated: 2026-12-28 (0.9.24 data-integrity: standalone vault round-trip +
+per-field snapshot merge with engine stamps/anchors, read-token minimisation +
+token expiry (migration 0020), Drive snapshot labelled unencrypted vs encrypted
+backup. Uncommitted at handoff; targeted suites standalone/roundtrip/sync-merge/
+auth-accounts run by the integrator — see PROGRESS. Device/Telegram/real Drive
+NOT verified.) · previously 2026-12-15 (updater stuck-rebuild fix on branch `iggy/updater-stuck-rebuild`, not pushed; anti-procrastination pack, see PROGRESS) · previously 2026-12-12 · version 0.8.0 · PR #1 merged to `main` by the owner (workflow files uploaded by the owner); Dependabot PRs #2–#9 reviewed and merged; Dependabot reconfigured to one grouped monthly PR per ecosystem (security updates still immediate)._
 
 ## Where things stand
 
