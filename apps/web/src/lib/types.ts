@@ -71,6 +71,7 @@ export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTask
 export interface InquiryGroup { projectTitle: string | null; projectSlug: string | null; projectArea?: ProjectArea | null; open: TaskCard[]; answered: TaskCard[] }
 export interface Inquiries { groups: InquiryGroup[]; counts: { open: number; answered: number } }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
+export interface ProjectUpdate { id: string; text: string; date: string | null; updatedAt?: string | null }
 export interface ProjectVisit {
   id: string; date: string; site: string; who: string | null; purpose: string | null;
   comments: string | null; followUp: string | null; followUpDue: string | null;

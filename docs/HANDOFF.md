@@ -3,7 +3,7 @@
 The state of the project for whoever works on it next (a person, Claude, Antigravity/Gemini,
 Cursor…). **Update it at the end of every work session** (`/handoff` workflow).
 
-_Last updated: 2026-12-28 (0.9.24 data-integrity: standalone vault round-trip +
+_Last updated: 2026-12-29 (0.9.25 project screen Remaining → Updates → Done → Ideas → Visit reports, Remaining/Done counts, Done collapsed with done dates, generic dated Updates log under ## Updates in the project note with standalone parity, snapshot-merge stamp/tombstone and read-token gating. Uncommitted at handoff; device/Telegram/real Drive NOT verified.) · previously 2026-12-28 (0.9.24 data-integrity: standalone vault round-trip +
 per-field snapshot merge with engine stamps/anchors, read-token minimisation +
 token expiry (migration 0020), Drive snapshot labelled unencrypted vs encrypted
 backup. Uncommitted at handoff; targeted suites standalone/roundtrip/sync-merge/

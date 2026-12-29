@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.25] — 2026-12-29 · Remaining, Updates and Done on the project screen
+- A project now reads in one order: **Remaining** (open topics and
+  tasks, inquiries included), **Updates**, **Done**, **Ideas**, then
+  **Visit reports**, with **Remaining N · Done M** counts at the top.
+  Project info (work, location, people) stays below those sections.
+- **Updates** is a running log for the whole project: add one from the
+  box at the top of the section, newest first, each dated. Edit or
+  delete an entry in place; editing keeps its original date. Updates
+  live under `## Updates` in the project note, so they sync, export
+  and show in Obsidian with the rest of the project. Updates on a
+  single topic still live on that topic, unchanged.
+- Ticking a topic done moves it to **Done** (collapsed by default)
+  with its done date shown; unticking moves it back to Remaining.
+  Ticking deletes nothing, and Done now holds every done topic,
+  not just the latest few.
+
 ## [0.9.24] — 2026-12-28 · Moving and merging no longer lose your data
 - **Standalone import/export** now carries everything: doing, blocked
   and cancelled tasks, inquiries with their contact details, subtasks,

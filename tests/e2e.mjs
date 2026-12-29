@@ -179,6 +179,38 @@ await c.run("project areas: create in section, move, section reorder", async () 
   assert((await api.raw("PUT", "/api/projects/e2e-personal/work-info", { workType: "x".repeat(501) })).status >= 400, "overlong work-info accepted");
 });
 
+await c.run("project updates: dated log in note, newest first, edit/delete; done topics keep date", async () => {
+  // Own project: ticking a seeded homelab topic would disturb the
+  // reminder checks later in this suite.
+  await api.post("/api/projects", { name: "E2E Updates", area: "work" });
+  await api.post("/api/tasks", { text: "E2E topic to tick", projectSlug: "e2e-updates" });
+  const a = await api.post("/api/projects/e2e-updates/updates", { text: "Switch delivered" });
+  eq(a.status, 201);
+  eq(a.json.date, today);
+  const b = await api.post("/api/projects/e2e-updates/updates", { text: "Cables pulled" });
+  let list = (await api.get("/api/projects/e2e-updates/updates")).json.updates;
+  eq(list.map((u) => u.id), [b.json.id, a.json.id]);
+  const edited = await api.patch(`/api/projects/e2e-updates/updates/${a.json.id}`, { text: "Switch delivered and racked" });
+  eq(edited.json.date, today);
+  assert(read("projects/e2e-updates.md").includes("## Updates"), "## Updates not in project note");
+  assert(read("projects/e2e-updates.md").includes("Switch delivered and racked"), "edited update not in note");
+  eq((await api.raw("DELETE", `/api/projects/e2e-updates/updates/${b.json.id}`)).status, 200);
+  list = (await api.get("/api/projects/e2e-updates/updates")).json.updates;
+  eq(list.map((u) => u.id), [a.json.id]);
+  assert((await api.post("/api/projects/e2e-updates/updates", { text: "  " })).status >= 400, "empty update accepted");
+  // Remaining/Done: ticking a topic moves it to doneTasks with a date, unticking returns it; nothing deleted.
+  const detail = (await api.get("/api/projects/e2e-updates")).json;
+  const topic = detail.openTasks[0];
+  await api.post(`/api/tasks/${topic.id}/actions/done`);
+  const afterDone = (await api.get("/api/projects/e2e-updates")).json;
+  assert(!afterDone.openTasks.some((t) => t.id === topic.id), "done topic still remaining");
+  const doneRow = afterDone.doneTasks.find((t) => t.id === topic.id);
+  assert(doneRow?.completedAt, "done topic has no done date");
+  await api.post(`/api/tasks/${topic.id}/actions/reopen`);
+  const afterReopen = (await api.get("/api/projects/e2e-updates")).json;
+  assert(afterReopen.openTasks.some((t) => t.id === topic.id), "reopened topic not back in remaining");
+});
+
 // ---------------------------------------------------------------- B
 c.group("B. Write-back through the API");
 await c.run("quick-add lands in today's daily note with project + metadata", async () => {

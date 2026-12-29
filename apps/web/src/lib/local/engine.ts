@@ -10,7 +10,7 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus } from "../types";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -68,7 +68,7 @@ export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "na
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; titleUpdatedAt?: string | null; locationUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; createdAt: string;
+export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; titleUpdatedAt?: string | null; locationUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; updates: ProjectUpdate[]; createdAt: string;
   /** Unknown/freeform project-note Markdown (preamble, unknown sections,
    * stray lines in managed sections) preserved verbatim and re-emitted by
    * vaultFiles() so a standalone export never silently drops note text. */
@@ -109,7 +109,7 @@ export interface LocalState {
   prefsFieldUpdatedAt?: Record<string, string>;
   settingsFieldUpdatedAt?: Record<string, string>;
 }
-export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit" | "person" | "health"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
+export interface Tombstone { kind: "task" | "note" | "project" | "habit" | "idea" | "visit" | "person" | "health" | "update"; id: string; anchor?: string; path?: string; slug?: string; deletedAt: string }
 
 const TEMPLATE_DEFAULTS: Record<HabitTemplate, { name: string; config: HabitConfig }> = {
   prayer: { name: "Prayer", config: { unit: "prayers", dailyTarget: 5, method: "umm-al-qura", asrSchool: "shafii", adhanTone: true } },
@@ -182,7 +182,7 @@ function normalizeState(raw: unknown): LocalState | null {
     if (typeof proj.workInfoUpdatedAt !== "string") proj.workInfoUpdatedAt = null;
     if (typeof proj.titleUpdatedAt !== "string") proj.titleUpdatedAt = null;
     if (typeof proj.locationUpdatedAt !== "string") proj.locationUpdatedAt = null;
-    if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = [];
+    if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = []; if (!Array.isArray(proj.updates)) proj.updates = [];
     if (typeof proj.noteExtra !== "string" || !proj.noteExtra.trim()) proj.noteExtra = null;
     if (!Array.isArray(proj.noteFrontmatterExtra)) proj.noteFrontmatterExtra = [];
     proj.noteFrontmatterExtra = proj.noteFrontmatterExtra.filter((x) => typeof x === "string" && x.trim());
@@ -351,7 +351,7 @@ function ensureProject(titleOrSlug: string, area?: ProjectArea, slugOverride?: s
   // Default Work: quick-add #project/… creation lands in Work (disclosed
   // in the Add sheet). Explicit create/import/plan paths pass an area.
   if (!p) { const now = new Date().toISOString();
-    p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, titleUpdatedAt: now, locationUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], createdAt: now }; st.projects.push(p); }
+    p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, titleUpdatedAt: now, locationUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], updates: [], createdAt: now }; st.projects.push(p); }
   return p;
 }
 /* Project location merge (server parity): every distinct legacy value
@@ -531,6 +531,34 @@ const renderIdeaLine = (i: ProjectIdea) => {
   parts.push(`^${i.id}`);
   return parts.join(" ");
 };
+/* Project updates (## Updates) — parity with packages/core tasks/updates.ts:
+   dated bullet, oc-updated stamp comment (invisible in Obsidian), ^update- id. */
+const renderUpdateLine = (u: ProjectUpdate) =>
+  `- ${u.date ? `**${u.date}** ` : ""}${singleLine(u.text)}${u.updatedAt ? ` <!-- oc-updated:${u.updatedAt} -->` : ""} ^${u.id}`;
+const sortUpdates = (xs: ProjectUpdate[]) => xs.map((u, i) => ({ u, i }))
+  .sort((a, b) => (b.u.date ?? "").localeCompare(a.u.date ?? "") ||
+    (b.u.updatedAt ?? "").localeCompare(a.u.updatedAt ?? "") || b.i - a.i).map((x) => x.u);
+const cleanUpdateText = (v: string) => singleLine(v).replace(/^\[[ xX/-]\]\s*/, "")
+  .replace(/\s*<!--\s*oc-updated:[^>]*-->/gi, " ").replace(/\s\^update-[a-z0-9]+\s*$/i, "")
+  .replace(/\s+/g, " ").trim();
+function parseUpdateLine(line: string): ProjectUpdate | null {
+  const m = line.match(/^\s*[-*+]\s+(.*\S)\s*$/);
+  if (!m || TASK_LINE_RE.test(line)) return null;
+  let rest = m[1]!.trim();
+  let id: string | null = null;
+  const anchor = rest.match(/\s\^(update-[a-z0-9]+)\s*$/i);
+  if (anchor) { id = anchor[1]!.toLowerCase(); rest = rest.slice(0, anchor.index).trim(); }
+  let updatedAt: string | null = null;
+  const stamp = rest.match(/\s*<!--\s*oc-updated:([0-9T:.+-]+Z?)\s*-->/i);
+  if (stamp) { updatedAt = Number.isNaN(Date.parse(stamp[1]!)) ? null : new Date(stamp[1]!).toISOString();
+    rest = rest.replace(/\s*<!--\s*oc-updated:[0-9T:.+-]+Z?\s*-->/i, " ").trim(); }
+  let date: string | null = null;
+  const dm = rest.match(/^(?:\*\*)?(\d{4}-\d{2}-\d{2})(?:\*\*)?\s*(?:[—–-]\s*)?/);
+  if (dm && rest.slice(dm[0].length).trim()) { date = dm[1]!; rest = rest.slice(dm[0].length).trim(); }
+  const text = singleLine(rest);
+  if (!text) return null;
+  return { id: id ?? `update-${sha256Hex(line.trim()).slice(0, 8)}`, text, date, updatedAt };
+}
 const renderVisitBlock = (v: ProjectVisit) => {
   const lines = [`### ${v.date} — ${singleLine(v.site)} ^${v.id}`];
   if (v.who) lines.push(`- Who: ${singleLine(v.who)}`);
@@ -556,6 +584,7 @@ export function vaultFiles(): { path: string; content: string }[] {
     let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\n${p.workType ? `work_type: ${JSON.stringify(p.workType)}\n` : ""}${p.quoteNo ? `quote_no: ${JSON.stringify(p.quoteNo)}\n` : ""}${fmExtra.length ? fmExtra.join("\n") + "\n" : ""}${fmExtra.some((x) => /^tags\s*:/i.test(x)) ? "" : "tags: [project]\n"}---\n\n# ${singleLine(p.title)}\n`;
     if (p.noteExtra?.trim()) c += `\n${p.noteExtra.trim()}\n`;
     c += `\n## Tasks\n${ordered.map((x) => x.line).join("\n")}${ordered.length ? "\n" : ""}`;
+    if (p.updates?.length) c += `\n## Updates\n${p.updates.map(renderUpdateLine).join("\n")}\n`;
     if (p.location?.label || p.location?.url) {
       const parts = (p.location.label ?? "").split(" · ").filter(Boolean);
       const labels = parts.filter((x) => !cleanLocUrl(x));
@@ -746,7 +775,7 @@ function sectionLines(content: string, name: string, endAtAnyHeading: boolean): 
   }
   return out;
 }
-const MANAGED_SECTIONS = new Set(["tasks", "people", "ideas", "visit reports", "location", "locations", "systems", "references"]);
+const MANAGED_SECTIONS = new Set(["tasks", "people", "ideas", "updates", "visit reports", "location", "locations", "systems", "references"]);
 /** Unknown/freeform Markdown of a project (or inbox) note, verbatim, minus
  * managed task lines and the sidecar (both re-emitted from state). Stray
  * lines inside managed sections are kept under their original heading. */
@@ -800,6 +829,7 @@ function extractNoteExtra(content: string, title: string): string | null {
         if (TASK_LINE_RE.test(line)) continue;
         if (name === "people" && parsePersonLine(line)) continue;
         if (name === "ideas" && parseIdeaLine(line)) continue;
+        if (name === "updates" && parseUpdateLine(line)) continue;
         if (name === "visit reports") {
           if (VISIT_HEAD_RE.test(line)) { inVisit = true; continue; }
           if (/^#{3,6}\s/.test(line)) { inVisit = false; stray.push(line); continue; }
@@ -948,6 +978,14 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         if (!idea || tombstoneFor("idea", { id: idea.id })) continue;
         const at = proj.ideas.findIndex((x) => x.id === idea.id);
         if (at >= 0) proj.ideas[at] = idea; else proj.ideas.push(idea);
+      }
+      for (const line of sectionLines(f.content, "Updates", true)) {
+        const upd = parseUpdateLine(line);
+        if (!upd || tombstoneFor("update", { id: upd.id }, upd.updatedAt ?? undefined)) continue;
+        const at = proj.updates.findIndex((x) => x.id === upd.id);
+        // File is truth, but a stale file must not revert a newer local edit.
+        if (at >= 0) { if (!proj.updates[at]!.updatedAt || (upd.updatedAt ?? "") >= proj.updates[at]!.updatedAt!) proj.updates[at] = upd; }
+        else proj.updates.push(upd);
       }
       for (const visit of parseVisitLines(sectionLines(f.content, "Visit reports", false))) {
         if (tombstoneFor("visit", { id: visit.id })) continue;
@@ -1200,6 +1238,12 @@ function validateIdeaPatch(b: Body): Partial<ProjectIdea> {
   if ("topic" in p) out.topic = optText(p.topic, "topic", 60) || null;
   if ("pinned" in p) { if (typeof p.pinned !== "boolean") throw bad("pinned must be true or false."); out.pinned = p.pinned; }
   return out;
+}
+function validateUpdatePatch(b: Body): { text: string } {
+  const p = whitelist(b, ["text"], "update");
+  const text = "text" in p ? cleanUpdateText(optText(p.text, "text", 2000, false) ?? "") : "";
+  if (!text) throw bad("Write the update first, then add it.");
+  return { text };
 }
 function validatePersonPatch(b: Body): Partial<ProjectPerson> & { location?: string | null } {
   const p = whitelist(b, ["name", "role", "phone", "location"], "person"); const out: Partial<ProjectPerson> & { location?: string | null } = {};
@@ -1630,6 +1674,18 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       if (seg[4] === "convert") { const task = createTask(idea.text, p.slug); p.ideas = p.ideas.filter((i) => i.id !== idea.id); save(); return done({ idea, task: card(task) }) as T; }
       if (method === "DELETE") { p.ideas = p.ideas.filter((i) => i.id !== idea.id); addTombstone({ kind: "idea", id: idea.id }); save(); return done({ text: idea.text }) as T; }
       Object.assign(idea, validateIdeaPatch(b)); save(); return done(idea) as T; }
+    if (seg[2] === "updates" && method === "GET" && !seg[3])
+      return done({ updates: sortUpdates(p.updates ?? []) }) as T;
+    if (seg[2] === "updates" && method === "POST" && !seg[3]) {
+      const v = validateUpdatePatch(b);
+      const upd: ProjectUpdate = { id: uid("update-"), text: v.text, date: t, updatedAt: new Date().toISOString() };
+      (p.updates ??= []).push(upd); save(); return done(upd) as T; }
+    if (seg[2] === "updates" && seg[3]) { const upd = (p.updates ?? []).find((x) => x.id === seg[3]);
+      if (!upd) throw new ApiError(404, { message: "Update not found." });
+      if (method === "DELETE") { p.updates = p.updates.filter((x) => x.id !== upd.id);
+        addTombstone({ kind: "update", id: upd.id }); save(); return done({ text: upd.text }) as T; }
+      upd.text = validateUpdatePatch(b).text; upd.updatedAt = new Date().toISOString();
+      save(); return done(upd) as T; }
     if (seg[2] === "visits") {
       const summary = () => ({ total: p.visits.length, sites: [...new Set(p.visits.map((v) => v.site))],
         openFollowUps: p.visits.filter((v) => v.followUpOpen).length, lastVisit: p.visits.map((v) => v.date).sort().pop() ?? null });

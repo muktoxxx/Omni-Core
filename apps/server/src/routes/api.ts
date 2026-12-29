@@ -387,17 +387,18 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     "/antipro", "/shield/status",
   ]);
   const READ_GATED_RE = [
-    /^\/projects\/[^/]+\/(people|location|work-info|visits)(\/.*)?$/,
+    /^\/projects\/[^/]+\/(people|location|work-info|visits|updates)(\/.*)?$/,
     /^\/notes\/[^/]+\/ink(\/.*)?$/,
     /^\/tasks\/[^/]+\/plan$/,
   ];
   const scrubText = (text: string): string => {
-    // Drop ## People / ## Location sections (until the next heading).
+    // Drop ## People / ## Location / ## Updates sections (until the next heading):
+    // updates are free text and can carry phone numbers or exact pins.
     const lines = text.split("\n");
     const out: string[] = [];
     let skipping = false;
     for (const line of lines) {
-      const heading = line.match(/^(#{1,6})\s+(?:📍\s*)?(People|Locations?)\b/i);
+      const heading = line.match(/^(#{1,6})\s+(?:📍\s*)?(People|Locations?|Updates)\b/i);
       if (heading) { skipping = true; out.push(line, "_Hidden from read-only tokens._"); continue; }
       if (skipping && /^#{1,6}\s+/.test(line)) skipping = false;
       if (!skipping) out.push(line);
@@ -698,7 +699,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       return {
         ...projectStats(db, nag()).find((x) => x.slug === p.slug),
         openTasks: cards.filter((t) => t.kind === "task" && t.status !== "done"),
-        doneTasks: cards.filter((t) => t.kind === "task" && t.status === "done").slice(0, 30),
+        doneTasks: cards.filter((t) => t.kind === "task" && t.status === "done"),
         inquiries: cards.filter((t) => t.kind === "inquiry" && t.status !== "done"),
         people,
         location,
@@ -761,6 +762,19 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       const r = await ctx.tasks.convertIdea(req.params.slug, req.params.id);
       return reply.status(201).send({ idea: r.idea, task: toCards(db, [r.task], nag())[0] });
     });
+
+    // --- project updates (## Updates in the project note; generic log,
+    // separate from per-topic remarks). Read-token gated above: free text
+    // can carry phones/pins, same as visit reports.
+    const UpdateBody = z.object({ text: z.string().trim().min(1).max(2000) });
+    api.get<{ Params: { slug: string } }>("/projects/:slug/updates", async (req) =>
+      ({ updates: await ctx.tasks.listProjectUpdates(req.params.slug) }));
+    api.post<{ Params: { slug: string } }>("/projects/:slug/updates", async (req, reply) =>
+      reply.status(201).send(await ctx.tasks.addProjectUpdate(req.params.slug, UpdateBody.parse(req.body))));
+    api.patch<{ Params: { slug: string; id: string } }>("/projects/:slug/updates/:id", async (req) =>
+      ctx.tasks.updateProjectUpdate(req.params.slug, req.params.id, UpdateBody.parse(req.body)));
+    api.delete<{ Params: { slug: string; id: string } }>("/projects/:slug/updates/:id", async (req) =>
+      ctx.tasks.deleteProjectUpdate(req.params.slug, req.params.id));
 
     // --- project visit reports (## Visit reports in the project note)
     const VisitBody = z.object({

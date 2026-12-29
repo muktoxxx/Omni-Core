@@ -317,6 +317,7 @@ describe("read-token minimisation + expiry (audit P1-3)", () => {
     expect(slug).toBeTruthy();
     await app.inject({ method: "POST", url: `/api/projects/${slug}/people`, headers: main, payload: { name: "Contact One", role: "Site lead", phone: "+966512345678" } });
     await app.inject({ method: "PUT", url: `/api/projects/${slug}/location`, headers: main, payload: { label: "Exact gate pin", url: "https://maps.app.goo.gl/secretpin123" } });
+    await app.inject({ method: "POST", url: `/api/projects/${slug}/updates`, headers: main, payload: { text: "Call +966512345678 at the exact gate pin" } });
     await app.inject({ method: "POST", url: "/api/tasks", headers: main, payload: { text: "Inspect Site Alpha", projectSlug: slug } });
     const health = await app.inject({ method: "POST", url: "/api/health/sync", headers: main, payload: { source: "health-connect", days: [{ day: "2026-12-27", steps: 12345, weightKg: 81.5 }] } });
     expect(health.statusCode).toBe(200);
@@ -326,7 +327,7 @@ describe("read-token minimisation + expiry (audit P1-3)", () => {
     const rt = bearer(read.token);
 
     // Bulk / sensitive exports are gated for read, open for full + main.
-    for (const url of ["/api/migration/export", "/api/export.json", "/api/vault-sync/list", "/api/health", "/api/calendar.ics", "/api/habits", "/api/captures", "/api/notifications", `/api/projects/${slug}/people`, `/api/projects/${slug}/location`, `/api/projects/${slug}/visits/export`]) {
+    for (const url of ["/api/migration/export", "/api/export.json", "/api/vault-sync/list", "/api/health", "/api/calendar.ics", "/api/habits", "/api/captures", "/api/notifications", `/api/projects/${slug}/people`, `/api/projects/${slug}/location`, `/api/projects/${slug}/visits/export`, `/api/projects/${slug}/updates`]) {
       const r = await app.inject({ url, headers: rt });
       expect(r.statusCode, url).toBe(403);
       expect(r.json().error, url).toBe("read_token_scope");
@@ -360,6 +361,7 @@ describe("read-token minimisation + expiry (audit P1-3)", () => {
     expect(noteRead.statusCode).toBe(200);
     expect(noteRead.body).not.toContain("966512345678");
     expect(noteRead.body).not.toContain("secretpin123");
+    expect(noteRead.body).not.toContain("Call +966512345678"); // ## Updates hidden from read tokens
     const noteMain = await app.inject({ url: `/api/notes/${projNote.id}`, headers: main });
     expect(noteMain.body).toContain("966512345678");
 

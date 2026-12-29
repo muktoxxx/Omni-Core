@@ -1,6 +1,27 @@
 # Progress
 
-_Last updated: 2026-12-28 · 0.9.24 data-integrity (below)._ Update this file whenever you finish, start or drop something.
+_Last updated: 2026-12-29 · 0.9.25 project Remaining/Updates/Done (below)._ Update this file whenever you finish, start or drop something.
+
+## 0.9.25 Project screen: Remaining → Updates → Done → Ideas → Visit reports (2026-12-29)
+Project screen order owner-approved: Remaining (open tasks + inquiries,
+drag order kept) → Updates → Done (collapsible, collapsed by default,
+done date shown, untick returns to Remaining, no 30-item cap) → Ideas →
+Visit reports; Remaining N · Done M counts in header and section titles;
+project info (work/location/people) below. Generic Updates log:
+quick-add, dated, newest first, edit (date kept) / delete (confirm),
+stored as dated bullets under `## Updates` in the project note
+(`packages/core/src/tasks/updates.ts`, `oc-updated` stamp comment +
+`^update-` anchor, plain Obsidian bullets read too), so vault
+sync/export/Obsidian carry it. Standalone parity (engine CRUD,
+vaultFiles/import, managed-section stray preservation); snapshot merge
+unions by id, newer stamp wins, stale never reverts, equal-stamp
+divergence conflict-copied, delete via `update` tombstone, legacy
+snapshot without `updates` never clears. Read-only tokens: updates
+endpoint 403 `read_token_scope` and `## Updates` scrubbed from note
+bodies (free text can carry phones/pins). Per-topic remarks unchanged.
+Tests: core project-updates, server project-updates (standalone +
+merge), auth-accounts read-token, E2E project updates + done/reopen.
+NOT verified: on-device, Telegram, real Google Drive.
 
 ## 0.9.24 Data integrity: round-trip, merge, read tokens (2026-12-28)
 Standalone vault export/import round-trips every task status/kind, subtasks,

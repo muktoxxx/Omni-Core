@@ -22,12 +22,14 @@ import { isRealDate, isRealTime, localTimeHHMM, todayInTz } from "../util/time.j
 import type { VaultIndexer } from "../vault/indexer.js";
 import { nextOccurrence, parseRecurrence } from "./recurrence.js";
 import { cleanIdeaText, cleanIdeaTopic, ideaLines, parseIdeas, renderIdeaLine, type ProjectIdea } from "./ideas.js";
+import { cleanProjectUpdateText, parseProjectUpdates, projectUpdateLines, renderProjectUpdateLine, type ProjectUpdate } from "./updates.js";
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
 import { inferProjectArea, parseProjectArea, setNoteArea, type ProjectArea } from "./area.js";
 import { cleanWorkInfoField, parseProjectWorkInfo, setNoteWorkInfo, type ProjectWorkInfo } from "./workinfo.js";
 import { cleanLocationLabel, cleanLocationUrl, cleanPersonField, hasLocationSection, legacyPersonLocations, LOCATION_HEADING_RE, mergeLocationValues, parsePeople, parseProjectLocation, personLines, renderLocationLine, renderPersonLine, type ProjectLocation, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
+export type { ProjectUpdate } from "./updates.js";
 export type { ProjectVisit } from "./visits.js";
 export type { ProjectLocation, ProjectPerson } from "./people.js";
 export type { ProjectWorkInfo } from "./workinfo.js";
@@ -732,6 +734,63 @@ export class TaskService {
   }
 
 
+  // ---------- project updates (## Updates in the project note) ----------
+
+  async listProjectUpdates(slug: string): Promise<ProjectUpdate[]> {
+    const path = await this.projectNotePath(slug);
+    return parseProjectUpdates(await this.indexer.vault.read(path));
+  }
+
+  async addProjectUpdate(slug: string, input: { text: string }): Promise<ProjectUpdate> {
+    const text = cleanProjectUpdateText(input.text);
+    if (!text) throw new ValidationError("Write the update first, then add it.");
+    const path = await this.projectNotePath(slug);
+    const update: ProjectUpdate = {
+      id: `update-${randomBytes(5).toString("hex")}`,
+      text: text.slice(0, 2000),
+      date: todayInTz(this.timeZone),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.withNote(path, update.date!, (raw) => insertUnderHeading(raw, "Updates", renderProjectUpdateLine(update)));
+    return update;
+  }
+
+  async updateProjectUpdate(slug: string, id: string, patch: { text: string }): Promise<ProjectUpdate> {
+    const path = await this.projectNotePath(slug);
+    let updated: ProjectUpdate | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = projectUpdateLines(lines).find((x) => x.update.id === id);
+      if (!hit) throw new TaskNotFoundError(`No update ${id} in ${slug}`);
+      const text = cleanProjectUpdateText(patch.text);
+      if (!text) throw new ValidationError("An update can't be empty — delete it instead.");
+      // Editing keeps the original date; the stamp moves so snapshot
+      // merge can tell this edit is newer than a stale copy.
+      updated = { ...hit.update, text: text.slice(0, 2000), updatedAt: new Date().toISOString() };
+      lines[hit.index] = renderProjectUpdateLine(updated);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return updated!;
+  }
+
+  async deleteProjectUpdate(slug: string, id: string): Promise<{ text: string }> {
+    const path = await this.projectNotePath(slug);
+    let removed: ProjectUpdate | null = null;
+    await this.indexer.lock.run(path, async () => {
+      const raw = await this.indexer.vault.read(path);
+      const lines = splitLines(raw);
+      const hit = projectUpdateLines(lines).find((x) => x.update.id === id);
+      if (!hit) throw new TaskNotFoundError(`No update ${id} in ${slug}`);
+      removed = hit.update;
+      lines.splice(hit.index, 1);
+      await this.indexer.vault.writeAtomic(path, lines.join(detectEol(raw)));
+      await this.indexer.indexFileUnlocked(path);
+    });
+    return { text: removed!.text };
+  }
+
   // ---------- project visit reports (## Visit reports in the project note) ----------
 
   /** Visit + whether its follow-up task is still open (null = no follow-up task). */
@@ -1163,7 +1222,7 @@ export class TaskService {
     await this.indexer.lock.run(path, async () => {
       const vault = this.indexer.vault;
       if (!(await vault.exists(path))) {
-        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\narea: ${area}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Location\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
+        await vault.writeAtomic(path, `---\nproject: ${JSON.stringify(name)}\ntitle: ${JSON.stringify(name)}\ncreated: ${today}\narea: ${area}\ntags: [project]\n---\n\n# ${name}\n\n## Tasks\n\n## Updates\n\n## Location\n\n## People\n\n## Ideas\n\n## Visit reports\n`);
         created = true;
       }
       await this.indexer.indexFileUnlocked(path);

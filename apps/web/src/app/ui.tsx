@@ -182,7 +182,12 @@ export function taskLine(t: TaskCard, inProject = false): { text: string; warn: 
     if (t.status === "done") return t.inquiryAnswer ? { text: t.inquiryAnswer, warn: false } : null;
     return bits.length ? { text: bits.join(" · "), warn: false } : null;
   }
-  if (t.status === "done") return null;
+  if (t.status === "done") {
+    // Done topics keep their done date visible (project Done section);
+    // unticking moves the topic back to Remaining.
+    const day = t.completedAt?.slice(0, 10);
+    return day ? { text: `Done ${shortDay(day)} · ${day}`, warn: false } : { text: "Done", warn: false };
+  }
   const n = nagLine(t);
   const parts: string[] = [];
   const pct = progressOf(t);

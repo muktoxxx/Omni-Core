@@ -166,6 +166,7 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
   for (const p of local.projects) {
     p.ideas = p.ideas.filter((i) => !dead("idea", i.id));
     p.visits = p.visits.filter((v) => !dead("visit", v.id));
+    p.updates = (p.updates ?? []).filter((u) => !dead("update", u.id, u.updatedAt ?? undefined));
     // Person tombstones (defensive: kind "person" once the engine stamps
     // person deletes) delete unless the person was edited after the delete.
     const before = (p.people ?? []).length;
@@ -259,6 +260,7 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
       rp.people = Array.isArray(rp.people) ? rp.people : [];
       rp.ideas = Array.isArray(rp.ideas) ? rp.ideas : [];
       rp.visits = Array.isArray(rp.visits) ? rp.visits : [];
+      rp.updates = Array.isArray(rp.updates) ? rp.updates : [];
       if (!rp.location || typeof rp.location !== "object") rp.location = { label: null, url: null };
       local.projects.push(rp); mark("projects");
       if (rp.title) { setAnchor(`project:${rp.slug}:title`, rp.title); mark("project-title"); }
@@ -369,6 +371,28 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
       else if (JSON.stringify(mv) !== JSON.stringify(v)) {
         conflicts.push(`visit: ${v.site} ${v.date}`);
         addConflictNote(`visit-${v.id}.md`, `# Conflict copy: visit ${v.site} ${v.date}\n\n\`\`\`json\n${JSON.stringify(v, null, 2)}\n\`\`\`\n`, `Conflict copy: visit ${v.site}`);
+      }
+    }
+    // Project updates: union by id (absence is never a delete — only an
+    // "update" tombstone deletes). Same id edited on both sides: the
+    // newer updatedAt stamp wins, so a stale snapshot never reverts a
+    // local edit; equal/no stamps with different text keep local and
+    // preserve the remote wording as a conflict copy (people pattern).
+    if (has(rp, "updates") && Array.isArray(rp.updates)) {
+      mp.updates ??= [];
+      for (const u of rp.updates) {
+        if (!u?.id || !u.text || dead("update", u.id, u.updatedAt ?? undefined)) continue;
+        dropTombstone("update", u.id);
+        const mu = mp.updates.find((x) => x.id === u.id);
+        if (!mu) { mp.updates.push(clone(u)); mark("updates"); }
+        else if (JSON.stringify(mu) !== JSON.stringify(u)) {
+          if ((u.updatedAt ?? "") > (mu.updatedAt ?? "")) { Object.assign(mu, clone(u)); mark("updates"); }
+          else if ((u.updatedAt ?? "") === (mu.updatedAt ?? "")) {
+            conflicts.push(`update: ${u.text}`);
+            addConflictNote(`update-${u.id}.md`, `# Conflict copy: project update\n\n${u.text}${u.date ? `\n\nDate: ${u.date}` : ""}\n`, `Conflict copy: update ${u.text}`);
+          }
+          // Older remote edit: superseded, not a conflict, never a revert.
+        }
       }
     }
   }

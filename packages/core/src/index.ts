@@ -23,5 +23,6 @@ export * from "./ai/semantic.js";
 export * from "./ai/features.js";
 export * from "./capture/understand.js";
 export * from "./tasks/ideas.js";
+export * from "./tasks/updates.js";
 export * from "./tasks/people.js";
 export * from "./tasks/area.js";

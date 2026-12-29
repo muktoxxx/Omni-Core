@@ -4,7 +4,7 @@ import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
 import { localReq, standaloneMode, load as loadLocal } from "./local/engine";
 import { exportSnapshotJson } from "./local/sync";
-import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectPerson, ProjectWorkInfo, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectWorkInfo, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -318,6 +318,10 @@ export const api = {
   updateIdea: (slug: string, id: string, patch: Partial<ProjectIdea>) => req<ProjectIdea>("PATCH", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`, patch),
   deleteIdea: (slug: string, id: string) => req<{ text: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}`),
   convertIdea: (slug: string, id: string) => req<{ idea: ProjectIdea; task: TaskCard }>("POST", `/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(id)}/convert`),
+  projectUpdates: (slug: string) => req<{ updates: ProjectUpdate[] }>("GET", `/projects/${encodeURIComponent(slug)}/updates`),
+  addProjectUpdate: (slug: string, text: string) => req<ProjectUpdate>("POST", `/projects/${encodeURIComponent(slug)}/updates`, { text }),
+  updateProjectUpdate: (slug: string, id: string, text: string) => req<ProjectUpdate>("PATCH", `/projects/${encodeURIComponent(slug)}/updates/${encodeURIComponent(id)}`, { text }),
+  deleteProjectUpdate: (slug: string, id: string) => req<{ text: string }>("DELETE", `/projects/${encodeURIComponent(slug)}/updates/${encodeURIComponent(id)}`),
   visits: (slug: string, site = "") => req<{ visits: ProjectVisit[]; summary: VisitSummary }>("GET", `/projects/${encodeURIComponent(slug)}/visits${site ? `?site=${encodeURIComponent(site)}` : ""}`),
   addVisit: (slug: string, body: Record<string, unknown>) => req<ProjectVisit>("POST", `/projects/${encodeURIComponent(slug)}/visits`, body),
   updateVisit: (slug: string, id: string, body: Record<string, unknown>) => req<ProjectVisit>("PATCH", `/projects/${encodeURIComponent(slug)}/visits/${encodeURIComponent(id)}`, body),

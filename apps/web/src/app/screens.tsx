@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
 import { coordsLabel, isPoorAccuracy, mapsUrlFor, sampleCurrentLocation, telegramGeo, type LocationFix } from "../lib/currentLocation";
-import type { Project, ProjectArea, ProjectIdea, ProjectPerson, ProjectVisit, ProjectWorkInfo } from "../lib/types";
+import type { Project, ProjectArea, ProjectIdea, ProjectPerson, ProjectUpdate, ProjectVisit, ProjectWorkInfo } from "../lib/types";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
 import { AddSheet } from "./AddSheet";
@@ -263,35 +263,48 @@ export function ProjectScreen() {
         <Ring percent={p.percent} size={40} />
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="m-0 truncate font-display text-[26px] font-extrabold tracking-tight">{p.title}</h1>
-          <span className="text-[14px]" style={hint}>{[`${p.done} of ${p.total} done`, p.overdue ? `${p.overdue} late` : "", p.blocked ? `${p.blocked} waiting` : ""].filter(Boolean).join(" · ")}</span>
+          <span className="text-[14px]" style={hint}>{[`Remaining ${p.openTasks.length + (p.inquiries?.length ?? 0)} · Done ${p.doneTasks.length}`, p.overdue ? `${p.overdue} late` : "", p.blocked ? `${p.blocked} waiting` : ""].filter(Boolean).join(" · ")}</span>
         </div>
         <button type="button" onClick={() => setDeleting(true)} aria-label={`Delete project ${p.title}`} className="rounded-full p-2" style={hint}><Trash2 size={18} /></button>
       </div>
-      {p.openTasks.length > 0 ? (
-        <Group title="To do" help="Drag the grip handle to put tasks in the order you want to finish them. The order is saved.">
-          <Card><DraggableList items={p.openTasks} onSave={(order) => api.reorderProject(p.slug, order)} renderItem={(t) => <TaskRow t={t} chevron inProject />} /></Card>
-        </Group>
-      ) : (
-        <Empty title={p.total ? "All done here" : "No tasks yet"} text={p.total ? "Nice. Add the next thing when it comes up." : "Add the first one with the button below."} />
-      )}
-      {!!p.inquiries?.length && (
-        <Group title="Inquiry — to check" help="Questions for this project. Answer one and the finding stays as a record; see all projects together in More → Inquiry.">
-          <Card>{p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}</Card>
-        </Group>
-      )}
+      {/* Order (owner-approved 2026-12-29): Remaining → Updates → Done →
+          Ideas → Visit reports. Project info (work/location/people) stays
+          below those five. Nothing is deleted by ticking: a done topic
+          moves to Done with its date, unticking moves it back. */}
+      <Group title={`Remaining ${p.openTasks.length + (p.inquiries?.length ?? 0)}`} help="Open topics and tasks for this project. Tick one done and it moves to Done below with its date — ticking deletes nothing. Drag the grip handle to put tasks in the order you want to finish them.">
+        {p.openTasks.length > 0 || p.inquiries?.length ? (
+          <Card>
+            {p.openTasks.length > 0 && <DraggableList items={p.openTasks} onSave={(order) => api.reorderProject(p.slug, order)} renderItem={(t) => <TaskRow t={t} chevron inProject />} />}
+            {!!p.inquiries?.length && (
+              <>
+                <p className="m-0 px-4 pb-1 pt-3 text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Inquiry — to check</p>
+                {p.inquiries.map((t) => <TaskRow key={t.id} t={t} chevron inProject />)}
+              </>
+            )}
+          </Card>
+        ) : (
+          <Card><p className="m-0 px-4 py-3.5 text-[14.5px]" style={hint}>{p.total ? "All done here. Add the next thing when it comes up." : "No tasks yet. Add the first one with the button below."}</p></Card>
+        )}
+      </Group>
+      <UpdatesSection slug={p.slug} />
+      <section className="flex flex-col gap-2 px-4" aria-label="Done">
+        <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
+          className="flex items-center gap-2 px-1 text-left">
+          <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Done {p.doneTasks.length}</span>
+          <ChevronDown size={15} style={{ ...hint, transform: showDone ? undefined : "rotate(-90deg)" }} aria-hidden />
+          <span className="text-[13px]" style={hint}>{showDone ? "Hide" : "Show"}</span>
+        </button>
+        {showDone && (p.doneTasks.length > 0 ? (
+          <Card>{p.doneTasks.map((t) => <TaskRow key={t.id} t={t} inProject />)}</Card>
+        ) : (
+          <Card><p className="m-0 px-4 py-3.5 text-[14.5px]" style={hint}>Nothing done yet. Tick a topic in Remaining and it lands here with its date.</p></Card>
+        ))}
+      </section>
+      <IdeasSection slug={p.slug} />
+      <VisitsSection slug={p.slug} />
       {(p.area ?? "work") === "work" && <WorkInfoSection slug={p.slug} initial={p.workInfo} />}
       <LocationSection slug={p.slug} />
       <PeopleSection slug={p.slug} />
-      <IdeasSection slug={p.slug} />
-      <VisitsSection slug={p.slug} />
-      {p.doneTasks.length > 0 && (
-        <section className="flex flex-col gap-1 px-4" aria-label="Done">
-          <button type="button" onClick={() => setShowDone((v) => !v)} className="self-start px-1.5 font-display text-[14.5px] font-bold" style={hint}>
-            {showDone ? "Hide" : "Show"} {p.doneTasks.length} done
-          </button>
-          {showDone && <div className="flex flex-col">{p.doneTasks.map((t) => <TaskRow key={t.id} t={t} inProject />)}</div>}
-        </section>
-      )}
       {adding && <AddSheet project={{ slug: p.slug, title: p.title }} onClose={() => setAdding(false)} />}
       {deleting && (
         <Confirm
@@ -572,6 +585,70 @@ function PeopleSection({ slug }: { slug: string }) {
           {field("Phone / WhatsApp", "phone", { placeholder: "+966…", maxLength: "40", inputMode: "tel", autoComplete: "tel" })}
           <Button tone="accent" disabled={!form.name.trim()} onClick={save}>{editing === "new" ? "Add to project info" : "Save"}</Button>
         </Sheet>
+      )}
+    </Group>
+  );
+}
+
+function UpdatesSection({ slug }: { slug: string }) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState<ProjectUpdate | null>(null);
+  const [editText, setEditText] = useState("");
+  const [deleting, setDeleting] = useState<ProjectUpdate | null>(null);
+  const q = useQuery({ queryKey: ["project-updates", slug], queryFn: () => api.projectUpdates(slug) });
+  const updates = q.data?.updates ?? [];
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); await refreshAll(); if (ok) toast.show({ text: ok }); }
+    catch (e) { toast.show({ text: errorText(e, "That didn't work. Try again.") }); }
+  };
+  const add = () => {
+    if (!text.trim()) return;
+    const t = text.trim();
+    setText("");
+    void run(() => api.addProjectUpdate(slug, t), "Update added");
+  };
+  const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
+  return (
+    <Group title="Updates" help="A running log for the whole project — what changed, what arrived, what someone said. Newest first. They live under ## Updates in the project note, so they sync and export with the vault. Updates on a single topic still live on that topic.">
+      <Card>
+        <div className="flex gap-2 px-4 py-3.5">
+          <label htmlFor="project-update-text" className="sr-only">New project update</label>
+          <input id="project-update-text" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Add an update…"
+            className="min-w-0 flex-1 rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+          <Button tone="accent" disabled={!text.trim()} onClick={add}><Plus size={16} aria-hidden />Add</Button>
+        </div>
+        {updates.map((u) => (
+          <div key={u.id} className="flex items-start gap-2 px-4 py-3">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15px] leading-snug">{u.text}</span>
+              {u.date && <span className="text-[12.5px]" style={hint}>{longDay(u.date)} · {u.date}</span>}
+            </span>
+            <button type="button" aria-label="Edit update" className="rounded-full p-1.5" style={hint}
+              onClick={() => { setEditing(u); setEditText(u.text); }}><Pencil size={16} /></button>
+            <button type="button" aria-label="Delete update" className="rounded-full p-1.5" style={hint}
+              onClick={() => setDeleting(u)}><Trash2 size={16} /></button>
+          </div>
+        ))}
+        {q.isError && <p className="m-0 px-4 py-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load updates.")}</p>}
+        {!q.isError && updates.length === 0 && (
+          <p className="m-0 px-4 py-3 text-[14px]" style={hint}>No updates yet. Add the first one above — it stays dated, newest first.</p>
+        )}
+      </Card>
+      {editing && (
+        <Sheet title="Edit update" onClose={() => setEditing(null)}>
+          <label htmlFor="project-update-edit" className="sr-only">Update</label>
+          <input id="project-update-edit" autoFocus value={editText} maxLength={2000} onChange={(e) => setEditText(e.target.value)}
+            className="rounded-[18px] px-3.5 py-3 text-[16px] outline-none" style={inputStyle} />
+          {editing.date && <p className="m-0 text-[13px]" style={hint}>Added {editing.date} — editing keeps that date.</p>}
+          <Button tone="accent" disabled={!editText.trim()} onClick={() => { const id = editing.id; setEditing(null); void run(() => api.updateProjectUpdate(slug, id, editText.trim()), "Update saved"); }}>Save update</Button>
+        </Sheet>
+      )}
+      {deleting && (
+        <Confirm title="Delete this update?" text={deleting.text} confirm="Delete update"
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => { const id = deleting.id; setDeleting(null); await run(() => api.deleteProjectUpdate(slug, id), "Update deleted"); }} />
       )}
     </Group>
   );
