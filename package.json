@@ -1,7 +1,7 @@
 {
   "name": "omnicore-workspace",
   "private": true,
-  "version": "0.9.26",
+  "version": "0.9.27",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -31,5 +31,9 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "glob": "^15.0.14",
+    "minimatch": "^11.0.23"
   }
 }

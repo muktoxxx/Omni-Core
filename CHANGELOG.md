@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.27] — 2026-12-31 · Dependency security update
+- Updated the file-matching libraries used for static file serving
+  (glob and minimatch) to patched releases, clearing the advisories
+  published on 2026-12-31. No behaviour change.
+
 ## [0.9.26] — 2026-12-31 · Work hours, project summary and follow-ups
 - **Work / Personal windows:** set work days and hours in Settings.
   Today, habits, Telegram and reminders show Work inside work hours
