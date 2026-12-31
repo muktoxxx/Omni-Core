@@ -9,6 +9,7 @@ import { followUpDue, parseFollowUp } from "./followup.js";
 import { mergeLocationValues } from "./people.js";
 import { parseTopicMeta, TOPIC_LABELS, type TopicLabel } from "./topic.js";
 import { parseProjectUpdates } from "./updates.js";
+import { parseQuoteNos } from "./workinfo.js";
 
 /**
  * Read models for the web app and Mini App. Everything the UI shows about a task is computed
@@ -322,7 +323,7 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
   return rows.map((r) => {
     const total = Number(r.total), done = Number(r.done);
     const loc = mergeLocationValues({ label: r.locationLabel, url: r.locationUrl }, []); // promote merged-label URL on read
-    return { ...r, followUp: parseFollowUp(r.followUp), locationLabel: loc.label, locationUrl: loc.url, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), people: peopleByProject.get(r.id) ?? [], percent: total ? Math.round((done / total) * 100) : 0 };
+    return { ...r, quoteNos: parseQuoteNos(r.quoteNo), followUp: parseFollowUp(r.followUp), locationLabel: loc.label, locationUrl: loc.url, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), people: peopleByProject.get(r.id) ?? [], percent: total ? Math.round((done / total) * 100) : 0 };
   });
 }
 
@@ -332,6 +333,8 @@ export interface WorkDashboardProject {
   slug: string;
   workType: string | null;
   quoteNo: string | null;
+  /** Every quote in the field (list/range expanded) — one link each. */
+  quoteNos: string[];
   total: number;
   open: number;
   done: number;
@@ -439,6 +442,7 @@ export function workDashboard(db: DB, cfg: NagConfig, now = new Date()): WorkDas
       slug: p.slug,
       workType: p.workType,
       quoteNo: p.quoteNo,
+      quoteNos: parseQuoteNos(p.quoteNo),
       total: live.length,
       open: open.length,
       done: live.filter((t) => t.status === "done").length,
@@ -507,7 +511,7 @@ export const normQuote = (v: string | null | undefined) => (v ?? "").toLowerCase
 
 export interface ProjectSearchHit {
   id: string; title: string; slug: string; area: "work" | "personal";
-  workType: string | null; quoteNo: string | null;
+  workType: string | null; quoteNo: string | null; quoteNos: string[];
   people: { name: string; role: string | null }[];
   /** Why it matched, for the result subtitle: quote / person / work type. */
   matched: string | null;
@@ -529,19 +533,21 @@ export function searchProjects(db: DB, q: string): ProjectSearchHit[] {
   const hits: { hit: ProjectSearchHit; rank: number }[] = [];
   for (const p of db.select().from(projects).all()) {
     const people = peopleByProject.get(p.id) ?? [];
-    const quote = normQuote(p.quoteNo);
+    const quoteNos = parseQuoteNos(p.quoteNo);
+    const exactQuote = nq ? quoteNos.find((q) => normQuote(q) === nq) : undefined;
+    const partialQuote = nq.length >= 3 ? quoteNos.find((q) => normQuote(q).includes(nq)) : undefined;
     let rank = -1; let matched: string | null = null;
-    if (quote && nq && quote === nq) { rank = 0; matched = `Quote ${p.quoteNo}`; }
+    if (exactQuote) { rank = 0; matched = `Quote ${exactQuote}`; }
     else if (p.title.toLowerCase() === clean) rank = 1;
     else if (p.title.toLowerCase().startsWith(clean)) rank = 2;
-    else if (quote && nq.length >= 3 && quote.includes(nq)) { rank = 3; matched = `Quote ${p.quoteNo}`; }
+    else if (partialQuote) { rank = 3; matched = `Quote ${partialQuote}`; }
     else if (p.title.toLowerCase().includes(clean) || p.slug.includes(clean.replace(/\s+/g, "-"))) rank = 4;
     else if (p.workType?.toLowerCase().includes(clean)) { rank = 5; matched = p.workType; }
     else {
       const person = people.find((x) => x.name.toLowerCase().includes(clean) || x.role?.toLowerCase().includes(clean));
       if (person) { rank = 6; matched = person.role ? `${person.name} · ${person.role}` : person.name; }
     }
-    if (rank >= 0) hits.push({ rank, hit: { id: p.id, title: p.title, slug: p.slug, area: p.area, workType: p.workType, quoteNo: p.quoteNo, people, matched } });
+    if (rank >= 0) hits.push({ rank, hit: { id: p.id, title: p.title, slug: p.slug, area: p.area, workType: p.workType, quoteNo: p.quoteNo, quoteNos, people, matched } });
   }
   return hits.sort((a, b) => a.rank - b.rank || a.hit.title.localeCompare(b.hit.title)).slice(0, 12).map((x) => x.hit);
 }

@@ -12,6 +12,7 @@
 import { ApiError } from "../errors";
 import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus, TopicLabel, TopicMeta } from "../types";
 import { normQuote, projectMatches, sortProjectMatches } from "../projectSearch";
+import { parseQuoteNos } from "../quoteNos";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -2065,7 +2066,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
         const followupsDue = openTs.filter((x) => dueNow(x.followUp, x.remarks.at(-1)?.at)).length +
           (dueNow(p.followUp, lastUpdateAt) ? 1 : 0);
         return { id: p.id, title: p.title, slug: p.slug,
-          workType: p.workType ?? null, quoteNo: p.quoteNo ?? null,
+          workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, quoteNos: parseQuoteNos(p.quoteNo),
           total: live.length, open: openTs.length,
           done: live.filter((x) => x.status === "done").length,
           overdue: openTs.filter((x) => x.dueDate !== null && x.dueDate < t).length,
@@ -2133,10 +2134,11 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     const views = st.projects.map((pr) => ({ id: pr.id, title: pr.title, slug: pr.slug, area: pr.area ?? inferProjectArea(pr.title, pr.slug), workType: pr.workType ?? null, quoteNo: pr.quoteNo ?? null, people: (pr.people ?? []).map((x) => ({ name: x.name, role: x.role ?? null })), total: 0, done: 0, blocked: 0, overdue: 0, dueToday: 0, percent: 0 }));
     const projects = sortProjectMatches(views.filter((v) => projectMatches(v, raw)), raw).slice(0, 12).map((v) => {
       const person = (v.people ?? []).find((x) => x.name.toLowerCase().includes(needle) || x.role?.toLowerCase().includes(needle));
-      const matched = v.quoteNo && normQuote(v.quoteNo) === normQuote(raw) ? `Quote ${v.quoteNo}`
+      const exactQuote = parseQuoteNos(v.quoteNo).find((q) => normQuote(q) === normQuote(raw));
+      const matched = exactQuote ? `Quote ${exactQuote}`
         : person && !v.title.toLowerCase().includes(needle) ? (person.role ? `${person.name} · ${person.role}` : person.name)
         : v.workType && v.workType.toLowerCase().includes(needle) && !v.title.toLowerCase().includes(needle) ? v.workType : null;
-      return { id: v.id, title: v.title, slug: v.slug, area: v.area, workType: v.workType ?? null, quoteNo: v.quoteNo ?? null, people: v.people ?? [], matched };
+      return { id: v.id, title: v.title, slug: v.slug, area: v.area, workType: v.workType ?? null, quoteNo: v.quoteNo ?? null, quoteNos: parseQuoteNos(v.quoteNo), people: v.people ?? [], matched };
     });
     return done({ projects, tasks: st.tasks.filter((x) => x.title.toLowerCase().includes(needle)).map(card),
       notes: st.notes.filter((n) => (n.title + n.content).toLowerCase().includes(needle)).map((n) => ({ ...noteItem(n), snippet: n.content.slice(0, 160) })) }) as T; }
@@ -2348,7 +2350,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   /* projects / ideas / visits */
   const projView = (p: LocalProject): Project => { const all = st.tasks.filter((x) => x.projectId === p.id);
     const ts = all.filter((x) => x.kind !== "inquiry");
-    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, people: (p.people ?? []).map((x) => ({ name: x.name, role: x.role ?? null })),
+    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, quoteNos: parseQuoteNos(p.quoteNo), people: (p.people ?? []).map((x) => ({ name: x.name, role: x.role ?? null })),
       ...({ followUp: p.followUp ?? null } as Partial<Project>), total: ts.length, done: ts.filter((x) => x.status === "done").length,
       blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
       dueToday: ts.filter((x) => open(x) && x.dueDate === t).length,
@@ -2371,7 +2373,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.projects = st.projects.filter((x) => x.id !== p.id);
       addTombstone({ kind: "project", id: p.id, slug: p.slug, path: `projects/${p.slug}.md` }); save();
       return done({ title: p.title, tasksDeleted: q.get("keepTasks") === "true" ? 0 : ts.length, tasksKept: q.get("keepTasks") === "true" ? ts.length : 0 }) as T; }
-    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [], location: p.location ?? { label: null, url: null }, workInfo: { workType: p.workType ?? null, quoteNo: p.quoteNo ?? null } }) as T;
+    if (!seg[2]) return done({ ...projView(p), openTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x)).map(card), doneTasks: st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && x.status === "done").map(card), inquiries: st.tasks.filter((x) => x.projectId === p.id && x.kind === "inquiry" && open(x)).map(card), people: p.people ?? [], location: p.location ?? { label: null, url: null }, workInfo: { workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, quoteNos: parseQuoteNos(p.quoteNo) } }) as T;
     if (seg[2] === "reorder" && method === "POST") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       const openTasks = st.tasks.filter((x) => x.projectId === p.id && x.kind !== "inquiry" && open(x));

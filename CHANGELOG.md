@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.28] — 2026-12-31 · Multiple quote numbers per project
+- **Quote No lists and ranges:** a project can carry several quotes —
+  write them as a list (AJ-57276, AJ-57277) or a range
+  (AJ-57117 to AJ-57121). Every quote gets its own tappable link in
+  Project info and on the work dashboard, project search and global
+  search find the project by any of its quote numbers, and the
+  project summary lists them all.
+
 ## [0.9.27] — 2026-12-31 · Dependency security update
 - Updated the file-matching libraries used for static file serving
   (glob and minimatch) to patched releases, clearing the advisories

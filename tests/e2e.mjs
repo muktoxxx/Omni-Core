@@ -646,6 +646,16 @@ await c.run("work window, follow-up, topic, dashboard, quotation settings", asyn
   assert(Array.isArray(byQuote.tasks) && Array.isArray(byQuote.notes), "tasks/notes separate");
   eq((await api.get("/api/search?q=saaid")).json.projects[0]?.slug, slug);
   assert((await api.get("/api/search?q=cctv")).json.projects.some((x) => x.slug === slug), "work-type search");
+  // Multiple quotes: list + range, search by any, dashboard carries all.
+  await api.raw("PUT", `/api/projects/${slug}/work-info`, { quoteNo: "AJ-57276, AJ-57277" });
+  eq((await api.get("/api/search?q=aj57277")).json.projects[0]?.matched, "Quote AJ-57277");
+  await api.raw("PUT", `/api/projects/${slug}/work-info`, { quoteNo: "AJ-57117 to AJ-57121" });
+  eq((await api.get("/api/search?q=AJ-57119")).json.projects[0]?.slug, slug);
+  const dash2 = (await api.get("/api/dashboard/work")).json;
+  eq(dash2.projects.find((x) => x.slug === slug)?.quoteNos,
+    ["AJ-57117", "AJ-57118", "AJ-57119", "AJ-57120", "AJ-57121"]);
+  eq((await api.post("/api/quotation/open", { quoteNo: "AJ-57119" })).json.url,
+    "https://dash.ajquote.dpdns.org/quote?recall=AJ-57119");
   const listed = (await api.get("/api/projects")).json.find((x) => x.slug === slug);
   eq(listed.people, [{ name: "Saaid", role: "Electrician" }]);
 });

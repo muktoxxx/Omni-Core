@@ -7,7 +7,7 @@ import { coordsLabel, isPoorAccuracy, mapsUrlFor, sampleCurrentLocation, telegra
 import type { FollowUp, Prefs, Project, ProjectArea, ProjectDetail, ProjectIdea, ProjectPerson, ProjectUpdate, ProjectVisit, ProjectWorkInfo, TaskCard, TopicLabel } from "../lib/types";
 import { cleanTemplateTopics, formatCost, STANDARD_TOPICS, TOPIC_LABELS, TOPIC_LABEL_WORD, topicCostTotal, topicLabelCounts, topicLabelOf, topicMetaParts, topicOf, topicTimeline } from "../lib/topic";
 import { contactOf, contactText, copyText, shareText, shareVcf } from "../lib/contact";
-import { openQuote, QUOTE_NO_HINT } from "../lib/quotation";
+import { openQuote, parseQuoteNos, QUOTE_NO_HINT } from "../lib/quotation";
 import { projectMatches, sortProjectMatches } from "../lib/projectSearch";
 import { ageDays, currentArea, followUpLabel, heldCount, isFollowUpDue, isStale, nextWindowOpen, SNOOZE_OPTIONS, taskArea, visibleInWindow, workWindowOf, type WindowView } from "../lib/windows";
 import { dayLabel } from "../lib/format";
@@ -562,7 +562,7 @@ function WorkDashboardCard() {
   const [openingQuote, setOpeningQuote] = useState<string | null>(null);
   const tapQuote = async (slug: string, quoteNo: string) => {
     if (openingQuote) return;
-    setOpeningQuote(slug);
+    setOpeningQuote(`${slug}:${quoteNo}`);
     try { await openQuote(quoteNo, toast); } finally { setOpeningQuote(null); }
   };
   const q = useQuery({ queryKey: ["work-dashboard"], queryFn: api.workDashboard, staleTime: 60_000 });
@@ -642,15 +642,19 @@ function WorkDashboardCard() {
                   )}
                 </span>
               </button>
-              {proj.quoteNo && (
-                <button type="button" disabled={openingQuote !== null}
-                  aria-label={`Open quote ${proj.quoteNo} for ${proj.title}`}
-                  onClick={() => void tapQuote(proj.slug, proj.quoteNo!)}
-                  className="flex max-w-[42%] flex-none items-center gap-1 truncate rounded-full px-2.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
-                  style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
-                  <span className="truncate">{openingQuote === proj.slug ? "Opening…" : `Quote ${proj.quoteNo}`}</span>
-                  <ExternalLink size={12} className="flex-none" aria-hidden />
-                </button>
+              {(proj.quoteNos ?? parseQuoteNos(proj.quoteNo)).length > 0 && (
+                <span className="flex max-w-[46%] flex-none flex-wrap justify-end gap-1">
+                  {(proj.quoteNos ?? parseQuoteNos(proj.quoteNo)).map((qn) => (
+                    <button key={qn} type="button" disabled={openingQuote !== null}
+                      aria-label={`Open quote ${qn} for ${proj.title}`}
+                      onClick={() => void tapQuote(proj.slug, qn)}
+                      className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
+                      style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
+                      <span>{openingQuote === `${proj.slug}:${qn}` ? "Opening…" : qn}</span>
+                      <ExternalLink size={12} className="flex-none" aria-hidden />
+                    </button>
+                  ))}
+                </span>
               )}
               <ChevronRight size={16} className="flex-none" style={hint} aria-hidden />
               </div>
@@ -700,7 +704,7 @@ export function ProjectsScreen() {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-[16px] font-semibold">{proj.title}</span>
             <span className="truncate text-[13.5px]" style={{ color: proj.overdue || proj.blocked ? "var(--tg-warn)" : "var(--tg-hint)" }}>
-              {[searching ? proj.workType : null, searching && proj.quoteNo ? `Quote ${proj.quoteNo}` : null,
+              {[searching ? proj.workType : null, searching && proj.quoteNo ? `Quote ${(proj.quoteNos ?? parseQuoteNos(proj.quoteNo)).join(", ") || proj.quoteNo}` : null,
                 searching ? (proj.people ?? []).map((x) => x.role ? `${x.name} · ${x.role}` : x.name).join(", ") || null : null,
                 proj.total ? [`${proj.done} of ${proj.total} done`, proj.overdue ? `${proj.overdue} late` : "", proj.blocked ? `${proj.blocked} waiting` : "", proj.dueToday ? `${proj.dueToday} today` : "", proj.inquiryCount ? `${proj.inquiryCount} inquiry` : ""].filter(Boolean).join(" · ") : proj.inquiryCount ? `${proj.inquiryCount} inquiry to check` : "No tasks yet",
               ].filter(Boolean).join(" · ")}
@@ -934,7 +938,7 @@ function ProjectSummary({ p }: { p: ProjectDetail }) {
     return { last, stale, age };
   };
   const summaryText = () => [
-    `${p.title} — ${AREA_LABEL[p.area ?? "work"]}${p.workInfo?.workType ? ` · ${p.workInfo.workType}` : ""}${p.workInfo?.quoteNo ? ` · Quote ${p.workInfo.quoteNo}` : ""}`,
+    `${p.title} — ${AREA_LABEL[p.area ?? "work"]}${p.workInfo?.workType ? ` · ${p.workInfo.workType}` : ""}${p.workInfo?.quoteNo ? ` · Quote ${(p.workInfo.quoteNos ?? parseQuoteNos(p.workInfo.quoteNo)).join(", ") || p.workInfo.quoteNo}` : ""}`,
     `Remaining ${topics.length} · Done ${p.doneTasks.length} · Inquiries ${p.inquiries?.length ?? 0} · Updates ${updates.length}`,
     ...(location?.label || location?.url ? [`Location: ${location.label ?? location.url}`] : []),
     ...(people.length ? [`People: ${people.map((x) => [x.name, x.role, x.phone].filter(Boolean).join(" · ")).join("; ")}`] : []),
@@ -1082,7 +1086,7 @@ function ProjectSummary({ p }: { p: ProjectDetail }) {
 function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWorkInfo }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
-  const [openingQuote, setOpeningQuote] = useState(false);
+  const [openingQuote, setOpeningQuote] = useState<string | null>(null);
   const [workType, setWorkType] = useState("");
   const [quoteNo, setQuoteNo] = useState("");
   const q = useQuery({ queryKey: ["project-work-info", slug], queryFn: () => api.projectWorkInfo(slug), initialData: initial });
@@ -1094,10 +1098,10 @@ function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWor
       setEditing(false); await refreshAll(); toast.show({ text: "Work info saved" });
     } catch (e) { toast.show({ text: errorText(e, "Couldn't save work info. Try again.") }); }
   };
-  const tapQuote = async () => {
-    if (openingQuote || !info?.quoteNo) return;
-    setOpeningQuote(true);
-    try { await openQuote(info.quoteNo, toast); } finally { setOpeningQuote(false); }
+  const tapQuote = async (qn: string) => {
+    if (openingQuote) return;
+    setOpeningQuote(qn);
+    try { await openQuote(qn, toast); } finally { setOpeningQuote(null); }
   };
   const inputStyle = { background: "var(--tg-secondary)", color: "var(--tg-fg)" } as const;
   const row = (label: string, value?: string | null) => (
@@ -1112,14 +1116,20 @@ function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWor
         {row("Work type", info?.workType)}
         {info?.quoteNo ? (
           <div className="flex items-start gap-3 px-4 py-3">
-            <span className="w-24 flex-none text-[13px] font-semibold" style={hint}>Quote No</span>
-            <button type="button" disabled={openingQuote} onClick={() => void tapQuote()}
-              aria-label={`Open quote ${info.quoteNo}`}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[15px] font-semibold leading-snug disabled:opacity-50"
-              style={{ color: "var(--tg-link)" }}>
-              <span className="min-w-0 truncate">{openingQuote ? "Opening…" : info.quoteNo}</span>
-              <ExternalLink size={14} className="flex-none" aria-hidden />
-            </button>
+            <span className="w-24 flex-none pt-1.5 text-[13px] font-semibold" style={hint}>Quote No</span>
+            <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+              {(info.quoteNos ?? parseQuoteNos(info.quoteNo)).length
+                ? (info.quoteNos ?? parseQuoteNos(info.quoteNo)).map((qn) => (
+                  <button key={qn} type="button" disabled={openingQuote !== null} onClick={() => void tapQuote(qn)}
+                    aria-label={`Open quote ${qn}`}
+                    className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[14.5px] font-semibold disabled:opacity-50"
+                    style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
+                    <span>{openingQuote === qn ? "Opening…" : qn}</span>
+                    <ExternalLink size={13} className="flex-none" aria-hidden />
+                  </button>
+                ))
+                : <span className="text-[15px] font-semibold" style={{ color: "var(--tg-danger)" }}>{info.quoteNo} — not recognised, edit it</span>}
+            </span>
           </div>
         ) : row("Quote No", info?.quoteNo)}
         {q.isError && <p className="m-0 px-4 pb-3 text-[14px]" style={hint}>{errorText(q.error, "Couldn't load work info.")}</p>}
@@ -1133,7 +1143,7 @@ function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWor
           </span>
           <span className="flex flex-col gap-1">
             <label htmlFor="project-quote-no" className="text-[13px] font-semibold" style={hint}>Quote No</label>
-            <input id="project-quote-no" value={quoteNo} maxLength={500} onChange={(e) => setQuoteNo(e.target.value)} placeholder="AJ-00000" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
+            <input id="project-quote-no" value={quoteNo} maxLength={500} onChange={(e) => setQuoteNo(e.target.value)} placeholder="AJ-57276, AJ-57277 or AJ-57117 to AJ-57121" className="rounded-[16px] px-3 py-2.5 text-[15px] outline-none" style={inputStyle} />
             <span className="text-[12.5px] leading-snug" style={hint}>{QUOTE_NO_HINT} Once saved, tap the Quote No to open the quote (sign-in in Settings → Quotation).</span>
           </span>
           <Button tone="accent" onClick={() => void save()}>Save work info</Button>

@@ -63,7 +63,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
     const pages = PAGES.filter(([l]) => l.toLowerCase().includes(q.toLowerCase())).map(([label, to]): Item => ({ key: `p${to}`, label: `Go to ${label}`, sub: "", run: () => navigate(to), icon: "page" }));
     const projects = (results.data?.projects ?? []).map((pr): Item => ({
       key: `project-${pr.slug}`, label: pr.title, group: "Projects", icon: "project",
-      sub: [pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNo && pr.matched !== `Quote ${pr.quoteNo}` ? `Quote ${pr.quoteNo}` : null].filter(Boolean).join(" · "),
+      sub: [pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNos?.length && !pr.matched?.startsWith("Quote ") ? `Quote ${pr.quoteNos.join(", ")}` : null].filter(Boolean).join(" · "),
       run: () => navigate(`/project/${encodeURIComponent(pr.slug)}`),
     }));
     const tasks = (results.data?.tasks ?? []).map((t): Item => ({ key: t.id, label: t.title, sub: t.projectTitle ?? t.notePath ?? "", run: () => openTask(t.id), icon: "task", group: "Tasks" }));

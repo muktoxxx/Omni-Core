@@ -423,7 +423,8 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (!value || typeof value !== "object") return value;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (NULL_KEYS.has(k)) out[k] = null;
+      if (k === "quoteNos") out[k] = [];
+      else if (NULL_KEYS.has(k)) out[k] = null;
       else if (k === "location") out[k] = v && typeof v === "object" ? { label: null, url: null } : null;
       else if (k === "habits" || k === "backups") out[k] = [];
       else if (k === "transcript") out[k] = "[hidden from read-only tokens]";

@@ -183,7 +183,7 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
     if (!noteHits.length && !taskHits.length && !projectHits.length) return html(ctx, `Nothing found for <b>${esc(q)}</b>.`);
     const lines = [`🔎 <b>${esc(q)}</b>`];
     if (projectHits.length) lines.push("", "<b>Projects</b>", ...projectHits.map((pr) =>
-      `📁 <b>${esc(pr.title)}</b>${[pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNo && pr.matched !== `Quote ${pr.quoteNo}` ? `Quote ${pr.quoteNo}` : null].filter(Boolean).map((x) => ` · ${esc(x!)}`).join("")}`));
+      `📁 <b>${esc(pr.title)}</b>${[pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNos?.length && !pr.matched?.startsWith("Quote ") ? `Quote ${pr.quoteNos.join(", ")}` : null].filter(Boolean).map((x) => ` · ${esc(x!)}`).join("")}`));
     if (taskHits.length) lines.push("", "<b>Tasks</b>", ...taskHits.map((t) => `${t.status === "done" ? "☑️" : "◻️"} ${esc(t.title)}`));
     if (noteHits.length) {
       lines.push("", "<b>Notes</b>");

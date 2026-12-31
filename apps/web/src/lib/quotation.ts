@@ -1,4 +1,7 @@
 import { api, errorText } from "./api";
+import { parseQuoteNos } from "./quoteNos";
+
+export { parseQuoteNos, MAX_QUOTE_NOS } from "./quoteNos";
 
 /** Quotation site integration (v0.9.26): Quote No → open the quote.
  *  The server holds the sign-in (password encrypted, write-only) and
@@ -14,14 +17,15 @@ export const DEFAULT_QUOTATION_URL = "https://dash.ajquote.dpdns.org";
 const QUOTE_NO_RE = /^[A-Za-z0-9]+(?:[-_/.][A-Za-z0-9]+)*$/;
 
 export const QUOTE_NO_HINT =
-  "A Quote No looks like AJ-00000 — letters, digits and dashes, no spaces.";
+  "A Quote No looks like AJ-00000. Several quotes: list them (AJ-57276, AJ-57277) or give a range (AJ-57117 to AJ-57121) — each one gets its own link.";
 
-/** The quote number to open from a stored Quote No field. Legacy
- *  References sections sometimes hold a list ("AJ-1, AJ-2"); the first
- *  entry is the one a tap opens. A leading "#" or "Quote " is dropped. */
+/** The first quote number in a stored Quote No field (list/range aware).
+ *  Falls back to the cleaned first token so error messages can name it. */
 export function normalizeQuoteNo(raw: string | null | undefined): string {
-  const first = (raw ?? "").split(",")[0] ?? "";
-  return first.trim().replace(/^#\s*/, "").replace(/^quote\s+/i, "").trim();
+  const all = parseQuoteNos(raw);
+  if (all.length) return all[0]!;
+  const first = (raw ?? "").split(/[,;\n·]+/)[0] ?? "";
+  return first.trim().replace(/^#\s*/, "").replace(/^quotes?\s+/i, "").trim();
 }
 
 /** Why this Quote No cannot be opened, or null when it can. */

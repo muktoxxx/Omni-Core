@@ -41,7 +41,7 @@ export type TopicPatch = Partial<Omit<TopicMeta, "updatedAt">>;
 
 export interface WorkDashboardProject {
   id: string; title: string; slug: string;
-  workType: string | null; quoteNo: string | null;
+  workType: string | null; quoteNo: string | null; quoteNos?: string[];
   total: number; open: number; done: number; overdue: number;
   waitingClient: number; waitingMaterial: number; waiting: number; blocked: number;
   labels: Record<TopicLabel, number>;
@@ -115,10 +115,10 @@ export interface TodayBoard {
 }
 
 export type ProjectArea = "work" | "personal";
-export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; /** Names/roles only (no phones) — powers the Projects search bar. */ people?: { name: string; role: string | null }[]; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
+export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; quoteNos?: string[]; /** Names/roles only (no phones) — powers the Projects search bar. */ people?: { name: string; role: string | null }[]; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
 export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null; /** Last explicit edit (standalone snapshot merge stamp); absent on legacy/server records. */ updatedAt?: string | null }
 export interface ProjectLocation { label: string | null; url: string | null }
-export interface ProjectWorkInfo { workType: string | null; quoteNo: string | null }
+export interface ProjectWorkInfo { workType: string | null; quoteNo: string | null; quoteNos?: string[] }
 
 /** Quotation site sign-in (Settings → Quotation). The password is write-only:
  *  it is sent on save and never returned — `hasPassword` is all the UI sees. */
@@ -305,4 +305,4 @@ export interface TomorrowPreview {
 }
 
 /** One project hit from global search (GET /search). */
-export interface ProjectSearchHit { id: string; title: string; slug: string; area: ProjectArea; workType: string | null; quoteNo: string | null; people: { name: string; role: string | null }[]; matched: string | null }
+export interface ProjectSearchHit { id: string; title: string; slug: string; area: ProjectArea; workType: string | null; quoteNo: string | null; quoteNos?: string[]; people: { name: string; role: string | null }[]; matched: string | null }

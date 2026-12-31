@@ -35,6 +35,7 @@ export type { ProjectUpdate } from "./updates.js";
 export type { ProjectVisit } from "./visits.js";
 export type { ProjectLocation, ProjectPerson } from "./people.js";
 export type { ProjectWorkInfo } from "./workinfo.js";
+export { parseQuoteNos, MAX_QUOTE_NOS } from "./workinfo.js";
 
 export class TaskNotFoundError extends Error {}
 /** Bad user input (empty title, impossible date…): the API maps this to 400, not 500. */
