@@ -6,7 +6,9 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, errorText, refreshAll } from "../lib/api";
-import type { Habit, HabitConfig, HabitTemplate, PrayerKey } from "../lib/types";
+import type { Habit, HabitConfig, HabitTemplate, PrayerKey, ProjectArea } from "../lib/types";
+import { currentArea, habitArea, visibleHabitInWindow, type WindowView } from "../lib/windows";
+import { AreaToggle, WindowToggle } from "./screens";
 import { useBack, usePrimary, useTo } from "./platform";
 import { Button, Card, DraggableList, Empty, Group, hint, PageTitle, Select, Sheet, TimeField, useToast } from "./ui";
 
@@ -94,6 +96,9 @@ export function HabitsScreen() {
   const to = useTo();
   useBack(() => navigate(to("/more")));
   const q = useQuery({ queryKey: ["habits"], queryFn: api.habits });
+  const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs, staleTime: 60_000 });
+  const [view, setView] = useState<WindowView>("auto");
+  const [customArea, setCustomArea] = useState<ProjectArea>("personal");
   const toast = useToast();
   const [name, setName] = useState("");
   const [setup, setSetup] = useState<HabitTemplate | null>(null);
@@ -105,15 +110,35 @@ export function HabitsScreen() {
     catch (e) { toast.show({ text: errorText(e, fail) }); return false; }
   };
   const cities = q.data?.cities ?? [];
+  const now = new Date();
+  const allHabits = q.data?.habits ?? [];
+  const habits = allHabits.filter((h) => visibleHabitInWindow(h, view, prefs.data, now));
+  const heldHabits = allHabits.filter((h) => !visibleHabitInWindow(h, view, prefs.data, now));
+  const heldOverride: Record<ProjectArea, number> = {
+    work: heldHabits.filter((h) => habitArea(h) === "work").length,
+    personal: heldHabits.filter((h) => habitArea(h) === "personal").length,
+  };
+  // Dragging the filtered list must not drop held habits from the saved order.
+  const mergeHabitOrder = (visibleOrder: string[]) => {
+    const visibleIds = new Set(visibleOrder);
+    let i = 0;
+    return allHabits.map((h) => (visibleIds.has(h.id) ? visibleOrder[i++]! : h.id));
+  };
 
   return (
     <div className="flex flex-col gap-4 pb-10 pt-2">
       <PageTitle icon={<Flame size={24} aria-hidden style={{ color: "var(--tg-accent)" }} />} title="Habits"
         sub="Log today's amount; streaks count days you hit the target." />
 
+      <WindowToggle view={view} setView={setView} prefs={prefs.data} cards={[]} heldOverride={heldOverride} />
+      {heldHabits.length > 0 && (
+        <p className="m-0 px-5 text-[13.5px]" style={{ color: "var(--tg-warn)" }}>
+          {heldHabits.length} habit{heldHabits.length === 1 ? "" : "s"} held by the {view === "auto" ? `${currentArea(prefs.data, now) === "work" ? "personal" : "work"} window` : "other side"} — prayer always shows. Tap the other side or All to peek.
+        </p>
+      )}
       <Group title="Your habits">
         <div className="flex flex-col gap-3">
-          <DraggableList listClassName="flex flex-col gap-3" items={q.data?.habits ?? []} onSave={(order) => api.reorderHabits(order)} renderItem={(h) => (
+          <DraggableList listClassName="flex flex-col gap-3" items={habits} onSave={(order) => api.reorderHabits(mergeHabitOrder(order))} renderItem={(h) => (
             <Card>
               {h.template === "prayer" && h.prayer
                 ? <PrayerHabit h={h} cities={cities} run={run} />
@@ -122,6 +147,9 @@ export function HabitsScreen() {
           )} />
           {q.data && !q.data.habits.length && (
             <Empty title="No habits yet" text="Use Add habit below to start from a template, or make a custom one." />
+          )}
+          {q.data && q.data.habits.length > 0 && habits.length === 0 && (
+            <Empty title="Nothing on this side" text={`${heldHabits.length} habit${heldHabits.length === 1 ? " is" : "s are"} held by the other window. Tap All above to see everything.`} />
           )}
           {!q.data && <Card><div className="px-4 py-3.5 text-[14.5px]" style={hint}>{q.isError ? "Couldn't load your habits. Pull to retry or reopen the app." : "Loading your habits…"}</div></Card>}
         </div>
@@ -150,11 +178,13 @@ export function HabitsScreen() {
           )}
           <div className="flex flex-col gap-2">
             <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Custom habit</span>
+            <AreaToggle label="Habit area" value={customArea} onChange={setCustomArea} />
+            <span className="text-[12.5px]" style={hint}>Work habits show in the work window, personal habits outside it. Prayer always shows.</span>
             <div className="flex gap-2">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. No sugar, Call family"
                 className={field} style={fieldStyle} aria-label="Habit name" />
               <button type="button" disabled={!name.trim()}
-                onClick={() => void run(async () => { await api.createHabit(name.trim()); setName(""); setAdding(false); }, "Couldn't add that habit. Try again.")}
+                onClick={() => void run(async () => { await api.createHabit({ name: name.trim(), config: { area: customArea } }); setName(""); setAdding(false); }, "Couldn't add that habit. Try again.")}
                 className="min-h-11 flex-none rounded-[10px] px-4 text-[14.5px] font-semibold disabled:opacity-50"
                 style={{ background: "var(--tg-accent)", color: "var(--tg-accent-fg)" }}>Add</button>
             </div>
@@ -293,10 +323,21 @@ function HabitHeader({ h, run, sub }: { h: Habit; run: Run; sub?: string }) {
           {h.last7.map((d) => <span key={d.date} className="h-2 w-2 rounded-full" style={{ background: d.done ? "var(--tg-accent)" : "var(--tg-chip)" }} />)}
         </span>
       </div>
-      <button type="button" className="text-[13px] font-medium" style={hint}
-        onClick={() => void run(async () => { await api.deleteHabit(h.id); toast.show({ text: `Removed ${h.name}` }); }, "Couldn't remove that habit. Try again.")}>
-        Remove
-      </button>
+      <span className="flex flex-none flex-col items-end gap-1">
+        {h.template !== "prayer" && (
+          <button type="button" aria-label={`${h.name} is a ${habitArea(h)} habit — tap to move to ${habitArea(h) === "work" ? "personal" : "work"}`}
+            className="rounded-full px-2.5 py-1 text-[12px] font-semibold"
+            style={{ background: "var(--tg-chip)", color: "var(--tg-fg)" }}
+            onClick={() => void run(() => api.updateHabit(h.id, { config: { area: habitArea(h) === "work" ? "personal" : "work" } }),
+              "Couldn't move that habit. Try again.")}>
+            {habitArea(h) === "work" ? "Work ⇄" : "Personal ⇄"}
+          </button>
+        )}
+        <button type="button" className="text-[13px] font-medium" style={hint}
+          onClick={() => void run(async () => { await api.deleteHabit(h.id); toast.show({ text: `Removed ${h.name}` }); }, "Couldn't remove that habit. Try again.")}>
+          Remove
+        </button>
+      </span>
     </div>
   );
 }

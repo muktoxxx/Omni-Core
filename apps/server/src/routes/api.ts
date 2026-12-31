@@ -30,7 +30,10 @@ import {
   ValidationError,
   isRealDate,
   isRealTime,
+  parseFollowUp,
+  TOPIC_LABELS,
   todayBoard,
+  workDashboard,
   todayView,
   upcoming,
   VaultPathError,
@@ -96,6 +99,9 @@ import {
   BackupError, BackupTargetSchema, backupOwner, backupStatus, generateBackupKey, importBackupKey,
   restoreEncryptedBackup, runEncryptedBackup, saveBackupTarget, testBackupTarget,
 } from "../s3-backup.js";
+import {
+  clearQuotationCredentials, openQuotation, QuotationError, quotationSettings, saveQuotationSettings,
+} from "../quotation.js";
 import {
   DriveCredentialsSchema, disconnectDrive, driveConnectUrl, driveStatus,
   handleDriveCallback, listDriveBackups, restoreDriveBackup, runDriveBackup,
@@ -203,6 +209,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     if (err instanceof InkError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof VaultSyncError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof BackupError) return reply.status(err.status).send({ error: err.code, message: err.message });
+    if (err instanceof QuotationError) return reply.status(err.status).send({ error: err.code, message: err.message });
     if (err instanceof AiUnavailableError) {
       return reply.status(err.reason === "busy" ? 429 : 503).send({ error: "ai_unavailable", reason: err.reason, message: err.message });
     }
@@ -384,7 +391,7 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     "/migration/export", "/export.json", "/vault-sync/list", "/vault-sync/file",
     "/health", "/habits", "/calendar.ics", "/captures",
     "/notifications", "/notifications/schedule", "/notifications/vapid",
-    "/antipro", "/shield/status",
+    "/antipro", "/shield/status", "/dashboard/work",
   ]);
   const READ_GATED_RE = [
     /^\/projects\/[^/]+\/(people|location|work-info|visits|updates)(\/.*)?$/,
@@ -408,7 +415,9 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       .replace(/-?\d{1,3}\.\d{5,}\s*,\s*-?\d{1,3}\.\d{5,}/g, "[hidden location]")
       .replace(/\+?\d[\d\s-]{7,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[hidden phone]" : m));
   };
-  const NULL_KEYS = new Set(["inquiryPhone", "inquiryLocation", "inquiryLocationUrl", "phone", "locationLabel", "locationUrl", "quoteNo"]);
+  // Topic cost/supplier are commercial detail, redacted like quoteNo;
+  // the work dashboard (cost totals + quote numbers) is gated above.
+  const NULL_KEYS = new Set(["inquiryPhone", "inquiryLocation", "inquiryLocationUrl", "phone", "locationLabel", "locationUrl", "quoteNo", "cost", "supplier", "costTotal"]);
   const redactForRead = (value: unknown, path: string, key = ""): unknown => {
     if (Array.isArray(value)) return value.map((v) => redactForRead(v, path));
     if (!value || typeof value !== "object") return value;
@@ -462,6 +471,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
           gate.succeed(key);
           req.authKind = "scoped";
           req.tokenScope = scoped.scope;
+          // Quotation credentials/session: read tokens never touch them,
+          // any method (before the generic read-only write refusal).
+          if (scoped.scope === "read" && /^\/quotation(\/|$)/.test(apiPath(req))) {
+            return reply.status(403).send({ error: "read_token_scope", message: "This read-only token can't access quotation settings. Use a full token or sign in as yourself for that." });
+          }
           // Read-only tokens can never write, whatever the route.
           if (scoped.scope === "read" && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
             return reply.status(403).send({ error: "read_only_token", message: "This API token is read-only, so it can't make changes." });
@@ -615,6 +629,9 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     // --- views for the UI
     api.get("/today", async () => todayView(db, config.TIMEZONE));
     api.get("/today/board", async () => todayBoard(db, nag()));
+    // Work dashboard aggregate (stale/waiting/overdue/follow-ups/costs).
+    // Read-token gated: it carries quote numbers and cost totals.
+    api.get("/dashboard/work", async () => workDashboard(db, nag()));
     api.get("/upcoming", async (req) => {
       const { days } = z.object({ days: z.coerce.number().int().min(1).max(90).default(14) }).parse(req.query);
       return upcoming(db, nag(), days);
@@ -676,6 +693,39 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
     api.post<{ Params: { id: string } }>("/tasks/:id/remarks", async (req) =>
       ctx.tasks.addRemark(req.params.id, Text(4000).parse(req.body).text, req.session?.k === "tg" ? "telegram" : "web"),
     );
+    // Follow-up (0.9.26): intervalDays (check back if no update for N days)
+    // or date (fires that day regardless). Exactly one; service validates.
+    const FollowUpBody = z.object({
+      intervalDays: z.number().int().min(1).max(365).nullish(),
+      date: IsoDate.nullish(),
+    }).strict();
+    const SnoozeBody = z.object({ days: z.number().int().min(1).max(365) }).strict();
+    api.put<{ Params: { id: string } }>("/tasks/:id/follow-up", async (req) =>
+      ctx.tasks.setTaskFollowUp(req.params.id, FollowUpBody.parse(req.body)));
+    api.delete<{ Params: { id: string } }>("/tasks/:id/follow-up", async (req) =>
+      ctx.tasks.setTaskFollowUp(req.params.id, null));
+    api.post<{ Params: { id: string } }>("/tasks/:id/follow-up/snooze", async (req) =>
+      ctx.tasks.snoozeTaskFollowUp(req.params.id, SnoozeBody.parse(req.body).days));
+    // Topic meta (0.9.26): partial PUT — omitted fields keep their
+    // value, null clears a field; {label:null} alone (or a null body)
+    // clears the whole meta. updatedAt is accepted and ignored so a
+    // client can PUT back the meta it read. Label syncs status in the
+    // service; waiting_client starts a 3-day follow-up if none exists.
+    const TopicBody = z.object({
+      label: z.enum(TOPIC_LABELS).nullish(),
+      cost: z.number().min(0).max(1e12).nullish(),
+      material: z.string().trim().max(500).nullish(),
+      supplier: z.string().trim().max(500).nullish(),
+      dependsOnId: z.string().trim().max(128).nullish(),
+      updatedAt: z.string().max(64).nullish(),
+    }).strict();
+    api.put<{ Params: { id: string } }>("/tasks/:id/topic", async (req) => {
+      if (req.body === null) return ctx.tasks.setTopicMeta(req.params.id, null);
+      const { updatedAt: _ignored, ...input } = TopicBody.parse(req.body);
+      const defined = Object.entries(input).filter(([, v]) => v !== undefined);
+      if (input.label === null && defined.length === 1) return ctx.tasks.setTopicMeta(req.params.id, null);
+      return ctx.tasks.setTopicMeta(req.params.id, input);
+    });
 
     // --- projects & notes
     api.get("/projects", async () => projectStats(db, nag()));
@@ -704,9 +754,20 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
         people,
         location,
         workInfo,
+        followUp: parseFollowUp(p.followUp),
       };
     });
 
+    // Topic template: create the missing topics in this project
+    // (existing titles deduped case-insensitively). Returns
+    // {created: Task[], skipped: string[]}.
+    api.post<{ Params: { slug: string } }>("/projects/:slug/template", async (req, reply) => {
+      const body = z.object({
+        topics: z.array(z.string().trim().min(1).max(500)).min(1).max(100),
+      }).parse(req.body);
+      const r = await ctx.tasks.applyProjectTemplate(req.params.slug, body.topics);
+      return reply.status(r.created.length ? 201 : 200).send(r);
+    });
     api.post<{ Params: { slug: string } }>("/projects/:slug/ideas/reorder", async (req) =>
       ctx.tasks.reorderIdeas(req.params.slug, z.object({ order: z.array(z.string().min(1).max(128)).max(2000) }).parse(req.body).order),
     );
@@ -747,6 +808,12 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       ctx.tasks.getProjectWorkInfo(req.params.slug));
     api.put<{ Params: { slug: string } }>("/projects/:slug/work-info", async (req) =>
       ctx.tasks.setProjectWorkInfo(req.params.slug, WorkInfoBody.parse(req.body)));
+    api.put<{ Params: { slug: string } }>("/projects/:slug/follow-up", async (req) =>
+      ctx.tasks.setProjectFollowUp(req.params.slug, FollowUpBody.parse(req.body)));
+    api.delete<{ Params: { slug: string } }>("/projects/:slug/follow-up", async (req) =>
+      ctx.tasks.setProjectFollowUp(req.params.slug, null));
+    api.post<{ Params: { slug: string } }>("/projects/:slug/follow-up/snooze", async (req) =>
+      ctx.tasks.snoozeProjectFollowUp(req.params.slug, SnoozeBody.parse(req.body).days));
 
     // --- project ideas (## Ideas in the project note)
     const IdeaBody = z.object({ text: z.string().trim().min(1).max(2000), topic: z.string().trim().max(60).nullish(), pinned: z.boolean().optional() });
@@ -944,6 +1011,20 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext, opts: { t
       ctx.settings.pause(minutes ? new Date(Date.now() + minutes * 60_000) : null);
       return { pausedUntil: ctx.settings.pausedUntil() };
     });
+    // --- quotation site: stored login + server-side auto-auth open.
+    // Password/session are encrypted internal settings, never returned;
+    // read tokens are gated from all of /quotation/* in onRequest above.
+    api.get("/quotation/settings", async () => quotationSettings(ctx));
+    api.put("/quotation/settings", async (req) =>
+      saveQuotationSettings(ctx, z.object({
+        url: z.string().max(500).optional(),
+        username: z.string().max(200).optional(),
+        password: z.string().max(500).optional(),
+      }).strict().parse(req.body ?? {})));
+    api.delete("/quotation/settings", async () => clearQuotationCredentials(ctx));
+    api.post("/quotation/open", async (req) =>
+      openQuotation(ctx, (req.body as { quoteNo?: unknown } | null)?.quoteNo));
+
     api.get("/system", async () => {
       // The updater helper (git/image) and the GitHub release cache are two
       // sources; if they disagree (helper says "available" but the cached

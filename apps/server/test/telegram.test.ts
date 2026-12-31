@@ -29,6 +29,9 @@ function harness() {
     TELEGRAM_ALLOWED_USER_IDS: String(ME),
   });
   const ctx: AppContext = createContext(config);
+  // These tests aren't about the work window; keep them time-of-day independent.
+  ctx.settings.set({ workWindowEnabled: "off" });
+  ctx.nag.workWindow = ctx.settings.workWindow();
   const bot = createBot(ctx, {
     botInfo: {
       id: 1, is_bot: true, first_name: "OmniCore", username: "omnicore_bot",

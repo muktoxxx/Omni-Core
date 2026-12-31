@@ -5,7 +5,10 @@ import { evaluateNag, intervalFor, nagStateOf, type NagConfig, type NagState } f
 import { parseQuickAdd, splitTaskList, type KnownProject } from "../markdown/tasks.js";
 import { addDays, todayInTz, zonedToInstant } from "../util/time.js";
 import { applyTaskOrder } from "./orders.js";
+import { followUpDue, parseFollowUp } from "./followup.js";
 import { mergeLocationValues } from "./people.js";
+import { parseTopicMeta, TOPIC_LABELS, type TopicLabel } from "./topic.js";
+import { parseProjectUpdates } from "./updates.js";
 
 /**
  * Read models for the web app and Mini App. Everything the UI shows about a task is computed
@@ -81,6 +84,8 @@ export function toCards(db: DB, rows: Task[], cfg: NagConfig, now = new Date()):
     const person = t.inquiryPersonId ? personMap.get(t.inquiryPersonId) : undefined;
     return {
       ...t,
+      followUp: parseFollowUp(t.followUp),
+      topicMeta: parseTopicMeta(t.topicMeta),
       // Contact details come from project info (## People), resolved here;
       // legacy per-inquiry fields only show until migrated.
       ...(person ? { inquiryContact: person.name, inquiryRole: person.role, inquiryPhone: person.phone } : {}),
@@ -132,8 +137,12 @@ export function todayBoard(db: DB, cfg: NagConfig, now = new Date()): TodayBoard
   const open = db
     .select()
     .from(tasks)
-    .where(and(inArray(tasks.status, OPEN), or(lte(tasks.dueDate, today), eq(tasks.pinned, true))))
-    .all();
+    .where(and(inArray(tasks.status, OPEN), or(lte(tasks.dueDate, today), eq(tasks.pinned, true), sql`${tasks.followUp} is not null`)))
+    .all()
+    // Follow-up rows only join the board once actually due (or dated/pinned as before).
+    .filter((t) =>
+      (t.dueDate !== null && t.dueDate <= today) || t.pinned ||
+      followUpDue(parseFollowUp(t.followUp), t.remarks.at(-1)?.at, now));
   const doneRows = db
     .select()
     .from(tasks)
@@ -147,6 +156,8 @@ export function todayBoard(db: DB, cfg: NagConfig, now = new Date()): TodayBoard
   const later: TaskCard[] = [];
   const pinned: TaskCard[] = [];
   for (const c of cards) {
+    // A due follow-up needs attention even with no due date (or a future one).
+    if (followUpDue(c.followUp, c.lastRemark?.at, now)) { attention.push(c); continue; }
     const dueToday = c.dueDate && c.dueDate <= today;
     if (!dueToday) pinned.push(c);
     else if (c.status === "blocked" || c.rolloverCount > 0 || (c.nag && new Date(c.nag.dueAt) <= now)) attention.push(c);
@@ -288,6 +299,7 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
       locationLabel: projects.locationLabel,
       workType: projects.workType,
       quoteNo: projects.quoteNo,
+      followUp: projects.followUp,
       locationUrl: projects.locationUrl,
       total: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} != 'cancelled')`,
       done: sql<number>`count(${tasks.id}) filter (where ${tasks.kind} = 'task' and ${tasks.status} = 'done')`,
@@ -301,11 +313,173 @@ export function projectStats(db: DB, cfg: NagConfig, now = new Date()) {
     .groupBy(projects.id)
     .orderBy(sql`${projects.sortOrder} is null`, projects.sortOrder, projects.title)
     .all();
+  const peopleByProject = new Map<string, { name: string; role: string | null }[]>();
+  for (const person of db.select({ projectId: projectPeople.projectId, name: projectPeople.name, role: projectPeople.role }).from(projectPeople).all()) {
+    const arr = peopleByProject.get(person.projectId) ?? [];
+    arr.push({ name: person.name, role: person.role });
+    peopleByProject.set(person.projectId, arr);
+  }
   return rows.map((r) => {
     const total = Number(r.total), done = Number(r.done);
     const loc = mergeLocationValues({ label: r.locationLabel, url: r.locationUrl }, []); // promote merged-label URL on read
-    return { ...r, locationLabel: loc.label, locationUrl: loc.url, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), percent: total ? Math.round((done / total) * 100) : 0 };
+    return { ...r, followUp: parseFollowUp(r.followUp), locationLabel: loc.label, locationUrl: loc.url, total, done, blocked: Number(r.blocked), overdue: Number(r.overdue), dueToday: Number(r.dueToday), inquiryCount: Number(r.inquiries), people: peopleByProject.get(r.id) ?? [], percent: total ? Math.round((done / total) * 100) : 0 };
   });
+}
+
+export interface WorkDashboardProject {
+  id: string;
+  title: string;
+  slug: string;
+  workType: string | null;
+  quoteNo: string | null;
+  total: number;
+  open: number;
+  done: number;
+  overdue: number;
+  /** Open topics by label (done topics are in `labels`, not here). */
+  waitingClient: number;
+  waitingMaterial: number;
+  waiting: number;
+  blocked: number;
+  /** Label counts over all non-cancelled topics, done included. */
+  labels: Record<TopicLabel, number>;
+  /** Open work with no remark/update (or topic/creation activity) for 7+ days. */
+  stale: boolean;
+  lastActivity: string | null;
+  /** Task follow-ups due now, plus the project follow-up when due. */
+  followupsDue: number;
+  /** Sum of topic costs (non-cancelled topics). */
+  costTotal: number;
+}
+
+export interface WorkDashboard {
+  date: string;
+  generatedAt: string;
+  projects: WorkDashboardProject[];
+  totals: {
+    projects: number;
+    open: number;
+    done: number;
+    overdue: number;
+    waitingClient: number;
+    waitingMaterial: number;
+    waiting: number;
+    blocked: number;
+    stale: number;
+    followupsDue: number;
+    costTotal: number;
+  };
+}
+
+/**
+ * Work dashboard: one aggregate row per Work project — stale (open,
+ * nothing said for 7 days), waiting/blocked topic labels, overdue,
+ * follow-ups due, topic cost total, quote/work-type, last activity —
+ * plus totals. Attention order: stale first, then follow-ups due,
+ * overdue, waiting, oldest activity.
+ */
+export function workDashboard(db: DB, cfg: NagConfig, now = new Date()): WorkDashboard {
+  const today = todayInTz(cfg.timeZone, now);
+  const staleBefore = now.getTime() - 7 * 86_400_000;
+  const work = db.select().from(projects).where(eq(projects.area, "work"))
+    .orderBy(sql`${projects.sortOrder} is null`, projects.sortOrder, projects.title).all();
+  const ids = work.map((p) => p.id);
+  const rows = ids.length ? db.select().from(tasks).where(inArray(tasks.projectId, ids)).all() : [];
+  const byProject = new Map<string, Task[]>();
+  for (const t of rows) {
+    const arr = byProject.get(t.projectId!) ?? [];
+    arr.push(t);
+    byProject.set(t.projectId!, arr);
+  }
+  // Project Updates live in the project note; the indexed note content is in DB.
+  const noteByPath = new Map(
+    (work.length
+      ? db.select({ path: notes.path, content: notes.content }).from(notes)
+          .where(inArray(notes.path, work.map((p) => `projects/${p.slug}.md`))).all()
+      : []).map((n) => [n.path, n.content]),
+  );
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  const list: WorkDashboardProject[] = work.map((p) => {
+    const mine = (byProject.get(p.id) ?? []).filter((t) => t.kind === "task" && !t.parentTaskId);
+    const live = mine.filter((t) => t.status !== "cancelled");
+    const open = live.filter((t) => OPEN.includes(t.status));
+    const labels = Object.fromEntries(TOPIC_LABELS.map((l) => [l, 0])) as Record<TopicLabel, number>;
+    let waitingClient = 0, waitingMaterial = 0, blocked = 0, costTotal = 0;
+    const activity: string[] = [p.createdAt];
+    for (const t of live) {
+      const meta = parseTopicMeta(t.topicMeta);
+      if (meta) {
+        labels[meta.label]++;
+        if (meta.cost !== null) costTotal += meta.cost;
+        activity.push(meta.updatedAt);
+        if (OPEN.includes(t.status)) {
+          if (meta.label === "waiting_client") waitingClient++;
+          else if (meta.label === "waiting_material") waitingMaterial++;
+          else if (meta.label === "blocked") blocked++;
+        }
+      }
+      activity.push(t.createdAt);
+      if (t.completedAt) activity.push(t.completedAt);
+      for (const r of t.remarks) activity.push(r.at);
+    }
+    const updates = parseProjectUpdates(noteByPath.get(`projects/${p.slug}.md`) ?? "");
+    let lastUpdateAt: string | null = null;
+    for (const u of updates) {
+      const at = u.updatedAt ?? (u.date ? `${u.date}T12:00:00.000Z` : null);
+      if (at) { activity.push(at); if (!lastUpdateAt || at > lastUpdateAt) lastUpdateAt = at; }
+    }
+    const lastActivity = activity.filter((a) => a && !Number.isNaN(Date.parse(a))).sort().at(-1) ?? null;
+    const followupsDue =
+      open.filter((t) => followUpDue(parseFollowUp(t.followUp), t.remarks.at(-1)?.at, now)).length +
+      (followUpDue(parseFollowUp(p.followUp), lastUpdateAt, now) ? 1 : 0);
+    return {
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      workType: p.workType,
+      quoteNo: p.quoteNo,
+      total: live.length,
+      open: open.length,
+      done: live.filter((t) => t.status === "done").length,
+      overdue: open.filter((t) => t.dueDate !== null && t.dueDate < today).length,
+      waitingClient,
+      waitingMaterial,
+      waiting: waitingClient + waitingMaterial,
+      blocked,
+      labels,
+      stale: open.length > 0 && (lastActivity === null || Date.parse(lastActivity) < staleBefore),
+      lastActivity,
+      followupsDue,
+      costTotal: round2(costTotal),
+    };
+  });
+  list.sort((a, b) =>
+    Number(b.stale) - Number(a.stale) ||
+    b.followupsDue - a.followupsDue ||
+    b.overdue - a.overdue ||
+    b.waiting - a.waiting ||
+    (a.lastActivity ?? "").localeCompare(b.lastActivity ?? "") ||
+    a.title.localeCompare(b.title));
+  const sum = (f: (p: WorkDashboardProject) => number) => list.reduce((n, p) => n + f(p), 0);
+  return {
+    date: today,
+    generatedAt: now.toISOString(),
+    projects: list,
+    totals: {
+      projects: list.length,
+      open: sum((p) => p.open),
+      done: sum((p) => p.done),
+      overdue: sum((p) => p.overdue),
+      waitingClient: sum((p) => p.waitingClient),
+      waitingMaterial: sum((p) => p.waitingMaterial),
+      waiting: sum((p) => p.waiting),
+      blocked: sum((p) => p.blocked),
+      stale: list.filter((p) => p.stale).length,
+      followupsDue: sum((p) => p.followupsDue),
+      costTotal: round2(sum((p) => p.costTotal)),
+    },
+  };
 }
 
 export function noteDetail(db: DB, id: string, cfg: NagConfig, now = new Date()) {
@@ -327,9 +501,54 @@ export function noteDetail(db: DB, id: string, cfg: NagConfig, now = new Date())
   return { ...n, backlinks, outgoing, tasks: noteTasks };
 }
 
+/** Normalise for quote-number matching: "AJ-57323", "aj 57323" and
+ *  "aj57323" are the same quote. */
+export const normQuote = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export interface ProjectSearchHit {
+  id: string; title: string; slug: string; area: "work" | "personal";
+  workType: string | null; quoteNo: string | null;
+  people: { name: string; role: string | null }[];
+  /** Why it matched, for the result subtitle: quote / person / work type. */
+  matched: string | null;
+}
+
+/** Projects matching a search query: name/slug, work type, quote number
+ *  (exact normalised quote ranks first, partial digits still match) and
+ *  people name/role. Shared ranking for global search. */
+export function searchProjects(db: DB, q: string): ProjectSearchHit[] {
+  const clean = q.trim().toLowerCase();
+  if (clean.length < 2) return [];
+  const nq = normQuote(clean);
+  const peopleByProject = new Map<string, { name: string; role: string | null }[]>();
+  for (const person of db.select({ projectId: projectPeople.projectId, name: projectPeople.name, role: projectPeople.role }).from(projectPeople).all()) {
+    const arr = peopleByProject.get(person.projectId) ?? [];
+    arr.push({ name: person.name, role: person.role });
+    peopleByProject.set(person.projectId, arr);
+  }
+  const hits: { hit: ProjectSearchHit; rank: number }[] = [];
+  for (const p of db.select().from(projects).all()) {
+    const people = peopleByProject.get(p.id) ?? [];
+    const quote = normQuote(p.quoteNo);
+    let rank = -1; let matched: string | null = null;
+    if (quote && nq && quote === nq) { rank = 0; matched = `Quote ${p.quoteNo}`; }
+    else if (p.title.toLowerCase() === clean) rank = 1;
+    else if (p.title.toLowerCase().startsWith(clean)) rank = 2;
+    else if (quote && nq.length >= 3 && quote.includes(nq)) { rank = 3; matched = `Quote ${p.quoteNo}`; }
+    else if (p.title.toLowerCase().includes(clean) || p.slug.includes(clean.replace(/\s+/g, "-"))) rank = 4;
+    else if (p.workType?.toLowerCase().includes(clean)) { rank = 5; matched = p.workType; }
+    else {
+      const person = people.find((x) => x.name.toLowerCase().includes(clean) || x.role?.toLowerCase().includes(clean));
+      if (person) { rank = 6; matched = person.role ? `${person.name} · ${person.role}` : person.name; }
+    }
+    if (rank >= 0) hits.push({ rank, hit: { id: p.id, title: p.title, slug: p.slug, area: p.area, workType: p.workType, quoteNo: p.quoteNo, people, matched } });
+  }
+  return hits.sort((a, b) => a.rank - b.rank || a.hit.title.localeCompare(b.hit.title)).slice(0, 12).map((x) => x.hit);
+}
+
 export function search(db: DB, q: string, cfg: NagConfig, now = new Date()) {
   const clean = q.replace(/[%_\\]/g, "").trim();
-  if (clean.length < 2) return { tasks: [], notes: [] };
+  if (clean.length < 2) return { tasks: [], notes: [], projects: [] };
   const pat = `%${clean}%`;
   const taskRows = db.select().from(tasks).where(like(tasks.title, pat)).limit(20).all();
   const noteRows = db
@@ -339,6 +558,7 @@ export function search(db: DB, q: string, cfg: NagConfig, now = new Date()) {
     .limit(12)
     .all();
   return {
+    projects: searchProjects(db, clean),
     tasks: toCards(db, taskRows, cfg, now),
     notes: noteRows.map(({ content, ...n }) => {
       const i = content.toLowerCase().indexOf(clean.toLowerCase());

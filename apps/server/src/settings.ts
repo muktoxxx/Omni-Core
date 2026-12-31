@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { DB } from "@omnicore/core";
+import { isRealDate, todayInTz, type DB, type WorkWindow } from "@omnicore/core";
 
 /**
  * Settings you can change in the app. Stored in the `settings` table; they override .env.
@@ -8,7 +8,7 @@ import type { DB } from "@omnicore/core";
  * time zone…), so the Settings page offers "Apply now", which restarts the app (Docker brings it
  * straight back). Every label and help text here is shown to the user as-is: keep it plain.
  */
-export type SettingType = "text" | "time" | "optional-time" | "timezone" | "select" | "minutes" | "quiet-hours" | "weekdays";
+export type SettingType = "text" | "time" | "optional-time" | "timezone" | "select" | "minutes" | "quiet-hours" | "weekdays" | "optional-date";
 export interface SettingDef {
   key: string;
   group: "profile" | "reminders" | "summaries" | "appearance" | "focus";
@@ -40,6 +40,13 @@ export const SETTINGS: SettingDef[] = [
   { key: "notifyLead", group: "reminders", label: "Phone/browser alert before due", help: "Android and browser notifications also fire this many minutes before a task is due (quiet hours still apply).", type: "minutes", default: "15" },
   { key: "notifyChannels", group: "reminders", label: "Notification channels", help: "Telegram keeps nagging either way. This controls phone/browser alerts for nags, booked starts and check-ins.", type: "select", options: [{ value: "all", label: "Phone + browser" }, { value: "phone", label: "Phone only" }, { value: "browser", label: "Browser only" }, { value: "off", label: "Off" }], default: "all" },
   { key: "tomorrowTime", group: "reminders", label: "“Tomorrow” means", help: "The time a task moves to when you tap 🌅 Tomorrow.", type: "time", env: "TOMORROW_TIME", default: "08:00" },
+  // Work window (0.9.26): work/personal areas take turns; the held area's
+  // reminders wait (urgent/pinned break through). Live, no restart.
+  { key: "workWindowEnabled", group: "reminders", label: "Work window", help: "During work hours, personal reminders wait; outside them, work reminders wait. Urgent (p1) and pinned always come through.", type: "select", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }], default: "on" },
+  { key: "workStart", group: "reminders", label: "Work starts at", help: "When the work window opens on work days.", type: "time", default: "08:00" },
+  { key: "workEnd", group: "reminders", label: "Work ends at", help: "When the work window closes and personal time starts.", type: "time", default: "17:00" },
+  { key: "workDays", group: "reminders", label: "Work days", help: "Days the work window opens.", type: "weekdays", default: "sat,sun,mon,tue,wed,thu" },
+  { key: "workTodayOff", group: "reminders", label: "Day off (date)", help: "One date with no work window — a holiday or a day off. Clears itself after that date.", type: "optional-date", default: "" },
   // Daily summaries
   { key: "morning", group: "summaries", label: "Morning summary", help: "What you finished yesterday and what's on today, sent to Telegram and saved in the day's note.", type: "optional-time", env: "DIGEST_TIME", restart: true, default: "08:00" },
   { key: "evening", group: "summaries", label: "Evening review", help: "What got done today and what's still open.", type: "optional-time", env: "RETRO_TIME", restart: true, default: "21:00" },
@@ -104,9 +111,16 @@ export function validate(key: string, raw: unknown): string {
     case "weekdays": {
       const days = [...new Set(v.split(",").map((d) => d.trim().toLowerCase().slice(0, 3)).filter(Boolean))];
       if (days.some((d) => !WEEK.includes(d))) bad("use day names like fri,sat");
+      if (key === "workDays") {
+        if (days.length > 7) bad("at most 7 work days");
+        const order = ["sat", "sun", "mon", "tue", "wed", "thu", "fri"];
+        return days.sort((x, y) => order.indexOf(x) - order.indexOf(y)).join(",");
+      }
       if (days.length > 3) bad("at most 3 weekend days");
       return days.sort((x, y) => WEEK.indexOf(x) - WEEK.indexOf(y)).join(",");
     }
+    case "optional-date":
+      return v === "" || isRealDate(v) ? v : bad("use a date like 2027-01-01, or leave it empty");
   }
 }
 export class SettingError extends Error {}
@@ -159,6 +173,7 @@ export class SettingsStore {
   constructor(
     private readonly db: DB,
     private readonly env: NodeJS.ProcessEnv,
+    private readonly timeZone: string = "Asia/Riyadh",
   ) {}
 
   stored(): Record<string, string> {
@@ -207,7 +222,7 @@ export class SettingsStore {
    * an older server) are stored as-is and reported in `unknown`, so the value
    * is not lost and starts applying once the server is updated — rejecting the
    * whole save used to make e.g. "Your name" unsavable with a vague error.
-   * Internal keys (pausedUntil, planWeeklyGoal:*) are not settings and refuse.
+   * Internal keys (pausedUntil, planWeeklyGoal:*, quotation:*) are not settings and refuse.
    */
   set(values: Record<string, unknown>): { changed: string[]; restart: string[]; unknown: string[] } {
     const now = new Date().toISOString();
@@ -217,7 +232,7 @@ export class SettingsStore {
     const upsert = tx.prepare("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at");
     const del = tx.prepare("DELETE FROM settings WHERE key = ?");
     const clean = Object.entries(values).map(([k, v]) => {
-      if (k === "pausedUntil" || k.startsWith("planWeeklyGoal:") || k.startsWith("backup:")) {
+      if (k === "pausedUntil" || k === "lastWindowArea" || k.startsWith("planWeeklyGoal:") || k.startsWith("backup:") || k.startsWith("quotation:")) {
         throw new SettingError(`“${k}” is not a setting you can change here`);
       }
       if (!byKey.has(k)) {
@@ -244,7 +259,35 @@ export class SettingsStore {
       weekStart: this.get("weekStart") as "sat" | "sun" | "mon",
       timeFormat: this.get("timeFormat") as "24h" | "12h",
       pausedUntil: this.pausedUntil(),
+      workWindow: (({ enabled, start, end, days, todayOff }) => ({ enabled, start, end, days, todayOff }))(this.workWindow()),
     };
+  }
+
+  /**
+   * The work window from settings (live). `todayOffDate` pins the day-off
+   * override to its date so future instants evaluate correctly; prefs()
+   * exposes the plain boolean shape.
+   */
+  workWindow(now = new Date()): WorkWindow {
+    const off = this.get("workTodayOff");
+    return {
+      enabled: this.get("workWindowEnabled") !== "off",
+      start: this.get("workStart"),
+      end: this.get("workEnd"),
+      days: this.get("workDays").split(",").map((d) => d.trim()).filter(Boolean),
+      todayOff: off !== "" && off === todayInTz(this.timeZone, now),
+      todayOffDate: off === "" ? null : off,
+    };
+  }
+
+  /** Internal (not a user setting): last work-window area seen by the nag tick. */
+  lastWindowArea(): string | null {
+    const row = this.db.$client.prepare("SELECT value FROM settings WHERE key = 'lastWindowArea'").get() as { value: string } | undefined;
+    return row?.value || null;
+  }
+  setLastWindowArea(area: string | null) {
+    if (!area) this.db.$client.prepare("DELETE FROM settings WHERE key = 'lastWindowArea'").run();
+    else this.db.$client.prepare("INSERT INTO settings(key, value, updated_at) VALUES ('lastWindowArea', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(area, new Date().toISOString());
   }
 
   /** "Pause all reminders" (live; checked on every reminder round). */

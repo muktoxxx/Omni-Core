@@ -27,7 +27,7 @@ Everything can also be typed:
 | `/today` | overdue · due today · pinned, with one-tap ✅ buttons |
 | `/project homelab` | progress bar, overdue, blockers + latest remarks, next up, with buttons |
 | `/project` · `#project/emo` | project list with buttons · open or create the `emo` project |
-| `/search vlan` | matching tasks and notes with snippets |
+| `/search vlan` | matching projects, tasks and notes with snippets |
 | `/ask what's blocking the VLAN migration?` | answer from your notes with sources (AI) |
 | `/standup` · `/retro` | summary of the day, also saved to the daily note (AI, template fallback) |
 | voice note (with `STT_BASE_URL`) | transcript in the log + "I heard 2 tasks" with **✅ Add all** |
@@ -258,3 +258,7 @@ The AI buttons stay hidden until the model server answers. The sidebar shows the
    - Add a second hostname (e.g. `tg.example.com`) pointing to the same service, with an Access **Bypass** policy, and use it as `PUBLIC_URL`.
    - It is still protected: every session there needs Telegram-signed `initData` from an allow-listed user, or the API token.
 
+
+
+## 0.9.26 additions
+Work window settings (`workWindowEnabled`, `workStart`, `workEnd`, `workDays`, `workTodayOff`) drive Today/habits/reminders; prayer and urgent/pinned bypass. Follow-ups: `PUT|DELETE /api/tasks/:id/follow-up`, `POST …/snooze`, same under `/api/projects/:slug/`. Topics: `PUT /api/tasks/:id/topic`, `POST /api/projects/:slug/template`, `GET /api/dashboard/work` (read-token gated; cost/supplier scrubbed). Quotation: `GET|PUT|DELETE /api/quotation/settings` (password write-only, encrypted, never exported), `POST /api/quotation/open {quoteNo}` returns the quote URL; read-token gated. Project search: the Projects screen has its own search bar (name, work type, quote number or person, across Work and Personal), and global Search shows Projects first — tap opens the project — with Tasks and Notes separate. An exact quote number works with or without the dash.

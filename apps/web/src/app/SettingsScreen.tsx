@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, errorText, refreshAll, saveBlob, type AccountInfo, type BackupStatus, type DriveBackupFile, type DriveBackupStatus, type PlanImportResult, type PlanPreview } from "../lib/api";
 import { backupStamp } from "../lib/format";
-import type { SettingItem, SettingsPage } from "../lib/types";
+import type { Prefs, SettingItem, SettingsPage } from "../lib/types";
+import { DAY_KEYS, localDateKey, workWindowOf } from "../lib/windows";
+import { DEFAULT_QUOTATION_URL, normalizeQuotationUrl, openQuote, quoteNoError } from "../lib/quotation";
+import { standaloneMode } from "../lib/local/engine";
 import { haptic } from "../tg/telegram";
 import { useBack, useTo } from "./platform";
 import { downloadNativeUpdate, nativeAppVersion, exportNativeConnection, importNativeConnection, installNativeUpdate, isNative, prepareNativeReinstall, uninstallNativeSelf, healthConnectStatus, requestHealthConnect, syncHealthConnect, type DownloadedUpdate } from "./native";
@@ -105,7 +108,7 @@ export function SettingsScreen() {
       )}
 
       <nav aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["standalone", "Standalone"] as const, ["health", "Health"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
+        {[...q.data.groups.map((g) => [g.id, g.title] as const), ["work-window", "Work window"] as const, ["quotation", "Quotation"] as const, ["account", "Account"] as const, ["notes-sync", "Notes & sync"] as const, ["standalone", "Standalone"] as const, ["health", "Health"] as const, ["updates", "Updates & system"] as const].map(([id, title]) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className="min-h-11 flex-none rounded-full px-4 text-[14px] font-medium"
             style={tab === id ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg-2)" }}>
@@ -135,6 +138,8 @@ export function SettingsScreen() {
         </section>
       ))}
 
+      {tab === "work-window" && <WorkWindowCard prefs={prefs.data} save={save} />}
+      {tab === "quotation" && <QuotationCard />}
       {tab === "account" && <AccountSection />}
       {tab === "notes-sync" && (<><VaultSyncSection /><PlanImportSection /><OpenQuranImportSection /></>)}
       {tab === "standalone" && <StandaloneSection />}
@@ -144,6 +149,274 @@ export function SettingsScreen() {
     </div>
   );
 }
+
+/** Settings → Work window: when work tasks/habits show on Today and Habits.
+ *  Saved through the normal settings keys (workWindowEnabled, workStart,
+ *  workEnd, workDays, workTodayOff) so server, standalone and sync agree. */
+function WorkWindowCard({ prefs, save }: {
+  prefs: Prefs | undefined;
+  save: (key: string, value: string | null) => Promise<boolean>;
+}) {
+  const w = workWindowOf(prefs);
+  const [local, setLocal] = useState(w);
+  useEffect(() => { setLocal(w); }, [w.enabled, w.start, w.end, w.days.join(","), w.todayOff]); // eslint-disable-line react-hooks/exhaustive-deps
+  const put = async (patch: Partial<typeof local>, key: string, value: string) => {
+    const prev = local;
+    setLocal({ ...local, ...patch });
+    if (!await save(key, value)) setLocal(prev);
+  };
+  const toggleDay = (day: string) => {
+    const days = DAY_KEYS.filter((d) => d === day ? !local.days.includes(d) : local.days.includes(d));
+    void put({ days: [...days] }, "workDays", days.join(","));
+  };
+  const switchBtn = (on: boolean, label: string, onClick: () => void) => (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onClick}
+      className="flex h-8 w-14 flex-none items-center rounded-full px-1 transition-colors"
+      style={{ background: on ? "var(--tg-accent)" : "var(--tg-chip)" }}>
+      <span className="h-6 w-6 rounded-full shadow transition-transform"
+        style={{ background: "var(--tg-section)", transform: on ? "translateX(24px)" : "translateX(0)" }} />
+    </button>
+  );
+  return (
+    <section aria-label="Work window" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Work window</h2>
+      <Card>
+        <div className="flex flex-col gap-3 px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15.5px] font-semibold">Show work only in work hours</span>
+              <span className="text-[13.5px] leading-snug" style={hint}>
+                On Today and Habits, work items show inside the window and personal items outside it.
+                Urgent (priority 1), pinned tasks and prayer always show. You can peek at the other side any time.
+              </span>
+            </span>
+            {switchBtn(local.enabled, "Work window on or off",
+              () => void put({ enabled: !local.enabled }, "workWindowEnabled", local.enabled ? "off" : "on"))}
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <span className="flex flex-col gap-1">
+              <label htmlFor="work-start" className="text-[13px] font-semibold" style={hint}>Work starts</label>
+              <TimeField id="work-start" ariaLabel="Work starts" value={local.start} clearable={false}
+                onChange={(v) => v && void put({ start: v }, "workStart", v)} />
+            </span>
+            <span className="flex flex-col gap-1">
+              <label htmlFor="work-end" className="text-[13px] font-semibold" style={hint}>Work ends</label>
+              <TimeField id="work-end" ariaLabel="Work ends" value={local.end} clearable={false}
+                onChange={(v) => v && void put({ end: v }, "workEnd", v)} />
+            </span>
+            <span className="pb-2 text-[13px]" style={hint}>Tap a time to set it. An end before the start means an overnight shift.</span>
+          </div>
+          <span className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold" style={hint}>Work days</span>
+            <span className="flex flex-wrap gap-1.5" role="group" aria-label="Work days">
+              {DAY_KEYS.map((d) => {
+                const on = local.days.includes(d);
+                return (
+                  <button key={d} type="button" aria-pressed={on} onClick={() => toggleDay(d)}
+                    className="min-h-11 rounded-full px-3.5 text-[14px] font-semibold capitalize"
+                    style={on ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-chip)", color: "var(--tg-fg)" }}>
+                    {d}
+                  </button>
+                );
+              })}
+            </span>
+            {local.days.length === 0 && <span className="text-[13px]" style={{ color: "var(--tg-warn)" }}>No work days picked — work items will stay held (urgent and pinned still show).</span>}
+          </span>
+          <div className="flex items-center gap-3">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[15.5px] font-semibold">Today is a day off</span>
+              <span className="text-[13.5px]" style={hint}>Personal window all day today ({localDateKey(new Date())}), back to normal tomorrow.</span>
+            </span>
+            {switchBtn(local.todayOff, "Today is a day off",
+              () => void put({ todayOff: !local.todayOff }, "workTodayOff", local.todayOff ? "" : localDateKey(new Date())))}
+          </div>
+        </div>
+      </Card>
+    </section>
+  );
+}
+
+
+/** Settings → Quotation: the quotation site sign-in used when a Quote No
+ *  is tapped. The password is write-only — sent on save, never shown
+ *  back (`hasPassword` is all the server returns), stored encrypted on
+ *  the server and never included in exports. */
+function QuotationCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const standalone = standaloneMode();
+  const q = useQuery({
+    queryKey: ["quotation-settings"], queryFn: api.quotationSettings,
+    staleTime: 60_000, retry: false,
+  });
+  const st = q.data;
+  const [url, setUrl] = useState(DEFAULT_QUOTATION_URL);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [testQuoteNo, setTestQuoteNo] = useState("");
+  const [busy, setBusy] = useState<"save" | "clear" | "test" | null>(null);
+  const [error, setError] = useState("");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const seeded = useRef(false);
+  // Seed the fields once from the server; later refetches must not
+  // overwrite what is being typed (save/clear reseed explicitly).
+  useEffect(() => {
+    if (!st || seeded.current) return;
+    seeded.current = true;
+    setUrl(st.url || DEFAULT_QUOTATION_URL);
+    setUsername(st.username ?? "");
+  }, [st]);
+
+  const apply = (next: typeof st) => {
+    if (!next) return;
+    qc.setQueryData(["quotation-settings"], next);
+    setUrl(next.url || DEFAULT_QUOTATION_URL);
+    setUsername(next.username ?? "");
+    setPassword("");
+  };
+
+  const save = async () => {
+    const cleanUrl = normalizeQuotationUrl(url);
+    if (!cleanUrl) {
+      setError("That site address doesn't look right. Use https://your-quotation-site, with no username or password in the address itself.");
+      return;
+    }
+    if (!username.trim()) {
+      setError("Add the quotation username first — without it, tapping a Quote No can't sign in.");
+      return;
+    }
+    if (!password && !st?.hasPassword) {
+      setError("Add the quotation password first — it is stored encrypted (server or this device in standalone) and never shown again.");
+      return;
+    }
+    setBusy("save"); setError("");
+    try {
+      // Password only travels when a new one was typed; blank = keep saved.
+      const next = await api.saveQuotationSettings({
+        url: cleanUrl,
+        username: username.trim(),
+        ...(password ? { password } : {}),
+      });
+      apply(next);
+      haptic.ok();
+      toast.show({ text: "Quotation sign-in saved" });
+    } catch (e) {
+      haptic.err();
+      setError(errorText(e, "Couldn't save the quotation sign-in. Your text is still here — try again."));
+    } finally { setBusy(null); }
+  };
+
+  const clear = async () => {
+    setConfirmClear(false);
+    setBusy("clear"); setError("");
+    try {
+      apply(await api.clearQuotationSettings());
+      setTestQuoteNo("");
+      haptic.ok();
+      toast.show({ text: "Quotation sign-in cleared" });
+    } catch (e) {
+      haptic.err();
+      setError(errorText(e, "Couldn't clear the quotation sign-in. Try again."));
+    } finally { setBusy(null); }
+  };
+
+  const test = async () => {
+    const invalid = quoteNoError(testQuoteNo);
+    if (invalid) { setError(invalid); return; }
+    setBusy("test"); setError("");
+    try { await openQuote(testQuoteNo, toast); } finally { setBusy(null); }
+  };
+
+  const inputCls = "h-11 w-full rounded-[12px] px-3 text-[15px] outline-none";
+  return (
+    <section aria-label="Quotation" className="flex min-w-0 flex-col gap-2">
+      <h2 className="m-0 px-1 text-[12px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--tg-hint)" }}>Quotation</h2>
+      <Card>
+        <div className="flex flex-col gap-3 px-4 py-3.5">
+          <span className="flex flex-col gap-0.5">
+            <span className="text-[15.5px] font-semibold">Open a quote from its Quote No</span>
+            <span className="text-[13.5px] leading-snug" style={hint}>
+              Save the quotation site sign-in once, then tapping a Quote No in Project info — work
+              or on the work dashboard opens that quote, signed in when the server can.
+            </span>
+          </span>
+          {q.isError ? (
+            <p role="alert" className="m-0 text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>
+              {errorText(q.error, "Couldn't load the quotation settings. Is the server updated?")}
+            </p>
+          ) : !st ? (
+            <p className="m-0 text-[13.5px]" style={hint}>Loading quotation settings…</p>
+          ) : (
+            <>
+              <span role="status" className="text-[13.5px] leading-snug" style={hint}>
+                {st.configured
+                  ? `Configured${st.username ? ` as ${st.username}` : ""}${st.hasPassword ? " · password saved" : ""}. Tapping a Quote No opens the quote.`
+                  : "Not configured yet — add the username and password, then Save."}
+              </span>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="quotation-url" className="text-[13px] font-semibold" style={hint}>Quotation site</label>
+                <input id="quotation-url" value={url} inputMode="url" autoComplete="off" maxLength={500}
+                  onChange={(e) => setUrl(e.target.value)} placeholder={DEFAULT_QUOTATION_URL}
+                  className={inputCls} style={fieldStyle} />
+              </span>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="quotation-username" className="text-[13px] font-semibold" style={hint}>Username</label>
+                <input id="quotation-username" value={username} autoComplete="off" maxLength={200}
+                  onChange={(e) => setUsername(e.target.value)} placeholder="Quotation username"
+                  className={inputCls} style={fieldStyle} />
+              </span>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="quotation-password" className="text-[13px] font-semibold" style={hint}>
+                  Password{st.hasPassword ? " (saved — leave blank to keep it)" : ""}
+                </label>
+                <input id="quotation-password" type="password" value={password} autoComplete="off" maxLength={500}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={st.hasPassword ? "Saved — leave blank to keep it" : "Quotation password"}
+                  className={inputCls} style={fieldStyle} />
+                <span className="text-[12.5px] leading-snug" style={hint}>
+                  Stored encrypted on your server, never shown back here, and never included in exports.
+                  Type a new one only to replace the saved password.
+                </span>
+              </span>
+              {error && <p role="alert" className="m-0 text-[13.5px] leading-snug" style={{ color: "var(--tg-danger)" }}>{error}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button tone="accent" disabled={busy !== null} onClick={() => void save()}>
+                  {busy === "save" ? "Saving…" : "Save"}
+                </Button>
+                {(st.configured || st.hasPassword || st.username) && (
+                  <Button tone="danger" disabled={busy !== null} onClick={() => setConfirmClear(true)}>
+                    {busy === "clear" ? "Clearing…" : "Clear"}
+                  </Button>
+                )}
+              </div>
+              <span className="flex flex-col gap-1">
+                <label htmlFor="quotation-test" className="text-[13px] font-semibold" style={hint}>Test / open a quote</label>
+                <span className="flex gap-2">
+                  <input id="quotation-test" value={testQuoteNo} autoComplete="off" maxLength={64}
+                    onChange={(e) => setTestQuoteNo(e.target.value)} placeholder="AJ-00000"
+                    onKeyDown={(e) => e.key === "Enter" && void test()}
+                    className={inputCls} style={fieldStyle} />
+                  <Button disabled={busy !== null || !testQuoteNo.trim()} onClick={() => void test()}>
+                    {busy === "test" ? "Opening…" : "Open quote"}
+                  </Button>
+                </span>
+                <span className="text-[12.5px] leading-snug" style={hint}>
+                  Opens that quote the same way tapping a Quote No does. Save first if you just changed the sign-in.
+                </span>
+              </span>
+            </>
+          )}
+        </div>
+      </Card>
+      {confirmClear && (
+        <Confirm title="Clear the quotation sign-in?"
+          text="The saved site, username and password are removed from your server. Tapping a Quote No will open the quote without signing in until you save the sign-in again."
+          confirm="Clear" onConfirm={() => void clear()} onClose={() => setConfirmClear(false)} />
+      )}
+    </section>
+  );
+}
+
 
 function Row({ item, onSave, timezones }: { item: SettingItem; onSave: (k: string, v: string | null) => Promise<boolean>; timezones: string[] }) {
   const [text, setText] = useState(item.value);

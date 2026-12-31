@@ -59,7 +59,8 @@ export function createContext(config: Config): AppContext {
       /* ignore */
     }
   }
-  const settings = new SettingsStore(db, process.env);
+  const settings = new SettingsStore(db, process.env, config.TIMEZONE);
+  nag.workWindow = settings.workWindow(); // refreshed from settings on every nag tick
   const appliedSettings = Object.fromEntries(SETTINGS.map((d) => [d.key, settings.get(d.key)]));
   return { config, db, vault, indexer, tasks, nag, ai, semantic, settings, appliedSettings };
 }

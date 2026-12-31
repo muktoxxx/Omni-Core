@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import type { DB } from "../db/client.js";
 import { notes, projectPeople, projects, tasks, type Remark, type Task, type TaskKind, type TaskStatus } from "../db/schema.js";
@@ -26,6 +26,8 @@ import { cleanProjectUpdateText, parseProjectUpdates, projectUpdateLines, render
 import { cleanVisitLine, cleanVisitText, parseVisits, renderVisitBlock, visitBlocks, type ProjectVisit } from "./visits.js";
 import { inferProjectArea, parseProjectArea, setNoteArea, type ProjectArea } from "./area.js";
 import { cleanWorkInfoField, parseProjectWorkInfo, setNoteWorkInfo, type ProjectWorkInfo } from "./workinfo.js";
+import { followUpDueAt, makeFollowUp, parseFollowUp, snoozeFollowUp, touchFollowUp, type FollowUp, type FollowUpInput } from "./followup.js";
+import { labelForTaskStatus, makeTopicMeta, parseTopicMeta, statusForTopicLabel, type TopicMetaInput } from "./topic.js";
 import { cleanLocationLabel, cleanLocationUrl, cleanPersonField, hasLocationSection, legacyPersonLocations, LOCATION_HEADING_RE, mergeLocationValues, parsePeople, parseProjectLocation, personLines, renderLocationLine, renderPersonLine, type ProjectLocation, type ProjectPerson } from "./people.js";
 
 export type { ProjectIdea } from "./ideas.js";
@@ -98,6 +100,20 @@ export interface TaskServiceOptions {
 /** Fields that live in the markdown line; changing any of them rewrites the line text. */
 const LINE_FIELDS = ["title", "priority", "dueDate", "dueTime"] as const;
 
+/**
+ * The nag runner stamps a project follow-up's updatedAt when it nags and
+ * uses it as the last-nag time. A follow-up set already-due (seeded from
+ * an old update) would look "just nagged", so backdate updatedAt to the
+ * due instant and the first nag fires on the next tick.
+ */
+function backdateIfDue(f: FollowUp | null): FollowUp | null {
+  if (!f) return f;
+  const dueAt = followUpDueAt(f, f.lastUpdateAt);
+  return dueAt && dueAt.getTime() <= Date.now() && Date.parse(f.updatedAt) > dueAt.getTime()
+    ? { ...f, updatedAt: dueAt.toISOString() }
+    : f;
+}
+
 export class TaskService {
   readonly timeZone: string;
   private writeDoneDate: boolean;
@@ -125,11 +141,81 @@ export class TaskService {
   }
 
   /**
+   * Update a task (file-first, see updateInner), then run the topic
+   * automation a status change implies: the topic label follows the
+   * status, and a move into done logs "Done: <title>" to the project
+   * Updates once and unblocks dependents (see onTaskDone).
+   */
+  async update(id: string, patch: TaskPatch): Promise<Task> {
+    const before = this.get(id);
+    const after = await this.updateInner(id, patch);
+    return this.afterStatusChange(before, after, patch);
+  }
+
+  /** Label sync + done automation after any status change (patch, action, topic label). */
+  private async afterStatusChange(before: Task, after: Task, patch: TaskPatch): Promise<Task> {
+    if (patch.status === undefined) return after;
+    let cur = after;
+    const meta = parseTopicMeta(cur.topicMeta);
+    if (meta) {
+      const label = labelForTaskStatus(cur.status, meta.label);
+      if (label && label !== meta.label) {
+        this.db.update(tasks)
+          .set({ topicMeta: { ...meta, label, updatedAt: new Date().toISOString() } })
+          .where(eq(tasks.id, cur.id)).run();
+        cur = this.get(cur.id);
+      }
+    }
+    if (before.status !== "done" && cur.status === "done") {
+      await this.onTaskDone(cur, !!meta);
+      cur = this.get(cur.id);
+    }
+    return cur;
+  }
+
+  /**
+   * A task just became done (transition only, so the log line lands
+   * once per completion): topic tasks log "Done: <title>" to the
+   * project Updates, and every open dependent is unblocked — system
+   * remark, a follow-up dated today when it has none (so it lands in
+   * Today's attention), and a blocked label back to not_started.
+   */
+  private async onTaskDone(task: Task, hadTopicMeta: boolean): Promise<void> {
+    if (hadTopicMeta && task.projectId) {
+      const p = this.db.select().from(projects).where(eq(projects.id, task.projectId)).get();
+      if (p) await this.addProjectUpdate(p.slug, { text: `Done: ${task.title}` });
+    }
+    const dependents = this.db.select().from(tasks)
+      .where(sql`json_extract(${tasks.topicMeta}, '$.dependsOnId') = ${task.id}`)
+      .all()
+      .filter((t) => t.status !== "done" && t.status !== "cancelled");
+    for (const dep of dependents) {
+      const meta = parseTopicMeta(dep.topicMeta);
+      if (meta?.label === "blocked") {
+        this.db.update(tasks)
+          .set({ topicMeta: { ...meta, label: "not_started" as const, updatedAt: new Date().toISOString() } })
+          .where(eq(tasks.id, dep.id)).run();
+        if (dep.status === "blocked") await this.update(dep.id, { status: "ready" });
+      }
+      const fresh = this.get(dep.id);
+      if (!parseFollowUp(fresh.followUp)) {
+        const now = new Date();
+        const f = makeFollowUp({ date: todayInTz(this.timeZone, now) }, now, this.timeZone);
+        // Dated today but due now: an unblocked topic needs attention
+        // today, not only after the 09:00 date-mode fire time.
+        if (f.nextAt && Date.parse(f.nextAt) > now.getTime()) f.nextAt = now.toISOString();
+        this.db.update(tasks).set({ followUp: f }).where(eq(tasks.id, dep.id)).run();
+      }
+      this.addRemark(dep.id, `Unblocked: ${task.title} done`, "system");
+    }
+  }
+
+  /**
    * Update a task and mirror the change onto its exact markdown line.
    * Status-only changes flip the checkbox (and the ✅ date); metadata changes re-render the text.
    * Completing a recurring task inserts the next occurrence above it, like Obsidian Tasks.
    */
-  async update(id: string, patch: TaskPatch): Promise<Task> {
+  private async updateInner(id: string, patch: TaskPatch): Promise<Task> {
     if (patch.title !== undefined) {
       patch = { ...patch, title: singleLine(patch.title) };
       if (!patch.title) throw new ValidationError("Add a task title — tags like #project/personal, dates and priorities only set details, they are not a task by themselves.");
@@ -141,7 +227,7 @@ export class TaskService {
     const legacy = { contact: patch.inquiryContact, role: patch.inquiryRole, phone: patch.inquiryPhone, location: patch.inquiryLocation };
     if (Object.values(legacy).some((v) => v !== undefined) && task.projectId) {
       const { inquiryContact: _c, inquiryRole: _r, inquiryPhone: _p, inquiryLocation: _l, ...rest } = patch;
-      const out = Object.keys(rest).length ? await this.update(id, rest) : task;
+      const out = Object.keys(rest).length ? await this.updateInner(id, rest) : task;
       await this.legacyToPerson(this.get(id), legacy);
       return this.get(out.id);
     }
@@ -338,8 +424,160 @@ export class TaskService {
     const task = this.get(id);
     const nowIso = new Date().toISOString();
     const remarks = [...task.remarks, { at: nowIso, text, source }];
-    this.db.update(tasks).set({ remarks, lastActionAt: nowIso, updatedAt: nowIso }).where(eq(tasks.id, id)).run();
+    // An update resets an interval follow-up (date mode keeps its date).
+    const followUp = task.followUp ? touchFollowUp(parseFollowUp(task.followUp) ?? task.followUp, nowIso) : task.followUp;
+    this.db.update(tasks).set({ remarks, followUp, lastActionAt: nowIso, updatedAt: nowIso }).where(eq(tasks.id, id)).run();
     return this.get(id);
+  }
+
+  // ---------- follow-up (tasks.follow_up / projects.follow_up, DB-only) ----------
+
+  /** Set/replace a task's follow-up from input, or clear it with null. Returns the task. */
+  setTaskFollowUp(id: string, input: FollowUpInput | FollowUp | null): Task {
+    const task = this.get(id);
+    let followUp: FollowUp | null = null;
+    if (input !== null) {
+      try {
+        followUp = "updatedAt" in input && input.updatedAt
+          ? (parseFollowUp(input) ?? (() => { throw new Error("That follow-up isn't valid."); })())
+          : makeFollowUp(
+              { ...input, lastUpdateAt: input.lastUpdateAt ?? task.remarks.at(-1)?.at ?? null },
+              new Date(),
+              this.timeZone,
+            );
+      } catch (e) {
+        throw new ValidationError((e as Error).message);
+      }
+    }
+    followUp = backdateIfDue(followUp);
+    this.db.update(tasks).set({ followUp, updatedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();
+    return this.get(id);
+  }
+
+  snoozeTaskFollowUp(id: string, days: number): Task {
+    const task = this.get(id);
+    const f = parseFollowUp(task.followUp);
+    if (!f) throw new ValidationError("This task has no follow-up to snooze.");
+    let followUp: FollowUp;
+    try { followUp = snoozeFollowUp(f, days); } catch (e) { throw new ValidationError((e as Error).message); }
+    this.db.update(tasks).set({ followUp, updatedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();
+    return this.get(id);
+  }
+
+  /** Set/replace a project's follow-up from input, or clear it with null. Returns the follow-up. */
+  setProjectFollowUp(slug: string, input: FollowUpInput | FollowUp | null): { slug: string; followUp: FollowUp | null } {
+    const p = this.projectBySlug(slug);
+    let followUp: FollowUp | null = null;
+    if (input !== null) {
+      try {
+        followUp = "updatedAt" in input && input.updatedAt
+          ? (parseFollowUp(input) ?? (() => { throw new Error("That follow-up isn't valid."); })())
+          : makeFollowUp(input, new Date(), this.timeZone);
+      } catch (e) {
+        throw new ValidationError((e as Error).message);
+      }
+    }
+    followUp = backdateIfDue(followUp);
+    this.db.update(projects).set({ followUp }).where(eq(projects.id, p.id)).run();
+    return { slug: p.slug, followUp };
+  }
+
+  snoozeProjectFollowUp(slug: string, days: number): { slug: string; followUp: FollowUp } {
+    const p = this.projectBySlug(slug);
+    const f = parseFollowUp(p.followUp);
+    if (!f) throw new ValidationError("This project has no follow-up to snooze.");
+    let followUp: FollowUp;
+    try { followUp = snoozeFollowUp(f, days); } catch (e) { throw new ValidationError((e as Error).message); }
+    this.db.update(projects).set({ followUp }).where(eq(projects.id, p.id)).run();
+    return { slug: p.slug, followUp };
+  }
+
+  // ---------- topic meta (tasks.topic_meta, DB-only; label syncs status) ----------
+
+  /**
+   * Set/replace fields of a task's topic meta from a partial input
+   * (omitted = keep, null = clear that field), or clear the whole
+   * meta with null. The label syncs the status file-first through
+   * update(), so label done also logs/unblocks like any completion.
+   * Label waiting_client starts a 3-day follow-up, but only when the
+   * task has no follow-up at all — an existing one is never replaced.
+   */
+  async setTopicMeta(id: string, input: TopicMetaInput | null): Promise<Task> {
+    const task = this.get(id);
+    if (input === null) {
+      this.db.update(tasks).set({ topicMeta: null, updatedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();
+      return this.get(id);
+    }
+    if (input.dependsOnId) this.checkTopicDependency(task, input.dependsOnId);
+    let meta;
+    try {
+      meta = makeTopicMeta(input, parseTopicMeta(task.topicMeta));
+    } catch (e) {
+      throw new ValidationError((e as Error).message);
+    }
+    this.db.update(tasks).set({ topicMeta: meta, updatedAt: meta.updatedAt }).where(eq(tasks.id, id)).run();
+    const target = statusForTopicLabel(meta.label, task.status);
+    if (target !== task.status) await this.update(id, { status: target });
+    if (input.label === "waiting_client" && !parseFollowUp(this.get(id).followUp)) {
+      this.setTaskFollowUp(id, { intervalDays: 3, lastUpdateAt: new Date().toISOString() });
+    }
+    return this.get(id);
+  }
+
+  /** Dependency must be another task in the same project, and acyclic. */
+  private checkTopicDependency(task: Task, dependsOnId: string): void {
+    if (dependsOnId === task.id)
+      throw new ValidationError("A topic can't depend on itself — pick a different topic.");
+    const dep = this.db.select().from(tasks).where(eq(tasks.id, dependsOnId)).get();
+    if (!dep) throw new ValidationError("That dependency topic doesn't exist any more — pick another one.");
+    if (!task.projectId || dep.projectId !== task.projectId)
+      throw new ValidationError("A topic can only depend on another topic in the same project.");
+    const seen = new Set<string>([task.id]);
+    let cur: Task | undefined = dep;
+    while (cur) {
+      if (seen.has(cur.id))
+        throw new ValidationError("That would make the topics wait on each other in a circle — pick a different dependency.");
+      seen.add(cur.id);
+      const nextId: string | null | undefined = parseTopicMeta(cur.topicMeta)?.dependsOnId;
+      cur = nextId ? this.db.select().from(tasks).where(eq(tasks.id, nextId)).get() : undefined;
+    }
+  }
+
+  /**
+   * Apply a topic template to a project: create the topics that are
+   * missing (existing top-level task titles match case-insensitively,
+   * duplicates inside the template itself are skipped too) as
+   * not_started topics in the project note. Returns what was created
+   * (full task rows) and the skipped titles.
+   */
+  async applyProjectTemplate(slug: string, topics: string[]): Promise<{ created: Task[]; skipped: string[] }> {
+    const p = this.projectBySlug(slug);
+    if (!Array.isArray(topics) || !topics.length)
+      throw new ValidationError("Add at least one topic to the template first.");
+    if (topics.length > 100)
+      throw new ValidationError("That template has too many topics — keep it to 100 or fewer.");
+    await this.projectNotePath(slug); // topics land in the project note, not today's
+    const existing = new Set(
+      this.db.select().from(tasks).where(eq(tasks.projectId, p.id)).all()
+        .filter((t) => t.kind === "task" && !t.parentTaskId && t.status !== "cancelled")
+        .map((t) => t.title.trim().toLowerCase()),
+    );
+    const created: Task[] = [];
+    const skipped: string[] = [];
+    for (const raw of topics) {
+      const title = typeof raw === "string" ? singleLine(raw).replace(/\s+/g, " ").trim() : "";
+      if (!title || title.length > 500 || existing.has(title.toLowerCase())) {
+        skipped.push(title);
+        continue;
+      }
+      const task = await this.create({ text: title, projectSlug: slug });
+      const meta = makeTopicMeta({ label: "not_started" }, null);
+      this.db.update(tasks).set({ topicMeta: meta }).where(eq(tasks.id, task.id)).run();
+      existing.add(title.toLowerCase());
+      existing.add(task.title.trim().toLowerCase());
+      created.push(this.get(task.id));
+    }
+    return { created, skipped };
   }
 
   /** Create a task by writing it into a note, then indexing — the file stays the source of truth. */
@@ -752,6 +990,10 @@ export class TaskService {
       updatedAt: new Date().toISOString(),
     };
     await this.withNote(path, update.date!, (raw) => insertUnderHeading(raw, "Updates", renderProjectUpdateLine(update)));
+    // An update resets an interval follow-up (date mode keeps its date).
+    const p = this.db.select().from(projects).where(eq(projects.slug, slug)).get();
+    const f = p ? parseFollowUp(p.followUp) : null;
+    if (p && f) this.db.update(projects).set({ followUp: touchFollowUp(f, update.updatedAt!) }).where(eq(projects.id, p.id)).run();
     return update;
   }
 

@@ -1,6 +1,6 @@
 import { useAppNavigate as useNavigate } from "../app/platform";
 import { useMutation, useQuery, type UseMutationResult } from "@tanstack/react-query";
-import { CheckSquare, FileText, Search, Sparkles } from "lucide-react";
+import { CheckSquare, FileText, FolderOpen, Search, Sparkles } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { aiErrorText, api } from "../lib/api";
 import type { AskResult, AskSource } from "../lib/types";
@@ -10,7 +10,7 @@ const PAGES = [
   ["Today", "/"], ["Upcoming", "/upcoming"], ["Projects", "/projects"], ["Notes", "/notes"], ["Board", "/board"], ["Map", "/map"], ["Settings", "/settings"], ["Help", "/help"],
 ] as const;
 
-type Item = { key: string; label: string; sub: string; run: () => void; icon: "task" | "note" | "page"; group?: string };
+type Item = { key: string; label: string; sub: string; run: () => void; icon: "task" | "note" | "page" | "project"; group?: string };
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -61,8 +61,13 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
   const items = useMemo<Item[]>(() => {
     if (mode === "ask") return [];
     const pages = PAGES.filter(([l]) => l.toLowerCase().includes(q.toLowerCase())).map(([label, to]): Item => ({ key: `p${to}`, label: `Go to ${label}`, sub: "", run: () => navigate(to), icon: "page" }));
-    const tasks = (results.data?.tasks ?? []).map((t): Item => ({ key: t.id, label: t.title, sub: t.projectTitle ?? t.notePath ?? "", run: () => openTask(t.id), icon: "task" }));
-    const notes = (results.data?.notes ?? []).map((n): Item => ({ key: n.id, label: n.title, sub: n.snippet || n.path, run: () => navigate(`/notes/${n.id}`), icon: "note" }));
+    const projects = (results.data?.projects ?? []).map((pr): Item => ({
+      key: `project-${pr.slug}`, label: pr.title, group: "Projects", icon: "project",
+      sub: [pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNo && pr.matched !== `Quote ${pr.quoteNo}` ? `Quote ${pr.quoteNo}` : null].filter(Boolean).join(" · "),
+      run: () => navigate(`/project/${encodeURIComponent(pr.slug)}`),
+    }));
+    const tasks = (results.data?.tasks ?? []).map((t): Item => ({ key: t.id, label: t.title, sub: t.projectTitle ?? t.notePath ?? "", run: () => openTask(t.id), icon: "task", group: "Tasks" }));
+    const notes = (results.data?.notes ?? []).map((n): Item => ({ key: n.id, label: n.title, sub: n.snippet || n.path, run: () => navigate(`/notes/${n.id}`), icon: "note", group: "Notes" }));
     const seen = new Set([...tasks, ...notes].map((i) => i.key));
     const idOf = (h: AskSource) => (h.kind === "task" ? h.taskId : h.noteId) ?? "";
     const rel = (dq === q.trim() ? (related.data?.hits ?? []) : [])
@@ -80,7 +85,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
         icon: h.kind === "task" ? "task" : "note",
         group: "Related",
       }));
-    return [...tasks, ...notes, ...rel, ...pages];
+    return [...projects, ...tasks, ...notes, ...rel, ...pages];
   }, [q, dq, mode, results.data, related.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Arrow-key selection must stay visible inside the scrolling list.
@@ -108,7 +113,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
       <div role={inline ? "search" : "dialog"} aria-modal={inline ? undefined : true} aria-label="Search and ask" className={`anim-in flex max-h-[calc(100dvh-64px)] w-full flex-col overflow-hidden rounded-[18px] bg-panel ${inline ? "" : "max-w-xl shadow-2xl"}`} style={{ boxShadow: "var(--tg-ring)" }}>
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
           {mode === "ask" ? <Sparkles size={16} className="text-accent" aria-hidden /> : <Search size={16} className="text-muted" aria-hidden />}
-          <label htmlFor="palette" className="sr-only">{mode === "ask" ? "Ask a question about your notes" : "Search tasks, notes and pages"}</label>
+          <label htmlFor="palette" className="sr-only">{mode === "ask" ? "Ask a question about your notes" : "Search projects, tasks, notes and pages"}</label>
           <input
             id="palette"
             ref={input}
@@ -132,7 +137,7 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
               if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
               if (e.key === "Enter") pick(sel);
             }}
-            placeholder={mode === "ask" ? "Ask your notes… e.g. why did we replace the core switch?" : "Search tasks and notes, or jump to a page…"}
+            placeholder={mode === "ask" ? "Ask your notes… e.g. why did we replace the core switch?" : "Search projects, tasks and notes — try a quote number…"}
             className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-faint"
             role="combobox"
             aria-expanded="true"
@@ -157,12 +162,14 @@ export function CommandPalette({ open, onClose, initialMode = "search", inline =
               <Fragment key={it.key}>
                 {it.group && items[i - 1]?.group !== it.group && (
                   <li role="presentation" className="flex items-center gap-1.5 px-3 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wider text-faint">
-                    <Sparkles size={11} aria-hidden /> {it.group}
+                    {it.group === "Related" ? <Sparkles size={11} aria-hidden /> : it.group === "Projects" ? <FolderOpen size={11} aria-hidden /> : null} {it.group}
                   </li>
                 )}
                 <li role="option" aria-selected={i === sel}>
                   <button type="button" onMouseEnter={() => setSel(i)} onClick={() => pick(i)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${i === sel ? "bg-[var(--tg-chip)]" : ""}`}>
-                    {it.icon === "note" ? (
+                    {it.icon === "project" ? (
+                      <FolderOpen size={15} className="flex-none text-muted" aria-hidden />
+                    ) : it.icon === "note" ? (
                       <FileText size={15} className="flex-none text-muted" aria-hidden />
                     ) : it.icon === "task" && it.group ? (
                       <CheckSquare size={15} className="flex-none text-muted" aria-hidden />

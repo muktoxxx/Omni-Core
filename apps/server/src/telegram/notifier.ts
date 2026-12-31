@@ -1,4 +1,4 @@
-import { nagFlavor, todayView, type AiDeps, type DB, type Notifier, type ReminderPayload, type SentRef } from "@omnicore/core";
+import { nagFlavor, todayView, type AiDeps, type DB, type Notifier, type ReminderPayload, type SentRef, type Task } from "@omnicore/core";
 import type { Bot } from "grammy";
 import { checkinKeyboard, esc, formatReminder, formatToday, reminderKeyboard, startPromptKeyboard } from "./format.js";
 import type { DuePrompt } from "../antipro.js";
@@ -28,10 +28,18 @@ export class TelegramNotifier implements Notifier {
   }
 
   /** Morning message: the standup (when there is one) above the interactive Today list. */
-  async sendDigest(db: DB, timeZone: string, standup?: string): Promise<void> {
-    const v = todayView(db, timeZone);
-    if (!v.overdue.length && !v.dueToday.length && !v.pinned.length && !standup) return;
-    const { text, keyboard } = formatToday(v);
+  async sendDigest(
+    db: DB,
+    timeZone: string,
+    standup?: string,
+    opts: { filter?: (t: Task) => boolean; followUpLines?: string[] } = {},
+  ): Promise<void> {
+    const raw = todayView(db, timeZone);
+    const f = opts.filter ?? (() => true);
+    const v = { ...raw, overdue: raw.overdue.filter(f), dueToday: raw.dueToday.filter(f), pinned: raw.pinned.filter(f) };
+    const followUpLines = opts.followUpLines ?? [];
+    if (!v.overdue.length && !v.dueToday.length && !v.pinned.length && !standup && !followUpLines.length) return;
+    const { text, keyboard } = formatToday(v, followUpLines);
     const intro = standup ? `<i>${esc(standup)}</i>\n\n` : "";
     for (const chatId of this.chatIds) {
       await this.bot.api.sendMessage(chatId, `🌅 Good morning!\n\n${intro}${text}`, { parse_mode: "HTML", reply_markup: keyboard });

@@ -1,3 +1,6 @@
+
+## 0.9.26 Work windows, summary, follow-ups, dashboard, quotation (2026-12-31)
+Work/Personal windows (Settings work days/hours, today-off, held reminders, prayer/urgent bypass), project summary + status labels + timeline + templates + topic fields/dependencies/automations, follow-ups, work dashboard, contact copy/share/vcf, quotation Quote No deep link with encrypted sign-in, project search (Projects bar + global Projects/Tasks/Notes, exact quote). Migrations 0021/0022. Device/Telegram/real Drive/real quotation login NOT verified.
 # Progress
 
 _Last updated: 2026-12-29 · 0.9.25 project Remaining/Updates/Done (below)._ Update this file whenever you finish, start or drop something.

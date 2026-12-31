@@ -10,6 +10,7 @@ import {
   listTasks,
   notes,
   projects,
+  searchProjects,
   slugify,
   TASK_ACTIONS,
   TaskLineConflictError,
@@ -30,6 +31,7 @@ import { InlineKeyboard } from "grammy";
 import { randomBytes } from "node:crypto";
 import { runDigest } from "../ai.js";
 import { installMenus } from "./menu.js";
+import { filterTodayView, followUpLines } from "../windows.js";
 
 const COMMANDS = [
   { command: "menu", description: "Buttons for everything" },
@@ -137,7 +139,7 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
   });
 
   bot.command("today", async (ctx) => {
-    const { text, keyboard } = formatToday(todayView(db, config.TIMEZONE));
+    const { text, keyboard } = formatToday(filterTodayView(app, todayView(db, config.TIMEZONE)), followUpLines(app));
     await html(ctx, text, { reply_markup: keyboard });
   });
 
@@ -177,8 +179,11 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
       .limit(8)
       .all();
     const taskHits = db.select().from(tasks).where(like(tasks.title, pat)).limit(8).all();
-    if (!noteHits.length && !taskHits.length) return html(ctx, `Nothing found for <b>${esc(q)}</b>.`);
+    const projectHits = searchProjects(db, q);
+    if (!noteHits.length && !taskHits.length && !projectHits.length) return html(ctx, `Nothing found for <b>${esc(q)}</b>.`);
     const lines = [`🔎 <b>${esc(q)}</b>`];
+    if (projectHits.length) lines.push("", "<b>Projects</b>", ...projectHits.map((pr) =>
+      `📁 <b>${esc(pr.title)}</b>${[pr.area === "work" ? "Work" : "Personal", pr.matched, pr.workType, pr.quoteNo && pr.matched !== `Quote ${pr.quoteNo}` ? `Quote ${pr.quoteNo}` : null].filter(Boolean).map((x) => ` · ${esc(x!)}`).join("")}`));
     if (taskHits.length) lines.push("", "<b>Tasks</b>", ...taskHits.map((t) => `${t.status === "done" ? "☑️" : "◻️"} ${esc(t.title)}`));
     if (noteHits.length) {
       lines.push("", "<b>Notes</b>");
@@ -236,7 +241,8 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
     background(ctx, async () => {
       const d = await runDigest(app, kind);
       if (d.empty) return void (await html(ctx, kind === "standup" ? "Nothing done yesterday and nothing scheduled today." : "Nothing done or open today."));
-      await html(ctx, `${kind === "standup" ? "🌅 <b>Standup</b>" : "🌙 <b>Today in review</b>"}\n\n${esc(d.text)}\n\n<i>Saved to ${esc(d.path)}</i>`);
+      const fu = followUpLines(app);
+      await html(ctx, `${kind === "standup" ? "🌅 <b>Standup</b>" : "🌙 <b>Today in review</b>"}\n\n${esc(d.text)}${fu.length ? `\n\n${fu.map(esc).join("\n")}` : ""}\n\n<i>Saved to ${esc(d.path)}</i>`);
     });
   }
   for (const kind of ["standup", "retro"] as const) bot.command(kind, (ctx) => digestReply(ctx, kind));
@@ -389,7 +395,7 @@ export function createBot(app: AppContext, botConfig?: BotConfig<Context>): Bot 
   });
 
   const refreshToday = async (ctx: Context) => {
-    const { text, keyboard } = formatToday(todayView(db, config.TIMEZONE));
+    const { text, keyboard } = formatToday(filterTodayView(app, todayView(db, config.TIMEZONE)), followUpLines(app));
     await ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: keyboard }).catch((e: unknown) => {
       if (!(e instanceof GrammyError && e.description.includes("not modified"))) throw e;
     });

@@ -2,9 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { normalizeServerUrl } from "../app/connection";
 import { ApiError, errorText } from "./errors";
 import type { InkDoc } from "./ink";
+import { normalizeWorkDashboard } from "./topic";
 import { localReq, standaloneMode, load as loadLocal } from "./local/engine";
 import { exportSnapshotJson } from "./local/sync";
-import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectWorkInfo, ProjectVisit, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard } from "./types";
+import type { CaptureAction, CaptureResult, Habit, HabitConfig, HabitTemplate, PrayerKey, MiniTask, NotificationCenter, VersionInfo, AiStatus, AskResult, AskSource, GraphData, NoteDetail, NoteListItem, Parsed, Prefs, Project, ProjectDetail, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectWorkInfo, ProjectVisit, QuotationOpenResult, QuotationSettings, QuotationSettingsInput, VisitSummary, SettingsPage, ShieldStatus, SnoozeEvent, SystemInfo, TaskAction, TaskPlan, TomorrowPreview, UpdaterStatus, TaskCard, TaskDetail, TodayBoard, FollowUp, TopicPatch, WorkDashboard, ProjectSearchHit } from "./types";
 
 export { ApiError } from "./errors";
 export { errorText, isValidationError } from "./errors";
@@ -258,8 +259,35 @@ export const api = {
   patch: (id: string, patch: Record<string, unknown>) => req<TaskCard>("PATCH", `/tasks/${encodeURIComponent(id)}`, patch),
   action: (id: string, action: TaskAction) => req<{ summary: string }>("POST", `/tasks/${encodeURIComponent(id)}/actions/${action}`),
   remark: (id: string, text: string) => req("POST", `/tasks/${encodeURIComponent(id)}/remarks`, { text }),
+  setTaskFollowUp: (id: string, body: { intervalDays?: number | null; date?: string | null }) =>
+    req<{ followUp: FollowUp | null }>("PUT", `/tasks/${encodeURIComponent(id)}/follow-up`, body),
+  clearTaskFollowUp: (id: string) => req<{ followUp: null }>("DELETE", `/tasks/${encodeURIComponent(id)}/follow-up`),
+  snoozeTaskFollowUp: (id: string, days: number) =>
+    req<{ followUp: FollowUp | null }>("POST", `/tasks/${encodeURIComponent(id)}/follow-up/snooze`, { days }),
+  setProjectFollowUp: (slug: string, body: { intervalDays?: number | null; date?: string | null }) =>
+    req<{ followUp: FollowUp | null }>("PUT", `/projects/${encodeURIComponent(slug)}/follow-up`, body),
+  clearProjectFollowUp: (slug: string) => req<{ followUp: null }>("DELETE", `/projects/${encodeURIComponent(slug)}/follow-up`),
+  snoozeProjectFollowUp: (slug: string, days: number) =>
+    req<{ followUp: FollowUp | null }>("POST", `/projects/${encodeURIComponent(slug)}/follow-up/snooze`, { days }),
+  /** Topic meta (label/cost/material/supplier/depends-on); null clears a field.
+   *  Automations live server-side: waiting_client → 3-day follow-up, done → log. */
+  setTopic: (id: string, partial: TopicPatch) =>
+    req<TaskCard>("PUT", `/tasks/${encodeURIComponent(id)}/topic`, partial),
+  /** Add the (user-edited) standard topics to a project; existing titles are skipped. */
+  applyProjectTemplate: (slug: string, topics: string[]) =>
+    req<{ created: TaskCard[]; skipped: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/template`, { topics }),
+  workDashboard: async (): Promise<WorkDashboard> =>
+    normalizeWorkDashboard(await req<unknown>("GET", "/dashboard/work")),
+  /** Quotation site sign-in. Password is write-only (see QuotationSettings). */
+  quotationSettings: () => req<QuotationSettings>("GET", "/quotation/settings"),
+  saveQuotationSettings: (body: QuotationSettingsInput) =>
+    req<QuotationSettings>("PUT", "/quotation/settings", body),
+  clearQuotationSettings: () => req<QuotationSettings>("DELETE", "/quotation/settings"),
+  /** Ask the server to sign in (when configured) and hand back the quote URL. */
+  openQuotation: (quoteNo: string) =>
+    req<QuotationOpenResult>("POST", "/quotation/open", { quoteNo }),
   parse: (text: string) => req<Parsed>("POST", "/parse", { text }),
-  search: (q: string) => req<{ tasks: TaskCard[]; notes: (NoteListItem & { snippet: string })[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string) => req<{ projects: ProjectSearchHit[]; tasks: TaskCard[]; notes: (NoteListItem & { snippet: string })[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   projects: () => req<Project[]>("GET", "/projects"),
   prefs: () => req<Prefs>("GET", "/prefs"),
   settings: () => req<SettingsPage>("GET", "/settings"),

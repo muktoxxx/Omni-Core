@@ -29,7 +29,9 @@ export function formatReminder(p: ReminderPayload, now = p.now ?? new Date()): s
   const { task: t, decision: d } = p;
   const late = relative(d.dueAt, now);
   const header =
-    p.state === "overdue"
+    p.kind === "followup"
+      ? `🔁 <b>Follow-up due</b>`
+      : p.state === "overdue"
       ? `⏰ <b>Overdue</b> by ${late}`
       : p.state === "partial"
         ? `🌗 <b>Still in progress</b>${progressText(t, p.subtasks)}`
@@ -39,7 +41,8 @@ export function formatReminder(p: ReminderPayload, now = p.now ?? new Date()): s
   const lines = [header, `<b>${esc(t.title)}</b>`];
   const meta = metaLine(t);
   if (meta) lines.push(meta);
-  lines.push(`📅 ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}${p.reminderCount ? ` · reminder #${p.reminderCount + 1}` : ""}`);
+  if (t.dueDate) lines.push(`📅 ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}${p.reminderCount ? ` · reminder #${p.reminderCount + 1}` : ""}`);
+  else if (p.followUp) lines.push(`🔁 ${p.followUp.intervalDays !== null ? `No update for ${p.followUp.intervalDays} day${p.followUp.intervalDays === 1 ? "" : "s"}` : `Follow-up date ${p.followUp.date}`}${p.reminderCount ? ` · reminder #${p.reminderCount + 1}` : ""}`);
   if (p.lastRemark) lines.push(`📝 <i>${esc(clip(p.lastRemark.text, 300))}</i> (${relative(new Date(p.lastRemark.at), now)} ago)`);
   const where = [p.projectTitle && `📁 ${esc(p.projectTitle)}`, p.notePath && `📄 ${esc(p.notePath)}`].filter(Boolean);
   if (where.length) lines.push(where.join(" · "));
@@ -105,7 +108,7 @@ export function formatTasksCreated(list: Task[]): { text: string; keyboard: Inli
 
 type TodayView = ReturnType<typeof todayView>;
 
-export function formatToday(v: TodayView): { text: string; keyboard: InlineKeyboard } {
+export function formatToday(v: TodayView, followUpLines: string[] = []): { text: string; keyboard: InlineKeyboard } {
   const kb = new InlineKeyboard();
   const lines = [`<b>📋 Today · ${v.date}</b>`];
   const open = [...v.overdue, ...v.dueToday, ...v.pinned];
@@ -121,7 +124,8 @@ export function formatToday(v: TodayView): { text: string; keyboard: InlineKeybo
   if (v.overdue.length) lines.push("", `<b>⚠️ Overdue (${v.overdue.length})</b>`, ...v.overdue.map(item));
   if (v.dueToday.length) lines.push("", `<b>📅 Due today (${v.dueToday.length})</b>`, ...v.dueToday.map(item));
   if (v.pinned.length) lines.push("", `<b>📌 Pinned (${v.pinned.length})</b>`, ...v.pinned.map(item));
-  if (!open.length) lines.push("", "Nothing due. 🎉");
+  if (followUpLines.length) lines.push("", `<b>🔁 Follow-ups due (${followUpLines.length})</b>`, ...followUpLines.map((l) => `• ${esc(l.replace(/^🔁 Follow-up: /, ""))}`));
+  if (!open.length && !followUpLines.length) lines.push("", "Nothing due. 🎉");
   if (v.completed.length) lines.push("", `✅ ${v.completed.length} done today`);
 
   for (const t of open.slice(0, 12)) kb.text(`✅ ${clip(t.title, 30)}`, `td:${t.id}`).row();

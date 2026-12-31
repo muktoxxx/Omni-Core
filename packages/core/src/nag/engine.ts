@@ -1,5 +1,6 @@
 import type { Task } from "../db/schema.js";
 import { localMinutes, zonedToInstant } from "../util/time.js";
+import type { WorkWindow } from "../tasks/windows.js";
 
 /**
  * Nag & escalation FSM (spec §3.3), evaluated statelessly on every tick:
@@ -22,6 +23,12 @@ export interface NagConfig {
   /** Minutes since local midnight; window may wrap midnight (e.g. 23:00 → 07:00). */
   quietHours: { start: number; end: number } | null;
   maxPerTick: number;
+  /**
+   * Work window (0.9.26), injected by the server from settings on each
+   * tick so changes apply live. Reminders for the held area wait
+   * (priority-1 / pinned break through). Absent/null = no holding.
+   */
+  workWindow?: WorkWindow | null;
 }
 
 export const DEFAULT_NAG_CONFIG: Omit<NagConfig, "timeZone"> = {

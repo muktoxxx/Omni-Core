@@ -117,3 +117,5 @@ The rules for AI assistants are in `AGENTS.md`, `GEMINI.md` and `.agents/rules/`
   and respects `OMNICORE_IMAGE`; `.env.example`/DEPLOY/README corrected
   (public repo, `:edge` vs `:latest`). NOT verified: live Coolify deploy,
   Proxmox VM deploy, Docker image build in the audit environment (no daemon).
+
+- **2026-12-31 (0.9.26)**: work/personal windows, project summary/status/timeline/templates/dependencies, follow-ups, dashboard, contact share, quotation encrypted sign-in, project search; migrations 0021/0022. NOT verified: device, Telegram live, real Drive, real quotation login (owner enters credentials in Settings).

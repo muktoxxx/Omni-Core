@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.9.26] — 2026-12-31 · Work hours, project summary and follow-ups
+- **Work / Personal windows:** set work days and hours in Settings.
+  Today, habits, Telegram and reminders show Work inside work hours
+  and Personal outside; the other side is held, counted, and released
+  when its window opens. Prayer and urgent/pinned items always show.
+  A Work | Personal | All toggle peeks at the other side, and a
+  today-off switch makes the whole day personal.
+- **Project summary:** counts, every topic on one line with status
+  label, last update, follow-up and stale highlight, a 30-day
+  timeline, shareable summary text, standard-topic templates, topic
+  cost/material/supplier and dependencies that unblock with a
+  reminder when the topic they wait on is done.
+- **Follow-ups:** per topic or project, weekly (an update resets the
+  clock, so it skips) or on a set date (fires regardless), with
+  add-update, snooze and done actions; overdue follow-ups join Today.
+- **Work dashboard and contacts:** all work projects with stale,
+  waiting, overdue, follow-up and cost totals; copy/share a contact
+  or its .vcf card from Project info — people.
+- **Project search:** a search bar on Projects filters Work and
+  Personal by name, work type, quote number or person, and global
+  search shows Projects first (tap opens the project), with Tasks
+  and Notes in their own sections. An exact quote number finds its
+  project even typed without the dash.
+- **Quotation:** tap a Quote No to open that quote. Save the
+  quotation sign-in once in Settings → Quotation; it is stored
+  encrypted, never shown back and never exported, and the server
+  signs in again when the session expires.
+
 ## [0.9.25] — 2026-12-29 · Remaining, Updates and Done on the project screen
 - A project now reads in one order: **Remaining** (open topics and
   tasks, inquiries included), **Updates**, **Done**, **Ideas**, then

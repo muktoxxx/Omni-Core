@@ -13,7 +13,7 @@
  * hashes; a legacy/non-SHA base is treated as "unknown" (divergence becomes
  * a conflict copy instead of an overwrite).
  */
-import { addConflictNote, checksum, importVaultFiles, inferProjectArea, isSha256, load, parseProjectArea, removeTombstone, replaceState, save, snapshot, tombstoneFor, vaultFiles, type LocalState, type Tombstone } from "./engine";
+import { addConflictNote, checksum, DEFAULT_WORK_WINDOW, followUpStamp, importVaultFiles, inferProjectArea, isSha256, load, normalizeFollowUp, normalizeTopic, normalizeWorkWindow, parseProjectArea, removeTombstone, replaceState, save, snapshot, stripQuotationSecrets, todayStr, tombstoneFor, topicStamp, vaultFiles, workWindowFromSettings, workWindowToSettings, type LocalState, type Tombstone } from "./engine";
 
 const b64encode = (s: string) => btoa(unescape(encodeURIComponent(s)));
 const b64decode = (s: string) => decodeURIComponent(escape(atob(s)));
@@ -66,6 +66,9 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
   const local = load(); const conflicts: string[] = [];
   const merged = new Set<string>(); const mark = (c: string) => merged.add(c);
   if (!remote || typeof remote !== "object") throw new Error("That snapshot isn't a usable OmniCore standalone state.");
+  // Device-only quotation login never merges: strip it if a foreign
+  // snapshot carries one (top-level, settings/prefs, anchors, frontmatter).
+  stripQuotationSecrets(remote); stripQuotationSecrets(local);
   const remoteRec = remote as unknown as Record<string, unknown>;
   const localSync = local as LocalState & SyncFields;
   if (!localSync.mergeAnchors || typeof localSync.mergeAnchors !== "object" || Array.isArray(localSync.mergeAnchors))
@@ -206,9 +209,50 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
       }
     }
   };
+  // Follow-up merges by its own stamp, independent of the whole-task
+  // last-writer rule: capture local first so a newer remote task body
+  // can't clobber a newer local follow-up (or its clear tombstone).
+  const localTaskFollowUps = new Map(local.tasks.map((t) => [t.id,
+    { followUp: clone(t.followUp ?? null), stamp: followUpStamp(t) }]));
+  // Same for topic metadata: newer topicUpdatedAt wins, clear included.
+  const localTaskTopics = new Map(local.tasks.map((t) => [t.id,
+    { topic: clone(t.topic ?? null), stamp: topicStamp(t) }]));
   byId(local.tasks, remote.tasks ?? [], "task", (t) => `task: ${t.title}`,
     (t) => `# Conflict copy: ${t.title}\n\nThis version lost a sync merge and was kept here instead of being dropped.\n\n\`\`\`json\n${JSON.stringify(t, null, 2)}\n\`\`\`\n`);
   byId(local.notes, remote.notes ?? [], "note", (n) => `note: ${n.path}`, (n) => n.content);
+  for (const rt of remote.tasks ?? []) {
+    const mt = local.tasks.find((x) => x.id === rt.id);
+    if (!mt || dead("task", rt.id, rt.updatedAt)) continue;
+    const captured = localTaskFollowUps.get(rt.id);
+    const localStamp = captured?.stamp ?? followUpStamp(mt);
+    const remoteStamp = followUpStamp(rt);
+    if (remoteStamp > localStamp) {
+      mt.followUp = normalizeFollowUp(clone(rt.followUp ?? null));
+      mt.followUpUpdatedAt = remoteStamp; mark("follow-ups");
+    } else if (captured && localStamp > remoteStamp &&
+        JSON.stringify(mt.followUp ?? null) !== JSON.stringify(captured.followUp)) {
+      mt.followUp = captured.followUp; mt.followUpUpdatedAt = localStamp; mark("follow-ups");
+    } else if (!mt.followUpUpdatedAt && localStamp) mt.followUpUpdatedAt = localStamp;
+    const capturedTopic = localTaskTopics.get(rt.id);
+    const localTopicStamp = capturedTopic?.stamp ?? topicStamp(mt);
+    const remoteTopicStamp = topicStamp(rt);
+    if (remoteTopicStamp > localTopicStamp) {
+      mt.topic = normalizeTopic(clone(rt.topic ?? null));
+      mt.topicUpdatedAt = remoteTopicStamp; mark("topics");
+    } else if (capturedTopic && localTopicStamp > remoteTopicStamp &&
+        JSON.stringify(mt.topic ?? null) !== JSON.stringify(capturedTopic.topic)) {
+      // A newer local topic (or its clear) survives an older remote task
+      // body that won the whole-task merge; an unstamped legacy remote
+      // topic never resurrects over a stamped local clear.
+      mt.topic = capturedTopic.topic; mt.topicUpdatedAt = localTopicStamp; mark("topics");
+    } else if (!mt.topicUpdatedAt && localTopicStamp) mt.topicUpdatedAt = localTopicStamp;
+    else if (!capturedTopic && !localTopicStamp && !remoteTopicStamp && rt.topic && !mt.topic) {
+      mt.topic = normalizeTopic(clone(rt.topic)); // new/unstamped gap-fill
+      mt.topicUpdatedAt = mt.topic?.updatedAt || null;
+      if (mt.topic) mark("topics");
+    }
+    delete mt.topicMeta; // card alias only; never let a stale alias win
+  }
 
   type Person = LocalState["projects"][number]["people"][number] & { updatedAt?: string };
   const personAnchor = (slug: string, id: string) => `person:${slug}:${id}`;
@@ -262,7 +306,10 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
       rp.visits = Array.isArray(rp.visits) ? rp.visits : [];
       rp.updates = Array.isArray(rp.updates) ? rp.updates : [];
       if (!rp.location || typeof rp.location !== "object") rp.location = { label: null, url: null };
+      rp.followUp = normalizeFollowUp(rp.followUp);
+      if (!rp.followUpUpdatedAt) rp.followUpUpdatedAt = rp.followUp?.updatedAt || null;
       local.projects.push(rp); mark("projects");
+      if (rp.followUp) mark("follow-ups");
       if (rp.title) { setAnchor(`project:${rp.slug}:title`, rp.title); mark("project-title"); }
       for (const f of ["label", "url"] as const)
         if (has(rp.location, f)) setAnchor(`project:${rp.slug}:location:${f}`, rp.location[f] ?? null);
@@ -305,6 +352,12 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
       }
     }
     mergePeople(mp, rp);
+    // Project follow-up: newer stamp wins, clear tombstone included;
+    // a legacy snapshot with no stamp never resets a local follow-up.
+    if (followUpStamp(rp) > followUpStamp(mp)) {
+      mp.followUp = normalizeFollowUp(clone(rp.followUp ?? null));
+      mp.followUpUpdatedAt = followUpStamp(rp); mark("follow-ups");
+    }
     // Freeform project-note text: absent/empty remote never resets local;
     // a gap fills, an anchored one-sided change adopts, and divergent
     // text on both sides keeps local with the remote preserved as a
@@ -517,12 +570,14 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
   // local value; a local edit is never reverted by a stale snapshot.
   // Absent object/key never resets; secret-looking settings never travel.
   const prefDefaults: Record<string, unknown> = { name: "", theme: "auto", accent: "blue",
-    startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null };
+    startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null,
+    workWindow: DEFAULT_WORK_WINDOW };
   const settingDefaults: Record<string, string> = { NAME: "", TIMEZONE: "Asia/Riyadh",
     QUIET_HOURS: "23:00-07:00", NAG_INTERVAL_MINUTES: "30", name: "", theme: "auto", accent: "blue",
     startScreen: "today", weekStart: "sun", timeFormat: "24h", timezone: "", quietHours: "23:00-07:00",
-    everyOverdue: "30" };
+    everyOverdue: "30", ...workWindowToSettings(DEFAULT_WORK_WINDOW) };
   let adoptedPrefsName = false, adoptedSettingsName = false;
+  let adoptedWorkWindow = false, adoptedWorkSettings = false;
   if (has(remoteRec, "prefs") && remote.prefs && typeof remote.prefs === "object") {
     localSync.prefsFieldUpdatedAt ??= {};
     const remoteStamps = (remote as LocalState & SyncFields).prefsFieldUpdatedAt ?? {};
@@ -538,12 +593,13 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
         applyStamp: (s) => { localSync.prefsFieldUpdatedAt![k] = s; },
       });
       if (k === "name" && changed) adoptedPrefsName = true;
+      if (k === "workWindow" && changed) adoptedWorkWindow = true;
     }
   }
   if (has(remoteRec, "settings") && remote.settings && typeof remote.settings === "object") {
     localSync.settingsFieldUpdatedAt ??= {};
     const remoteStamps = (remote as LocalState & SyncFields).settingsFieldUpdatedAt ?? {};
-    const secretKey = /(key|token|secret|password|credential)/i;
+    const secretKey = /(key|token|secret|password|credential|quotation|ajquote)/i;
     for (const [k, v] of Object.entries(remote.settings)) {
       if (secretKey.test(k) || typeof v !== "string") continue;
       const changed = mergeField({
@@ -555,10 +611,25 @@ export function mergeSnapshot(remote: LocalState): SnapshotMergeResult {
         applyStamp: (s) => { localSync.settingsFieldUpdatedAt![k] = s; },
       });
       if (k === "NAME" && changed) adoptedSettingsName = true;
+      if (changed && k in workWindowToSettings(DEFAULT_WORK_WINDOW)) adoptedWorkSettings = true;
     }
   }
   // NAME and prefs.name are one value in the engine; keep them in step with
   // whichever side this merge actually adopted (never a stale mirror).
+  // prefs.workWindow and the flat work* settings keys are one value:
+  // whichever side this merge adopted re-mirrors the other (prefs wins
+  // if both moved). Normalize either way so old snapshots stay whole.
+  const tzToday = todayStr(local.settings.TIMEZONE || undefined);
+  local.prefs.workWindow = normalizeWorkWindow(local.prefs.workWindow, tzToday);
+  if (adoptedWorkSettings && !adoptedWorkWindow) {
+    local.prefs.workWindow = workWindowFromSettings(local.settings, local.prefs.workWindow, tzToday);
+    setAnchor("prefs:workWindow", local.prefs.workWindow); mark("prefs");
+  }
+  if (adoptedWorkWindow || adoptedWorkSettings) {
+    Object.assign(local.settings, workWindowToSettings(local.prefs.workWindow, tzToday));
+    for (const [k, v] of Object.entries(workWindowToSettings(local.prefs.workWindow, tzToday)))
+      setAnchor(`settings:${k}`, v);
+  }
   if (adoptedSettingsName) {
     local.prefs.name = local.settings.NAME ?? "";
     setAnchor("prefs:name", local.prefs.name);
@@ -582,6 +653,7 @@ export function importSnapshotJson(text: string): SnapshotMergeResult {
   if (parsed.version !== undefined && parsed.version !== 1)
     throw new Error(`That snapshot is format version ${String(parsed.version)}, which this build doesn't understand. Update OmniCore first — nothing was merged.`);
   if (parsed.state.ai) parsed.state.ai.apiKey = ""; // snapshots never carry a key; ignore one if present
+  stripQuotationSecrets(parsed.state); // nor a device-only quotation login
   return mergeSnapshot(parsed.state);
 }
 
@@ -660,6 +732,8 @@ export interface MigrationData {
   prefs?: Record<string, unknown>; settings?: Record<string, string>;
   notifications?: Record<string, unknown>;
   ai?: { baseUrl?: string; model?: string; [k: string]: unknown };
+  /** Device-only on standalone; a server export carrying it is ignored. */
+  quotation?: unknown;
   drive?: { clientId?: string; [k: string]: unknown };
 }
 export interface MigrationCounts { habits: number; habitDays: number; healthDays: number; settings: number }
@@ -672,7 +746,8 @@ export interface MigrationCounts { habits: number; habitDays: number; healthDays
  * Secrets are refused even if a server sent them.
  */
 export function mergeMigration(data: MigrationData): MigrationCounts {
-  const st = load(); const counts: MigrationCounts = { habits: 0, habitDays: 0, healthDays: 0, settings: 0 };
+  stripQuotationSecrets(data); // quotation login is device-only, never migrated
+  const st = load(); stripQuotationSecrets(st); const counts: MigrationCounts = { habits: 0, habitDays: 0, healthDays: 0, settings: 0 };
   for (const rh of data.habits ?? []) {
     if (!rh?.id || !rh.name) continue;
     let mh = st.habits.find((h) => h.id === rh.id)
@@ -721,11 +796,15 @@ export function mergeMigration(data: MigrationData): MigrationCounts {
   // keys plus prefs. Anchor = last imported value per key.
   const imported = st.sync.server.importedSettings ??= {};
   const defaults: Record<string, string> = { name: "", theme: "auto", accent: "blue", startScreen: "today",
-    weekStart: "sun", timeFormat: "24h", timezone: "", quietHours: "23:00-07:00", everyOverdue: "30" };
+    weekStart: "sun", timeFormat: "24h", timezone: "", quietHours: "23:00-07:00", everyOverdue: "30",
+    ...workWindowToSettings(DEFAULT_WORK_WINDOW) };
   const current = (key: string): string => {
     if (key === "timezone") return st.settings.TIMEZONE ?? "";
     if (key === "quietHours") return st.settings.QUIET_HOURS ?? "";
     if (key === "everyOverdue") return st.settings.NAG_INTERVAL_MINUTES ?? "30";
+    if (key in workWindowToSettings(DEFAULT_WORK_WINDOW))
+      return workWindowToSettings(normalizeWorkWindow(st.prefs.workWindow, todayStr(st.settings.TIMEZONE || undefined)),
+        todayStr(st.settings.TIMEZONE || undefined))[key]!;
     if (key in st.prefs) return String((st.prefs as unknown as Record<string, unknown>)[key] ?? "");
     return st.settings[key] ?? "";
   };
@@ -734,16 +813,35 @@ export function mergeMigration(data: MigrationData): MigrationCounts {
     else if (key === "quietHours") st.settings.QUIET_HOURS = value;
     else if (key === "everyOverdue") st.settings.NAG_INTERVAL_MINUTES = value;
     else if (key === "name") { st.prefs.name = value; st.settings.NAME = value; }
+    else if (key in workWindowToSettings(DEFAULT_WORK_WINDOW)) {
+      const tzToday = todayStr(st.settings.TIMEZONE || undefined);
+      st.prefs.workWindow = workWindowFromSettings({ [key]: value },
+        normalizeWorkWindow(st.prefs.workWindow, tzToday), tzToday);
+      Object.assign(st.settings, workWindowToSettings(st.prefs.workWindow, tzToday));
+      (st.prefsFieldUpdatedAt ??= {}).workWindow = new Date().toISOString();
+    }
     else if (["theme", "accent", "startScreen", "weekStart", "timeFormat"].includes(key))
       (st.prefs as unknown as Record<string, unknown>)[key] = value;
     st.settings[key] = value;
   };
-  const secretKey = /(key|token|secret|password|credential)/i;
+  const secretKey = /(key|token|secret|password|credential|quotation|ajquote)/i;
   for (const [key, raw] of Object.entries(data.settings ?? {})) {
     if (secretKey.test(key) || typeof raw !== "string") continue;
     const cur = current(key);
     if (cur === raw) { imported[key] = raw; continue; }
     if (cur === (defaults[key] ?? "") || cur === imported[key] || (key === "timezone" && imported[key] === undefined)) { apply(key, raw); imported[key] = raw; counts.settings++; }
+  }
+  // Server prefs.workWindow adopts only over a still-default local window
+  // (flat work* settings above already applied win field by field).
+  if (data.prefs?.workWindow && typeof data.prefs.workWindow === "object" &&
+      JSON.stringify(normalizeWorkWindow(st.prefs.workWindow, todayStr(st.settings.TIMEZONE || undefined))) === JSON.stringify(DEFAULT_WORK_WINDOW)) {
+    const incoming = normalizeWorkWindow(data.prefs.workWindow, todayStr(st.settings.TIMEZONE || undefined));
+    if (JSON.stringify(incoming) !== JSON.stringify(DEFAULT_WORK_WINDOW)) {
+      st.prefs.workWindow = incoming;
+      Object.assign(st.settings, workWindowToSettings(incoming, todayStr(st.settings.TIMEZONE || undefined)));
+      (st.prefsFieldUpdatedAt ??= {}).workWindow = new Date().toISOString();
+      counts.settings++;
+    }
   }
   const paused = data.prefs?.pausedUntil;
   if (typeof paused === "string" && paused > new Date().toISOString() && !st.prefs.pausedUntil) {

@@ -26,3 +26,6 @@ export * from "./tasks/ideas.js";
 export * from "./tasks/updates.js";
 export * from "./tasks/people.js";
 export * from "./tasks/area.js";
+export * from "./tasks/windows.js";
+export * from "./tasks/followup.js";
+export * from "./tasks/topic.js";

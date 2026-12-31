@@ -22,6 +22,9 @@ async function setup(extra: Record<string, string> = {}) {
     UPDATE_CHECK_REPO: "", ...extra,
   });
   const ctx = createContext(config);
+  // Not about the work window; keep notification assertions time-of-day independent.
+  ctx.settings.set({ workWindowEnabled: "off" });
+  ctx.nag.workWindow = ctx.settings.workWindow();
   await ctx.indexer.fullScan();
   const app = await buildHttp(ctx, { logger: false });
   const call = async (method: string, url: string, payload?: unknown) => {

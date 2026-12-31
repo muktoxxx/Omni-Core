@@ -58,6 +58,8 @@ const env = {
 };
 let srv = await startServer({ env, port: PORT, logFile: join(RUN, "server-1.log") });
 const api = client(srv.base, API_TOKEN);
+// Window filtering is unit-tested; e2e seed tasks must not be held by time of day.
+await api.raw("PUT", "/api/settings", { values: { workWindowEnabled: "off" } });
 const all = async () => (await api.get("/api/tasks?limit=2000")).json;
 const byTitle = async (t) => (await all()).find((x) => x.title === t);
 const say = (text, extra) => tg.inject(textUpdate(tg, ME, text, extra));
@@ -625,6 +627,28 @@ await c.run("visit report: follow-up task, summary, Excel/PDF export", async () 
 
 // ---------------------------------------------------------------- F
 c.group("F. Restart, persistence, morning digest");
+await c.run("work window, follow-up, topic, dashboard, quotation settings", async () => {
+  const prefs = (await api.get("/api/prefs")).json;
+  assert(prefs.workWindow && prefs.workWindow.start === "08:00", "workWindow prefs");
+  const proj = (await api.post("/api/projects", { name: "E2E Site", area: "work" })).json;
+  const slug = proj.slug ?? "e2e-site";
+  const tpl = await api.post(`/api/projects/${slug}/template`, { topics: ["Survey", "Quote"] });
+  assert(tpl.status === 201 || tpl.status === 200, `template ${tpl.status}`);
+  const dash = (await api.get("/api/dashboard/work")).json;
+  assert(dash.projects.some((x) => x.slug === slug), "dashboard project");
+  const q = await api.post("/api/quotation/open", { quoteNo: "AJ-123/4" });
+  eq(q.json.url, "https://dash.ajquote.dpdns.org/quote?recall=AJ-123%2F4");
+  // Project search: exact quote (dash optional), work type, person; notes separate.
+  await api.raw("PUT", `/api/projects/${slug}/work-info`, { workType: "CCTV installation", quoteNo: "AJ-57323" });
+  await api.post(`/api/projects/${slug}/people`, { name: "Saaid", role: "Electrician", phone: "+966500000001" });
+  const byQuote = (await api.get("/api/search?q=aj57323")).json;
+  eq(byQuote.projects[0]?.slug, slug);
+  assert(Array.isArray(byQuote.tasks) && Array.isArray(byQuote.notes), "tasks/notes separate");
+  eq((await api.get("/api/search?q=saaid")).json.projects[0]?.slug, slug);
+  assert((await api.get("/api/search?q=cctv")).json.projects.some((x) => x.slug === slug), "work-type search");
+  const listed = (await api.get("/api/projects")).json.find((x) => x.slug === slug);
+  eq(listed.people, [{ name: "Saaid", role: "Electrician" }]);
+});
 const countBefore = (await all()).length;
 const remindersBefore = reminders().length;
 const flash = await byTitle("Flash router firmware");

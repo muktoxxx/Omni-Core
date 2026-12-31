@@ -25,6 +25,8 @@ const PrayerToggles = z.object({
 
 /** Single source for habit config: API validation, plan import, export example. */
 export const HabitConfigSchema = z.object({
+  /** Work-window area (0.9.26). Absent = personal. Prayer always shows in both. */
+  area: z.enum(["work", "personal"]).optional(),
   /** What one logged amount means, e.g. "pages", "minutes", "glasses", "hours". */
   unit: z.string().trim().min(1).max(24).optional(),
   /** Amount that counts as done for a day. */
@@ -154,9 +156,12 @@ function prayerState(ctx: AppContext, h: HabitRow, config: HabitConfig, today: s
   };
 }
 
-export function listHabits(ctx: AppContext, now = new Date()) {
+export function listHabits(ctx: AppContext, now = new Date(), area?: "work" | "personal" | null) {
   const today = todayInTz(ctx.config.TIMEZONE, now);
-  return rows(ctx).map((h) => {
+  return rows(ctx)
+    // Area filter (work window): prayer bypasses it — always both areas.
+    .filter((h) => !area || h.template === "prayer" || (parseConfig(h.config).area ?? "personal") === area)
+    .map((h) => {
     const config = parseConfig(h.config);
     const target = targetOf({ template: h.template, config });
     const days = ctx.db.$client
@@ -171,6 +176,7 @@ export function listHabits(ctx: AppContext, now = new Date()) {
     return {
       id: h.id, name: h.name, createdAt: h.createdAt,
       template: h.template as HabitTemplate | null,
+      area: config.area ?? "personal",
       config,
       unit: config.unit ?? null,
       dailyTarget: target,

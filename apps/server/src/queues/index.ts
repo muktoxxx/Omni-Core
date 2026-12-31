@@ -1,4 +1,4 @@
-import { catchUpRolloverWindow, nightlyRolloverWindow, rollover, runNagTick, type Notifier } from "@omnicore/core";
+import { catchUpRolloverWindow, currentArea, nightlyRolloverWindow, rollover, runNagTick, type Notifier } from "@omnicore/core";
 import { Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import type { AppContext } from "../context.js";
@@ -32,10 +32,27 @@ async function handle(ctx: AppContext, hooks: Hooks, data: JobData) {
       return r;
     }
     case "nag": {
+      // Work window is read from settings every tick, so changes apply live.
+      const now = new Date();
+      const win = ctx.settings.workWindow(now);
+      ctx.nag.workWindow = win;
+      const area = currentArea(win, now, ctx.config.TIMEZONE);
+      const lastArea = ctx.settings.lastWindowArea();
+      const switched = !!area && !!lastArea && lastArea !== area;
+      if (area !== lastArea) ctx.settings.setLastWindowArea(area);
       if (ctx.settings.pausedUntil()) return; // "Pause all reminders" from the app
       if (!hooks.notifier) return;
-      const r = await runNagTick(ctx.db, hooks.notifier, ctx.nag);
-      if (r.sent || r.errors) console.info(`[nag] sent ${r.sent}/${r.due} due (${r.evaluated} evaluated, ${r.errors} errors)`);
+      const r = await runNagTick(ctx.db, hooks.notifier, ctx.nag, now);
+      if (r.sent || r.errors) console.info(`[nag] sent ${r.sent}/${r.due} due (${r.evaluated} evaluated, ${r.errors} errors, ${r.held} held)`);
+      // Window switch digest: say what just opened and what is now held.
+      if (switched && hooks.notifier.sendText) {
+        const heldArea = area === "work" ? "personal" : "work";
+        const label = area === "work" ? "💼 Work time" : "🏠 Personal time";
+        const held = r.held
+          ? ` ${r.held} ${heldArea} reminder${r.held === 1 ? "" : "s"} held until ${heldArea} time (urgent/pinned still come through).`
+          : "";
+        await hooks.notifier.sendText(`${label} — ${area} reminders are on.${held}`).catch((e) => console.error("[nag] switch digest failed", e));
+      }
       return r;
     }
     case "digest":

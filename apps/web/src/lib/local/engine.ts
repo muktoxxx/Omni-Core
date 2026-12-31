@@ -10,7 +10,8 @@
  * localStorage backing later without changing this API.
  */
 import { ApiError } from "../errors";
-import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus } from "../types";
+import type { CaptureAction, Habit, HabitConfig, HabitTemplate, MiniTask, Parsed, Prefs, PrayerKey, Project, ProjectArea, ProjectIdea, ProjectLocation, ProjectUpdate, ProjectPerson, ProjectVisit, ProjectWorkInfo, SettingsPage, TaskCard, TaskDetail, TaskStatus, TopicLabel, TopicMeta } from "../types";
+import { normQuote, projectMatches, sortProjectMatches } from "../projectSearch";
 import { PRAYER_KEYS, PRAYER_LABELS, PRESET_CITIES, prayerTimes, tzOffsetHours } from "./prayer";
 
 export const MODE_KEY = "oc-mode";
@@ -19,6 +20,202 @@ export const setStandaloneMode = (on: boolean) => { try { on ? localStorage.setI
 
 const KEY = "oc-local-v1";
 const uid = (p = "") => p + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+/* ---------------- quotation (AJ Quote) — device-only credentials ----------------
+ * Parity endpoints: GET/PUT/DELETE /quotation/settings and
+ * POST /quotation/open {quoteNo} -> {url, authenticated:false, detail}.
+ *
+ * The login (site URL + username + password) lives OUTSIDE LocalState, in
+ * its own localStorage key, AES-GCM-encrypted (WebCrypto) under a random
+ * device key kept in a second, separate localStorage key. It therefore
+ * never rides a snapshot, vault file, export, Drive/server sync, or a
+ * migration merge; stripQuotationSecrets() also removes it if a foreign
+ * snapshot/state somehow carries it.
+ * Honest limit: the device key sits next to the ciphertext, so this
+ * protects the password from plaintext at rest and from ever syncing —
+ * it does NOT protect against compromise of the unlocked device/browser
+ * profile, where both keys are readable. */
+export const QUOTATION_DEFAULT_URL = "https://dash.ajquote.dpdns.org";
+export const QUOTATION_KEY = "oc-quotation-v1";
+export const QUOTATION_DEVICE_KEY = "oc-quotation-device-key-v1";
+export interface QuotationSettings { url: string; baseUrl: string; username: string;
+  hasPassword: boolean; configured: boolean; hasCredentials: boolean }
+interface QuotationRecord { url: string; username: string; password: string }
+const QUOTATION_SECRET_KEY = /quotation|ajquote/i;
+/** Remove any quotation login a foreign snapshot/state/migration carries:
+ *  top-level record, settings/prefs keys, merge anchors, and vault
+ *  frontmatter lines. Mutates and returns the value; note/task text that
+ *  merely mentions quotations is untouched. */
+export function stripQuotationSecrets<T>(v: T): T {
+  if (!v || typeof v !== "object") return v;
+  const rec = v as Record<string, unknown>;
+  for (const k of Object.keys(rec))
+    if (/^(quotation|quotationSettings|quotationCredentials|ajquote)$/i.test(k)) delete rec[k];
+  for (const bag of ["settings", "prefs", "mergeAnchors", "mergeAnchorAt",
+      "settingsFieldUpdatedAt", "prefsFieldUpdatedAt"] as const) {
+    const o = rec[bag];
+    if (o && typeof o === "object" && !Array.isArray(o))
+      for (const k of Object.keys(o as Record<string, unknown>))
+        if (QUOTATION_SECRET_KEY.test(k)) delete (o as Record<string, unknown>)[k];
+  }
+  const projects = rec.projects;
+  if (Array.isArray(projects)) for (const p of projects as Record<string, unknown>[]) {
+    if (p && typeof p === "object") {
+      for (const k of Object.keys(p))
+        if (/^(quotation|quotationSettings|quotationCredentials|ajquote)$/i.test(k)) delete p[k];
+      if (Array.isArray(p.noteFrontmatterExtra))
+        p.noteFrontmatterExtra = (p.noteFrontmatterExtra as unknown[]).filter((line) =>
+          typeof line !== "string" || !/^\s*[A-Za-z0-9_-]*(quotation|ajquote)[A-Za-z0-9_-]*\s*:/i.test(line));
+    }
+  }
+  return v;
+}
+/** Normalize a quotation site address: blank -> the default dashboard,
+ *  bare host -> https://, http/https only, no embedded credentials,
+ *  query/fragment dropped, no trailing slash. */
+export function normalizeQuotationUrl(raw: unknown): string {
+  if (raw === null || raw === undefined || (typeof raw === "string" && !raw.trim()))
+    return QUOTATION_DEFAULT_URL;
+  if (typeof raw !== "string") throw new ApiError(400, { message: "The quotation site address must be text, like https://dash.ajquote.dpdns.org." });
+  let s = raw.trim();
+  if (s.length > 500) throw new ApiError(400, { message: "That quotation site address is too long." });
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `https://${s}`;
+  let u: URL;
+  try { u = new URL(s); } catch { throw new ApiError(400, { message: `“${raw.trim()}” isn't a valid quotation site address. Use something like ${QUOTATION_DEFAULT_URL}.` }); }
+  if (u.protocol !== "http:" && u.protocol !== "https:")
+    throw new ApiError(400, { message: "The quotation site address must start with http:// or https://." });
+  if (u.username || u.password)
+    throw new ApiError(400, { message: "Keep the username and password out of the site address — save them in the quotation login fields instead." });
+  u.search = ""; u.hash = "";
+  u.pathname = u.pathname.replace(/\/+$/, "");
+  return u.toString().replace(/\/+$/, "");
+}
+const QUOTE_NO_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,63}$/;
+export function validateQuoteNo(raw: unknown): string {
+  const quoteNo = typeof raw === "string" ? raw.trim() : "";
+  if (!QUOTE_NO_RE.test(quoteNo) || quoteNo.includes(".."))
+    throw new ApiError(400, { message: "Add a valid Quote No first (letters, numbers, - _ . / — up to 64 characters)." });
+  return quoteNo;
+}
+/** Deep link for a quote. The dashboard's own route is not known to the
+ *  standalone engine, so the quote rides as a query the site/search can
+ *  pick up; encodeURIComponent keeps a "/" in the number from splitting
+ *  the path. Align this one helper if the server contract names a path. */
+export const quotationOpenUrl = (baseUrl: string, quoteNo: string): string =>
+  `${normalizeQuotationUrl(baseUrl)}/quote?recall=${encodeURIComponent(validateQuoteNo(quoteNo))}`;
+const b64 = (bytes: Uint8Array): string => {
+  let s = ""; for (const byte of bytes) s += String.fromCharCode(byte);
+  return btoa(s);
+};
+const unb64 = (s: string): Uint8Array => {
+  const bin = atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+const quotationCrypto = (): SubtleCrypto => {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new ApiError(503, { message: "This browser can't encrypt the quotation login here (WebCrypto needs a secure context). Open OmniCore over https or on the device app, then save it again." });
+  return subtle;
+};
+async function quotationDeviceKey(create: boolean): Promise<CryptoKey | null> {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(QUOTATION_DEVICE_KEY); } catch { /* no storage */ }
+  if (!raw) {
+    if (!create) return null;
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    raw = b64(bytes);
+    try { localStorage.setItem(QUOTATION_DEVICE_KEY, raw); }
+    catch { throw new ApiError(507, { message: "This device's local storage is full, so the quotation login couldn't be saved." }); }
+  }
+  return quotationCrypto().importKey("raw", unb64(raw) as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function readQuotationRecord(): Promise<QuotationRecord | null> {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(QUOTATION_KEY); } catch { /* no storage */ }
+  if (!raw) return null;
+  try {
+    const env = JSON.parse(raw) as { v?: unknown; iv?: unknown; data?: unknown };
+    if (env.v !== 1 || typeof env.iv !== "string" || typeof env.data !== "string") return null;
+    const key = await quotationDeviceKey(false);
+    if (!key) return null;
+    const plain = await quotationCrypto().decrypt(
+      { name: "AES-GCM", iv: unb64(env.iv) as BufferSource }, key, unb64(env.data) as BufferSource);
+    const rec = JSON.parse(new TextDecoder().decode(plain)) as Partial<QuotationRecord>;
+    return { url: normalizeQuotationUrl(rec.url), username: typeof rec.username === "string" ? rec.username : "",
+      password: typeof rec.password === "string" ? rec.password : "" };
+  } catch { return null; } // corrupt/foreign ciphertext: treated as not configured, never echoed
+}
+async function writeQuotationRecord(rec: QuotationRecord): Promise<void> {
+  const key = await quotationDeviceKey(true);
+  const iv = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(iv);
+  const cipher = await quotationCrypto().encrypt({ name: "AES-GCM", iv: iv as BufferSource }, key!,
+    new TextEncoder().encode(JSON.stringify(rec)) as BufferSource);
+  try { localStorage.setItem(QUOTATION_KEY, JSON.stringify({ v: 1, iv: b64(iv), data: b64(new Uint8Array(cipher)) })); }
+  catch { throw new ApiError(507, { message: "This device's local storage is full, so the quotation login couldn't be saved." }); }
+}
+const quotationView = (rec: QuotationRecord | null): QuotationSettings => {
+  const url = rec?.url ?? QUOTATION_DEFAULT_URL;
+  const username = rec?.username ?? "";
+  const hasPassword = !!rec?.password;
+  const configured = !!username && hasPassword;
+  return { url, baseUrl: url, username, hasPassword, configured, hasCredentials: configured };
+};
+export const getQuotationSettings = async (): Promise<QuotationSettings> =>
+  quotationView(await readQuotationRecord());
+export async function putQuotationSettings(body: unknown): Promise<QuotationSettings & { ok: true }> {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new ApiError(400, { message: "Send the quotation site address, username and password to save the login on this device." });
+  const b = body as Record<string, unknown>;
+  const allowed = ["url", "baseUrl", "siteUrl", "username", "user", "email", "password"];
+  const unknown = Object.keys(b).filter((k) => !allowed.includes(k));
+  if (unknown.length) throw new ApiError(400, { message: `Can't save ${unknown.join(", ")} in the quotation login. Allowed: url, username, password.` });
+  const cur = await readQuotationRecord();
+  const urlRaw = "url" in b ? b.url : "baseUrl" in b ? b.baseUrl : "siteUrl" in b ? b.siteUrl : cur?.url;
+  const userRaw = "username" in b ? b.username : "user" in b ? b.user : "email" in b ? b.email : cur?.username;
+  if (userRaw !== null && userRaw !== undefined && typeof userRaw !== "string")
+    throw new ApiError(400, { message: "The quotation username must be text." });
+  const username = typeof userRaw === "string" ? userRaw.trim() : "";
+  if (username.length > 200) throw new ApiError(400, { message: "That quotation username is too long." });
+  let password = cur?.password ?? "";
+  if ("password" in b) {
+    if (b.password !== null && typeof b.password !== "string")
+      throw new ApiError(400, { message: "The quotation password must be text." });
+    password = typeof b.password === "string" ? b.password : ""; // ""/null clears; omitted keeps
+    if (password.length > 500) throw new ApiError(400, { message: "That quotation password is too long." });
+  }
+  const rec: QuotationRecord = { url: normalizeQuotationUrl(urlRaw), username, password };
+  await writeQuotationRecord(rec);
+  return { ok: true, ...quotationView(rec) };
+}
+export function deleteQuotationSettings(): QuotationSettings & { ok: true } {
+  try { localStorage.removeItem(QUOTATION_KEY); localStorage.removeItem(QUOTATION_DEVICE_KEY); }
+  catch { /* no storage: nothing saved here anyway */ }
+  return { ok: true, ...quotationView(null) };
+}
+/** POST /quotation/open. Standalone cannot auto-authenticate cross-origin:
+ *  there is no known login endpoint to post the password to (and guessing
+ *  one would spray the credential), and a credentialed fetch to the quote
+ *  page is CORS-blocked/opaque from this origin, so its result can never
+ *  prove a session. We still attempt that fetch when a login is saved (a
+ *  browser session may already exist), then honestly report
+ *  authenticated:false and let the browser do the login. */
+export async function openQuotation(body: unknown): Promise<{ url: string; authenticated: false; detail: string }> {
+  const b = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+  const quoteNo = validateQuoteNo(b.quoteNo ?? b.quote_no ?? b.quote);
+  const rec = await readQuotationRecord();
+  const url = quotationOpenUrl(rec?.url ?? QUOTATION_DEFAULT_URL, quoteNo);
+  if (!rec?.username || !rec.password)
+    return { url, authenticated: false,
+      detail: "No quotation login is saved on this device. Open the link and log in in the browser." };
+  try {
+    await fetch(url, { method: "GET", credentials: "include", mode: "cors",
+      signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(4000) : undefined });
+  } catch { /* CORS/offline: expected standalone; the browser login below is the path */ }
+  return { url, authenticated: false,
+    detail: "Standalone can't sign you in to the quotation site automatically (cross-origin login is blocked). Open the link and log in in the browser — it may already be signed in there." };
+}
 export const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9؀-ۿ]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 /* Project area (Personal/Work) — parity with packages/core tasks/area.ts.
    Frontmatter `area:` in the project note is the truth on vault sync;
@@ -32,6 +229,133 @@ export function inferProjectArea(title: string, slug = ""): ProjectArea {
 }
 const todayStr = (tz?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const addDays = (d: string, n: number) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+/* Work window + follow-ups (v0.9.26 parity). Prefs.workWindow is canonical;
+   the flat settings keys workWindowEnabled/workStart/workEnd/workDays/
+   workTodayOff mirror it both ways in standalone settings handling.
+   Settings contract (server parity): workWindowEnabled is "on"/"off" and
+   workTodayOff is a YYYY-MM-DD day-off date or "" — never a boolean string.
+   Prefs expose the derived `todayOff` boolean (date === today); the date
+   itself rides as `todayOffDate` so it clears itself after that day. */
+export interface WorkWindow { enabled: boolean; start: string; end: string; days: string[]; todayOff: boolean;
+  /** YYYY-MM-DD the day off applies to; null = no day off set. */
+  todayOffDate?: string | null }
+export const WORK_DAYS = ["sat", "sun", "mon", "tue", "wed", "thu", "fri"] as const;
+export const DEFAULT_WORK_WINDOW: WorkWindow = { enabled: true, start: "08:00", end: "17:00", days: ["sat", "sun", "mon", "tue", "wed", "thu"], todayOff: false, todayOffDate: null };
+const isObjEarly = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const validTime = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const validDateEarly = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(v + "T12:00:00Z")) && new Date(v + "T12:00:00Z").toISOString().slice(0, 10) === v;
+export { todayStr };
+export function parseWorkDays(v: unknown): string[] | null {
+  const raw = Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.replace(/[\[\]"]/g, " ").split(/[\s,;]+/) : null;
+  if (!raw) return null;
+  const days = WORK_DAYS.filter((d) => raw.some((x) => x.trim().toLowerCase().slice(0, 3) === d));
+  return days.length ? [...days] : null;
+}
+export function normalizeWorkWindow(v: unknown, todayDate: string = todayStr()): WorkWindow {
+  const o = isObjEarly(v) ? v : {};
+  // A legacy bare todayOff:true (pre-date contract) pins to today: the
+  // day it was meant for is unknowable, and it must not stick forever.
+  const todayOffDate = validDateEarly(o.todayOffDate) ? o.todayOffDate
+    : o.todayOff === true ? todayDate : null;
+  return { enabled: typeof o.enabled === "boolean" ? o.enabled : DEFAULT_WORK_WINDOW.enabled,
+    start: validTime(o.start) ? o.start : DEFAULT_WORK_WINDOW.start,
+    end: validTime(o.end) ? o.end : DEFAULT_WORK_WINDOW.end,
+    days: parseWorkDays(o.days) ?? [...DEFAULT_WORK_WINDOW.days],
+    todayOff: todayOffDate !== null && todayOffDate === todayDate,
+    todayOffDate };
+}
+export const workWindowToSettings = (w: WorkWindow, todayDate: string = todayStr()): Record<string, string> => ({
+  workWindowEnabled: w.enabled ? "on" : "off", workStart: w.start, workEnd: w.end,
+  workDays: w.days.join(","),
+  workTodayOff: validDateEarly(w.todayOffDate) ? w.todayOffDate : w.todayOff ? todayDate : "" });
+const parseBoolSetting = (v: unknown): boolean | null =>
+  typeof v === "boolean" ? v : typeof v === "string" && /^(true|1|yes|on)$/i.test(v.trim()) ? true
+  : typeof v === "string" && /^(false|0|no|off)$/i.test(v.trim()) ? false : null;
+/** Overlay flat work* settings keys onto a work window (partial keys OK).
+ *  workTodayOff: "" clears, YYYY-MM-DD sets that date; a legacy boolean
+ *  string from an old snapshot still reads (true = off today). */
+export function workWindowFromSettings(settings: Record<string, string>, base: WorkWindow = DEFAULT_WORK_WINDOW,
+    todayDate: string = todayStr()): WorkWindow {
+  const w = normalizeWorkWindow(base, todayDate);
+  const en = parseBoolSetting(settings.workWindowEnabled); if (en !== null) w.enabled = en;
+  if (validTime(settings.workStart)) w.start = settings.workStart;
+  if (validTime(settings.workEnd)) w.end = settings.workEnd;
+  const days = parseWorkDays(settings.workDays); if (days) w.days = days;
+  if ("workTodayOff" in settings) {
+    const raw = settings.workTodayOff;
+    if (validDateEarly(raw)) w.todayOffDate = raw;
+    else if (raw === "" || parseBoolSetting(raw) === false) w.todayOffDate = null;
+    else if (parseBoolSetting(raw) === true) w.todayOffDate = todayDate;
+    // anything else is junk: keep the existing date rather than guessing
+    w.todayOff = w.todayOffDate !== null && w.todayOffDate === todayDate;
+  }
+  return w;
+}
+export interface FollowUp { intervalDays: number | null; date: string | null; nextAt: string | null;
+  lastUpdateAt: string | null; snoozedUntil: string | null; updatedAt: string }
+const validDateStr = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(v + "T12:00:00Z")) && new Date(v + "T12:00:00Z").toISOString().slice(0, 10) === v;
+const atStr = (v: unknown): string | null => validDateStr(v) ? `${v}T00:00:00.000Z`
+  : typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
+export function normalizeFollowUp(v: unknown): FollowUp | null {
+  if (!isObjEarly(v)) return null;
+  const intervalDays = Number.isInteger(v.intervalDays) && (v.intervalDays as number) > 0 ? v.intervalDays as number : null;
+  const date = validDateStr(v.date) ? v.date : null;
+  if (!intervalDays && !date) return null;
+  const lastUpdateAt = atStr(v.lastUpdateAt);
+  return { intervalDays, date, nextAt: atStr(v.nextAt) ?? (date ? `${date}T00:00:00.000Z` : null),
+    lastUpdateAt, snoozedUntil: atStr(v.snoozedUntil),
+    updatedAt: atStr(v.updatedAt) ?? lastUpdateAt ?? "" };
+}
+export const followUpStamp = (h: { followUp?: FollowUp | null; followUpUpdatedAt?: string | null }): string =>
+  h.followUpUpdatedAt ?? h.followUp?.updatedAt ?? "";
+export function followUpDue(f: FollowUp | null | undefined, todayDate: string): boolean {
+  if (!f) return false;
+  if (f.snoozedUntil && f.snoozedUntil.slice(0, 10) > todayDate) return false;
+  const eff = (f.nextAt ?? f.date)?.slice(0, 10);
+  return !!eff && eff <= todayDate;
+}
+/* Work topics (v0.9.26 parity): a project task may carry topic metadata —
+   a workflow label kept in sync with the task status, cost/material/
+   supplier, and a dependency on another topic in the same project.
+   `topicUpdatedAt` on the task is the set/clear tombstone stamp, so a
+   clear propagates through snapshot/vault merge like followUp's. */
+export type { TopicLabel, TopicMeta };
+export const TOPIC_LABELS: TopicLabel[] = ["not_started", "in_progress", "waiting_client", "waiting_material", "blocked", "done"];
+export const isTopicLabel = (v: unknown): v is TopicLabel =>
+  typeof v === "string" && (TOPIC_LABELS as string[]).includes(v);
+const topicText = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, 500) : null;
+/** Defensive parse of a stored/sidecar/snapshot topic; junk/all-empty → null. */
+export function normalizeTopic(v: unknown): TopicMeta | null {
+  if (!isObjEarly(v)) return null;
+  const label = isTopicLabel(v.label) ? v.label : v.label === "todo" ? "not_started" as const : null;
+  if (!label) return null; // server parseTopicMeta: no valid label, no meta
+  const cost = typeof v.cost === "number" && Number.isFinite(v.cost) && v.cost >= 0
+    ? Math.round(v.cost * 100) / 100 : null;
+  const material = topicText(v.material);
+  const supplier = topicText(v.supplier);
+  const dependsOnId = typeof v.dependsOnId === "string" && v.dependsOnId ? v.dependsOnId : null;
+  return { label, cost, material, supplier, dependsOnId,
+    updatedAt: atStr(v.updatedAt) ?? "" };
+}
+export const topicStamp = (h: { topic?: TopicMeta | null; topicUpdatedAt?: string | null }): string =>
+  h.topicUpdatedAt ?? h.topic?.updatedAt ?? "";
+/** Label a status implies when the topic has no more specific label. */
+export const topicLabelForStatus = (status: TaskStatus): TopicLabel | null =>
+  status === "done" ? "done" : status === "cancelled" ? null
+  : status === "blocked" ? "blocked" : status === "in_progress" ? "in_progress"
+  : "not_started";
+/** Status a label implies, or null for labels with no status meaning. */
+export function statusForTopicLabel(label: TopicLabel, current: TaskStatus): TaskStatus {
+  switch (label) {
+    case "done": return "done";
+    case "blocked": case "waiting_client": case "waiting_material": return "blocked";
+    case "in_progress": return "in_progress";
+    case "not_started": return current === "backlog" ? "backlog" : "ready";
+  }
+}
 /* SHA-256 (sync, dependency-free): sync base hashes must be byte-identical to
  * the server vault-sync hashes (node:crypto sha256 hex of the UTF-8 bytes),
  * and crypto.subtle is async-only, so a small pure implementation it is. */
@@ -63,12 +387,18 @@ export function sha256Hex(s: string): string {
 export const isSha256 = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
 export const checksum = sha256Hex;
 
-export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "nag" | "sub"> {
+export interface LocalTask extends Omit<TaskCard, "remarks" | "lastRemark" | "nag" | "sub" | "followUp"> {
   remarks: { at: string; text: string; source: string }[];
+  followUp?: FollowUp | null;
+  /** Stamp of the last followUp set/clear, so a clear propagates in merge. */
+  followUpUpdatedAt?: string | null;
+  topic?: TopicMeta | null;
+  /** Stamp of the last topic set/clear, so a clear propagates in merge. */
+  topicUpdatedAt?: string | null;
   createdAt: string; updatedAt: string;
 }
 export interface LocalNote { id: string; title: string; path: string; content: string; updatedAt: string }
-export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; titleUpdatedAt?: string | null; locationUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; updates: ProjectUpdate[]; createdAt: string;
+export interface LocalProject { id: string; title: string; slug: string; area: ProjectArea; areaUpdatedAt?: string | null; workType?: string | null; quoteNo?: string | null; workInfoUpdatedAt?: string | null; titleUpdatedAt?: string | null; locationUpdatedAt?: string | null; followUp?: FollowUp | null; followUpUpdatedAt?: string | null; location?: ProjectLocation; people: ProjectPerson[]; ideas: ProjectIdea[]; visits: ProjectVisit[]; updates: ProjectUpdate[]; createdAt: string;
   /** Unknown/freeform project-note Markdown (preamble, unknown sections,
    * stray lines in managed sections) preserved verbatim and re-emitted by
    * vaultFiles() so a standalone export never silently drops note text. */
@@ -79,7 +409,7 @@ export interface LocalHabit { id: string; name: string; template: HabitTemplate 
 export interface LocalState {
   version: 1; deviceId: string; updatedAt: string;
   tasks: LocalTask[]; notes: LocalNote[]; projects: LocalProject[]; habits: LocalHabit[];
-  prefs: Prefs; settings: Record<string, string>;
+  prefs: Prefs & { workWindow: WorkWindow }; settings: Record<string, string>;
   plans: Record<string, { startAt: string | null; sessionMinutes: number; triggerText: string | null; firstStep: string | null; stopNote: string | null; snoozeCount: number; parkedUntil: string | null; parkReason: string | null; updatedAt: string }>;
   snoozeHistory: { taskId: string; reason: string; choice: string; newStartAt: string | null; createdAt: string }[];
   focus: { day: string; minutes: number; sessions: { id: string; title: string; minutes: number; endsAt: string; taskId?: string }[] };
@@ -127,8 +457,8 @@ function fresh(): LocalState {
   return {
     version: 1, deviceId: uid("dev-"), updatedAt: new Date().toISOString(),
     tasks: [], notes: [], projects: [], habits: [],
-    prefs: { name: "", theme: "auto", accent: "blue", startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null },
-    settings: { TIMEZONE: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Riyadh", QUIET_HOURS: "23:00-07:00" },
+    prefs: { name: "", theme: "auto", accent: "blue", startScreen: "today", weekStart: "sun", timeFormat: "24h", pausedUntil: null, workWindow: normalizeWorkWindow(null) },
+    settings: { TIMEZONE: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Riyadh", QUIET_HOURS: "23:00-07:00", ...workWindowToSettings(DEFAULT_WORK_WINDOW) },
     plans: {}, snoozeHistory: [], focus: { day: todayStr(), minutes: 0, sessions: [] },
     health: [], shield: { scrollBalance: 0, attempts: [] }, trash: [], captures: {},
     sync: { drive: { lastSyncAt: null, lastError: null, fileId: null, remoteUpdatedAt: null }, server: { lastSyncAt: null, lastError: null, hashes: {} } },
@@ -143,6 +473,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** Fill defaults for missing/older fields; returns null when the shape is unusable. */
 function normalizeState(raw: unknown): LocalState | null {
   if (!isObj(raw)) return null;
+  stripQuotationSecrets(raw); // device-only login never enters LocalState
   for (const k of ["tasks", "notes", "projects", "habits", "health", "trash", "snoozeHistory", "tombstones"] as const)
     if (raw[k] !== undefined && !Array.isArray(raw[k])) return null;
   for (const k of ["prefs", "settings", "plans", "captures", "focus", "shield", "sync", "ai", "ink", "attachments"] as const)
@@ -150,6 +481,17 @@ function normalizeState(raw: unknown): LocalState | null {
   const f = fresh(); const s = { ...f, ...(raw as Partial<LocalState>) } as LocalState;
   s.prefs = { ...f.prefs, ...(isObj(raw.prefs) ? raw.prefs : {}) } as LocalState["prefs"];
   s.settings = { ...f.settings, ...(isObj(raw.settings) ? raw.settings as Record<string, string> : {}) };
+  // Old state: no prefs.workWindow -> derive from any flat work* settings
+  // keys; prefs is canonical after that and settings mirror it.
+  const tzToday = todayStr(typeof s.settings.TIMEZONE === "string" && s.settings.TIMEZONE ? s.settings.TIMEZONE : undefined);
+  s.prefs.workWindow = isObj(raw.prefs) && isObj((raw.prefs as Record<string, unknown>).workWindow)
+    ? normalizeWorkWindow((raw.prefs as Record<string, unknown>).workWindow, tzToday)
+    : workWindowFromSettings(s.settings, DEFAULT_WORK_WINDOW, tzToday);
+  // A day-off date in the flat settings (newer contract) wins over a
+  // prefs window that never recorded one; then settings re-mirror prefs.
+  if (!s.prefs.workWindow.todayOffDate && validDateEarly(s.settings.workTodayOff))
+    s.prefs.workWindow = workWindowFromSettings({ workTodayOff: s.settings.workTodayOff }, s.prefs.workWindow, tzToday);
+  Object.assign(s.settings, workWindowToSettings(s.prefs.workWindow, tzToday));
   s.focus = { ...f.focus, ...(isObj(raw.focus) ? raw.focus : {}) } as LocalState["focus"];
   if (!Array.isArray(s.focus.sessions)) s.focus.sessions = [];
   s.shield = { ...f.shield, ...(isObj(raw.shield) ? raw.shield : {}) } as LocalState["shield"];
@@ -182,6 +524,9 @@ function normalizeState(raw: unknown): LocalState | null {
     if (typeof proj.workInfoUpdatedAt !== "string") proj.workInfoUpdatedAt = null;
     if (typeof proj.titleUpdatedAt !== "string") proj.titleUpdatedAt = null;
     if (typeof proj.locationUpdatedAt !== "string") proj.locationUpdatedAt = null;
+    proj.followUp = normalizeFollowUp(proj.followUp);
+    if (typeof proj.followUpUpdatedAt !== "string" || !proj.followUpUpdatedAt)
+      proj.followUpUpdatedAt = proj.followUp?.updatedAt || null;
     if (!Array.isArray(proj.people)) proj.people = []; if (!Array.isArray(proj.ideas)) proj.ideas = []; if (!Array.isArray(proj.visits)) proj.visits = []; if (!Array.isArray(proj.updates)) proj.updates = [];
     if (typeof proj.noteExtra !== "string" || !proj.noteExtra.trim()) proj.noteExtra = null;
     if (!Array.isArray(proj.noteFrontmatterExtra)) proj.noteFrontmatterExtra = [];
@@ -195,7 +540,23 @@ function normalizeState(raw: unknown): LocalState | null {
     }
     absorbLocation(proj, []); // promote a bare URL merged into the label, so cards show Open in Maps
   }
+  for (const task of s.tasks) {
+    task.followUp = normalizeFollowUp(task.followUp);
+    if (typeof task.followUpUpdatedAt !== "string" || !task.followUpUpdatedAt)
+      task.followUpUpdatedAt = task.followUp?.updatedAt || null;
+    task.topic = normalizeTopic(task.topic ?? task.topicMeta);
+    delete task.topicMeta; // card alias only; `topic` is the stored field
+    if (typeof task.topicUpdatedAt !== "string" || !task.topicUpdatedAt)
+      task.topicUpdatedAt = task.topic?.updatedAt || null;
+    if (!Array.isArray(task.remarks)) task.remarks = [];
+  }
   for (const habit of s.habits) {
+    if (!isObj(habit.config)) habit.config = {};
+    // config.area (Personal/Work habit grouping) rides in config verbatim;
+    // only a non-string junk value is dropped.
+    const cfgArea = parseProjectArea((habit.config as Record<string, unknown>).area);
+    if (cfgArea) habit.config.area = cfgArea;
+    else delete (habit.config as Record<string, unknown>).area;
     if (typeof habit.updatedAt !== "string") habit.updatedAt = null;
     if (typeof habit.qadaUpdatedAt !== "string") habit.qadaUpdatedAt = null;
   }
@@ -236,6 +597,7 @@ export function load(): LocalState {
 export function reloadState(): LocalState { cache = null; return load(); }
 export function save() {
   if (!cache) return;
+  stripQuotationSecrets(cache); // belt and braces: login is never in LocalState
   cache.updatedAt = new Date().toISOString();
   try { localStorage.setItem(KEY, JSON.stringify(cache)); }
   catch { throw new ApiError(507, { message: "This device's local storage is full. Export a backup from Settings → Standalone, then remove large notes/ink." }); }
@@ -248,11 +610,12 @@ export function replaceState(s: LocalState) {
   if (!state.ai.apiKey) state.ai.apiKey = (cache ?? load()).ai.apiKey;
   cache = state; save();
 }
-/** Deep copy for export/Drive. The AI apiKey never leaves the device. */
+/** Deep copy for export/Drive. The AI apiKey and the device-only
+ *  quotation login never leave the device. */
 export const snapshot = (): LocalState => {
   const s = JSON.parse(JSON.stringify(load())) as LocalState;
   s.ai = { ...s.ai, apiKey: "" };
-  return s;
+  return stripQuotationSecrets(s);
 };
 /* ---------------- tombstones ---------------- */
 export function addTombstone(t: Omit<Tombstone, "deletedAt"> & { deletedAt?: string }) {
@@ -285,7 +648,9 @@ function card(t: LocalTask): TaskCard {
     ...(proj?.location && (proj.location.label || proj.location.url)
       ? { inquiryLocation: proj.location.label, inquiryLocationUrl: proj.location.url }
       : { inquiryLocationUrl: null }),
-    projectArea: proj?.area ?? null,
+    projectArea: proj?.area ?? null, followUp: t.followUp ?? null,
+    topic: t.topic ?? null, topicMeta: t.topic ?? null,
+    ...({ topicUpdatedAt: t.topicUpdatedAt ?? null } as Partial<TaskCard>),
     sub: { done: kids.filter((k) => k.status === "done").length, total: kids.length },
     lastRemark: t.remarks[t.remarks.length - 1] ?? null, nag: null };
 }
@@ -351,7 +716,7 @@ function ensureProject(titleOrSlug: string, area?: ProjectArea, slugOverride?: s
   // Default Work: quick-add #project/… creation lands in Work (disclosed
   // in the Add sheet). Explicit create/import/plan paths pass an area.
   if (!p) { const now = new Date().toISOString();
-    p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, titleUpdatedAt: now, locationUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], updates: [], createdAt: now }; st.projects.push(p); }
+    p = { id: uid("proj-"), title: titleOrSlug, slug, area: area ?? "work", areaUpdatedAt: null, workType: null, quoteNo: null, workInfoUpdatedAt: null, titleUpdatedAt: now, locationUpdatedAt: null, followUp: null, followUpUpdatedAt: null, location: { label: null, url: null }, people: [], ideas: [], visits: [], updates: [], createdAt: now }; st.projects.push(p); }
   return p;
 }
 /* Project location merge (server parity): every distinct legacy value
@@ -395,7 +760,8 @@ function createTask(text: string, projectSlug?: string, extra: Partial<LocalTask
     kind: "task", inquiryPersonId: null, inquiryContact: null, inquiryRole: null, inquiryPhone: null, inquiryLocation: null, inquiryLocationUrl: null,
     inquiryAnswer: null, inquiryAnsweredAt: null,
     anchor: "oc-" + uid().slice(0, 8), noteId: null, projectId: proj?.id ?? null, parentTaskId: null,
-    completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null,
+    completedAt: null, projectTitle: proj?.title ?? null, projectSlug: proj?.slug ?? null, notePath: null, followUp: null, followUpUpdatedAt: null,
+    topic: null, topicUpdatedAt: null,
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
   };
   st.tasks.push(t); save(); return t;
@@ -490,6 +856,10 @@ function taskSidecar(entries: { task: LocalTask; parentInFile: boolean }[], proj
       if (parent?.anchor) e.parentAnchor = parent.anchor;
     }
     if (t.status === "done" && t.completedAt) e.completedAt = t.completedAt;
+    if (t.followUp) e.followUp = t.followUp;
+    if (t.followUpUpdatedAt) e.followUpUpdatedAt = t.followUpUpdatedAt; // clear tombstone travels too
+    if (t.topic) e.topic = t.topic;
+    if (t.topicUpdatedAt) e.topicUpdatedAt = t.topicUpdatedAt; // clear tombstone travels too
     const projectTags = t.tags.filter((x) => x.startsWith("project/"));
     if (projectTags.length) e.projectTags = projectTags;
     tasks[t.anchor] = e;
@@ -500,6 +870,8 @@ function taskSidecar(entries: { task: LocalTask; parentInFile: boolean }[], proj
     ...(project.workInfoUpdatedAt ? { workInfoUpdatedAt: project.workInfoUpdatedAt } : {}),
     ...(project.titleUpdatedAt ? { titleUpdatedAt: project.titleUpdatedAt } : {}),
     ...(project.locationUpdatedAt ? { locationUpdatedAt: project.locationUpdatedAt } : {}),
+    ...(project.followUp ? { followUp: project.followUp } : {}),
+    ...(project.followUpUpdatedAt ? { followUpUpdatedAt: project.followUpUpdatedAt } : {}),
     ...(project.people.some((x) => x.updatedAt)
       ? { peopleUpdatedAt: Object.fromEntries(project.people.filter((x) => x.updatedAt).map((x) => [x.id, x.updatedAt])) } : {}) };
   // Escape "<" so remark/answer text can never close the HTML comment.
@@ -580,7 +952,8 @@ export function vaultFiles(): { path: string; content: string }[] {
   if (anchored) save();
   for (const p of st.projects) {
     const ordered = orderedTaskLines(st.tasks.filter((t) => t.projectId === p.id));
-    const fmExtra = (p.noteFrontmatterExtra ?? []).filter((x) => x.trim());
+    const fmExtra = (p.noteFrontmatterExtra ?? []).filter((x) => x.trim() &&
+      !/^\s*[A-Za-z0-9_-]*(quotation|ajquote)[A-Za-z0-9_-]*\s*:/i.test(x)); // login never rides the vault
     let c = `---\nproject: ${JSON.stringify(p.title)}\ntitle: ${JSON.stringify(p.title)}\narea: ${p.area ?? inferProjectArea(p.title, p.slug)}\n${p.workType ? `work_type: ${JSON.stringify(p.workType)}\n` : ""}${p.quoteNo ? `quote_no: ${JSON.stringify(p.quoteNo)}\n` : ""}${fmExtra.length ? fmExtra.join("\n") + "\n" : ""}${fmExtra.some((x) => /^tags\s*:/i.test(x)) ? "" : "tags: [project]\n"}---\n\n# ${singleLine(p.title)}\n`;
     if (p.noteExtra?.trim()) c += `\n${p.noteExtra.trim()}\n`;
     c += `\n## Tasks\n${ordered.map((x) => x.line).join("\n")}${ordered.length ? "\n" : ""}`;
@@ -929,6 +1302,14 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         const sp = sidecar.project;
         if (!existed && typeof sp.id === "string" && !st.projects.some((x) => x !== proj && x.id === sp.id)) proj.id = sp.id;
         if (!existed && typeof sp.createdAt === "string") proj.createdAt = sp.createdAt;
+        // Project follow-up: newer stamp wins, so a stale file neither
+        // reverts a reset nor resurrects a cleared follow-up.
+        const spStamp = typeof sp.followUpUpdatedAt === "string" ? sp.followUpUpdatedAt
+          : normalizeFollowUp(sp.followUp)?.updatedAt ?? "";
+        if (spStamp && spStamp >= followUpStamp(proj)) {
+          proj.followUp = normalizeFollowUp(sp.followUp);
+          proj.followUpUpdatedAt = spStamp;
+        }
         for (const k of ["areaUpdatedAt", "workInfoUpdatedAt", "titleUpdatedAt", "locationUpdatedAt"] as const)
           // Fresh import: the sidecar stamp is the truth (ensureProject
           // just stamped "now", which would churn every round-trip).
@@ -996,7 +1377,9 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
       // keep the local copy when it carries none (partial-file safety).
       const extra = extractNoteExtra(f.content, proj.title);
       if (extra) proj.noteExtra = extra;
-      if (fm.extra.length) proj.noteFrontmatterExtra = fm.extra;
+      const fmExtra = fm.extra.filter((x) =>
+        !/^\s*[A-Za-z0-9_-]*(quotation|ajquote)[A-Za-z0-9_-]*\s*:/i.test(x));
+      if (fmExtra.length) proj.noteFrontmatterExtra = fmExtra;
     }
     // Non-project notes keep their full Markdown; inbox is managed state.
     let note: LocalNote | null = null;
@@ -1028,7 +1411,8 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         tags: [], rolloverCount: 0, remarks: [], pinned: false, progress: 0, snoozedUntil: null,
         recurrence: pt.recurrence, kind, inquiryPersonId: null, inquiryContact: null, inquiryRole: null,
         inquiryPhone: null, inquiryLocation: null, inquiryLocationUrl: null, inquiryAnswer: null,
-        inquiryAnsweredAt: null, anchor: pt.anchor ?? "oc-" + uid().slice(0, 8), noteId: null,
+        inquiryAnsweredAt: null, followUp: null, followUpUpdatedAt: null,
+        topic: null, topicUpdatedAt: null, anchor: pt.anchor ?? "oc-" + uid().slice(0, 8), noteId: null,
         projectId: null, parentTaskId: null, completedAt: null, projectTitle: null, projectSlug: null,
         notePath: null, createdAt: typeof extra?.createdAt === "string" ? extra.createdAt : now, updatedAt: now,
       };
@@ -1062,6 +1446,25 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
         t.inquiryPhone = strOrNull(extra.inquiryPhone);
         t.inquiryLocation = strOrNull(extra.inquiryLocation);
         t.inquiryLocationUrl = strOrNull(extra.inquiryLocationUrl);
+        // Follow-up by stamp (not unconditional sidecar truth): a stale
+        // file must not revert a reset or resurrect a cleared follow-up.
+        const fuStamp = typeof extra.followUpUpdatedAt === "string" ? extra.followUpUpdatedAt
+          : normalizeFollowUp(extra.followUp)?.updatedAt ?? "";
+        if (fuStamp && fuStamp >= followUpStamp(t)) {
+          t.followUp = normalizeFollowUp(extra.followUp);
+          t.followUpUpdatedAt = fuStamp;
+        }
+        // Topic by stamp too (clear tombstone included): a stale file
+        // must not revert a newer topic edit or resurrect a cleared one.
+        const tpStamp = typeof extra.topicUpdatedAt === "string" ? extra.topicUpdatedAt
+          : normalizeTopic(extra.topic)?.updatedAt ?? "";
+        if (tpStamp && tpStamp >= topicStamp(t)) {
+          t.topic = normalizeTopic(extra.topic);
+          t.topicUpdatedAt = tpStamp;
+        } else if (!tpStamp && extra.topic && !t.topic && !topicStamp(t)) {
+          t.topic = normalizeTopic(extra.topic); // unstamped legacy sidecar fills a gap only
+          t.topicUpdatedAt = t.topic?.updatedAt || null;
+        }
       } else if (status === "done") t.progress = 100;
       else if (t.progress === 100) t.progress = 0;
       // Parent: indent in this file wins; an indented line with no parent
@@ -1072,6 +1475,10 @@ export function importVaultFiles(files: { path: string; content: string }[]): { 
       else if (pt.indent > 0 && existing?.parentTaskId) { /* keep */ }
       else if (typeof extra?.parentAnchor === "string") pendingParent.push({ task: t, anchor: extra.parentAnchor });
       else t.parentTaskId = null;
+      // The visible line status wins over a stale sidecar label (a
+      // waiting_* label under a blocked line is consistent and kept).
+      // No done automation on import: the file already records history.
+      syncTopicLabelToStatus(t, now);
       t.updatedAt = now;
       if (!existing) { st.tasks.push(t); tasks++; }
       byIndex.push(t);
@@ -1096,7 +1503,7 @@ function habitView(h: LocalHabit): Habit {
   let streak = 0; for (let i = 0; ; i++) { const d = addDays(t, -i); if ((h.days[d] ?? 0) >= target) streak++; else if (i > 0) break; else if ((h.days[d] ?? 0) < target) continue; if (i > 365) break; }
   const todayValue = h.days[t] ?? 0;
   const view: Habit = { id: h.id, name: h.name, doneToday: todayValue >= target, streak, totalDays: Object.values(h.days).filter((v) => v >= target).length,
-    last7, template: h.template, config: h.config, unit: h.config.unit ?? null, dailyTarget: target, todayValue,
+    last7, template: h.template, config: h.config, area: parseProjectArea(h.config.area) ?? undefined, unit: h.config.unit ?? null, dailyTarget: target, todayValue,
     totalValue: Object.values(h.days).reduce((a, b) => a + b, 0),
     progressPct: h.config.totalPages ? Math.min(100, Math.round((Object.values(h.days).reduce((a, b) => a + b, 0) / h.config.totalPages) * 100)) : null, prayer: null };
   if (h.template === "prayer") view.prayer = prayerState(h);
@@ -1132,10 +1539,17 @@ const SETTING_DEFS: { key: string; label: string; help: string; type: SettingsPa
   { key: "TIMEZONE", label: "Time zone", help: "Decides what “today” is on this device.", type: "timezone", def: "Asia/Riyadh" },
   { key: "QUIET_HOURS", label: "Quiet hours", help: "No reminders in this window; they wait until it ends.", type: "quiet-hours", def: "23:00-07:00" },
   { key: "NAG_INTERVAL_MINUTES", label: "Remind me every", help: "How often an overdue task nags again.", type: "minutes", def: "30" },
+  { key: "workWindowEnabled", label: "Work window", help: "Work-area items only surface inside this window; Personal and prayer are never held back.", type: "select", def: "on", options: [{ value: "on", label: "On" }, { value: "off", label: "Off" }] },
+  { key: "workStart", label: "Work starts", help: "Start of the work window.", type: "time", def: "08:00" },
+  { key: "workEnd", label: "Work ends", help: "End of the work window.", type: "time", def: "17:00" },
+  { key: "workDays", label: "Work days", help: "Days the work window applies.", type: "weekdays", def: "sat,sun,mon,tue,wed,thu" },
+  // Date contract (server parity): a YYYY-MM-DD day off, or "" for none.
+  { key: "workTodayOff", label: "Day off (date)", help: "One date with no work window — a holiday or a day off (YYYY-MM-DD, blank for none). Clears itself after that date.", type: "text", def: "" },
 ];
 function settingsPage(): SettingsPage {
   const st = load();
-  return { groups: [{ id: "standalone", title: "On this device", items: SETTING_DEFS.map((d) => ({ key: d.key, label: d.label, help: d.help, type: d.type, options: d.options, value: st.settings[d.key] ?? d.def, source: "app" as const, restart: false, pending: false })) }],
+  const workSettings = workWindowToSettings(normalizeWorkWindow(st.prefs.workWindow, today()), today());
+  return { groups: [{ id: "standalone", title: "On this device", items: SETTING_DEFS.map((d) => ({ key: d.key, label: d.label, help: d.help, type: d.type, options: d.options, value: workSettings[d.key] ?? st.settings[d.key] ?? d.def, source: "app" as const, restart: false, pending: false })) }],
     timezones: typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["Asia/Riyadh", "UTC"], canRestart: false };
 }
 
@@ -1263,6 +1677,219 @@ function validateVisitPatch(b: Body): Partial<ProjectVisit> {
   if ("followUpDue" in p) { if (p.followUpDue !== null && !isRealDate(p.followUpDue)) throw bad("followUpDue must be a real calendar date (YYYY-MM-DD) or null."); out.followUpDue = p.followUpDue as string | null; }
   return out;
 }
+type FollowUpHolder = { followUp?: FollowUp | null; followUpUpdatedAt?: string | null };
+const followUpNextAt = (days: number) => `${addDays(today(), days)}T00:00:00.000Z`;
+/** PUT body: {intervalDays} and/or {date}. Interval mode resets on update. */
+function setFollowUp(holder: FollowUpHolder, b: Body): FollowUp {
+  if (!b || typeof b !== "object" || Array.isArray(b)) throw bad("Send { intervalDays } or { date } to set a follow-up.");
+  const unknown = Object.keys(b).filter((k) => !["intervalDays", "date"].includes(k));
+  if (unknown.length) throw bad(`Can't set ${unknown.join(", ")} on a follow-up. Allowed: intervalDays, date.`);
+  let intervalDays: number | null = null;
+  if (b.intervalDays !== undefined && b.intervalDays !== null) {
+    if (!Number.isInteger(b.intervalDays) || (b.intervalDays as number) < 1 || (b.intervalDays as number) > 3650)
+      throw bad("intervalDays must be a whole number of days (1–3650).");
+    intervalDays = b.intervalDays as number;
+  }
+  let date: string | null = null;
+  if (b.date !== undefined && b.date !== null) {
+    if (!isRealDate(b.date)) throw bad("date must be a real calendar date (YYYY-MM-DD).");
+    date = b.date;
+  }
+  if (!intervalDays && !date) throw bad("Pick a follow-up interval in days or a follow-up date.");
+  const now = new Date().toISOString();
+  holder.followUp = { intervalDays, date,
+    nextAt: date ? `${date}T00:00:00.000Z` : followUpNextAt(intervalDays!),
+    lastUpdateAt: now, snoozedUntil: null, updatedAt: now };
+  holder.followUpUpdatedAt = now;
+  return holder.followUp;
+}
+function clearFollowUp(holder: FollowUpHolder) {
+  const now = new Date().toISOString();
+  holder.followUp = null; holder.followUpUpdatedAt = now; // tombstone stamp
+}
+function snoozeFollowUp(holder: FollowUpHolder, b: Body): FollowUp {
+  if (!holder.followUp) throw bad("There's no follow-up to snooze — set one first.");
+  const days = b?.days;
+  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 3650)
+    throw bad("days must be a whole number of days (1–3650).");
+  const now = new Date().toISOString();
+  holder.followUp = { ...holder.followUp, snoozedUntil: followUpNextAt(days as number), updatedAt: now };
+  holder.followUpUpdatedAt = now;
+  return holder.followUp;
+}
+/** An update (remark / project update) resets an interval follow-up. */
+function resetIntervalFollowUp(holder: FollowUpHolder) {
+  const f = holder.followUp;
+  if (!f?.intervalDays) return;
+  const now = new Date().toISOString();
+  holder.followUp = { ...f, lastUpdateAt: now, nextAt: followUpNextAt(f.intervalDays),
+    snoozedUntil: null, updatedAt: now };
+  holder.followUpUpdatedAt = now;
+}
+
+/* ---------------- work topics: label/status sync + automation ---------------- */
+type TopicPatch = Partial<Pick<TopicMeta, "label" | "cost" | "material" | "supplier" | "dependsOnId">>;
+function validateTopicPatch(b: Body, allowEmpty = false): TopicPatch {
+  if (allowEmpty && b && typeof b === "object" && !Array.isArray(b) && !Object.keys(b).length) return {};
+  const p = whitelist(b, ["label", "cost", "material", "supplier", "dependsOnId", "updatedAt"], "topic");
+  const out: TopicPatch = {};
+  if ("label" in p) {
+    if (p.label === null) out.label = null;
+    else if (typeof p.label === "string") {
+      const raw = p.label.trim().toLowerCase().replace(/[\s-]+/g, "_");
+      const label = raw === "todo" || raw === "ready" ? "not_started" : raw;
+      if (!isTopicLabel(label))
+        throw bad(`label must be one of: ${TOPIC_LABELS.join(", ")}, or null.`);
+      out.label = label;
+    } else throw bad("label must be text like waiting_client, or null.");
+  }
+  if ("cost" in p) {
+    if (p.cost === null || p.cost === "") out.cost = null;
+    else {
+      const cost = typeof p.cost === "number" ? p.cost
+        : typeof p.cost === "string" && p.cost.trim() ? Number(p.cost) : NaN;
+      if (!Number.isFinite(cost) || cost < 0 || cost > 1_000_000_000)
+        throw bad("cost must be a number of 0 or more, or null.");
+      out.cost = Math.round(cost * 100) / 100;
+    }
+  }
+  for (const k of ["material", "supplier"] as const)
+    if (k in p) out[k] = optText(p[k], k, 500) || null;
+  if ("dependsOnId" in p) out.dependsOnId = optText(p.dependsOnId, "dependsOnId", 120) || null;
+  return out;
+}
+/** Dependency must be another topic task in the same project, acyclic. */
+function validateDependency(task: LocalTask, dependsOnId: string | null) {
+  if (!dependsOnId) return;
+  if (dependsOnId === task.id) throw bad("A topic can't depend on itself.");
+  const dep = load().tasks.find((x) => x.id === dependsOnId || x.anchor === dependsOnId);
+  if (!dep) throw bad("That dependency no longer exists — pick another topic.");
+  if (!task.projectId || dep.projectId !== task.projectId)
+    throw bad("A topic can only depend on another topic in the same project.");
+  const seen = new Set<string>([task.id]);
+  let cur: LocalTask | undefined = dep;
+  while (cur) {
+    if (seen.has(cur.id)) throw bad("That dependency would make a loop — topics can't depend on each other in a circle.");
+    seen.add(cur.id);
+    const nextId: string | null = cur.topic?.dependsOnId ?? null;
+    cur = nextId ? load().tasks.find((x) => x.id === nextId) : undefined;
+  }
+}
+const stampTopic = (task: LocalTask, now: string) => {
+  if (task.topic) task.topic = { ...task.topic, updatedAt: now };
+  task.topicUpdatedAt = now;
+};
+function setDateFollowUp(holder: FollowUpHolder, date: string, now: string) {
+  holder.followUp = { intervalDays: null, date, nextAt: `${date}T00:00:00.000Z`,
+    lastUpdateAt: now, snoozedUntil: null, updatedAt: now };
+  holder.followUpUpdatedAt = now;
+}
+/** Done automation (once per completion): project update log + label done,
+ *  and dependents unblock — follow-up today, a remark, label reset. */
+function onTaskDone(task: LocalTask, wasDone: boolean, now: string) {
+  const st = load();
+  if (task.topic && task.topic.label !== "done") { task.topic = { ...task.topic, label: "done" }; stampTopic(task, now); }
+  if (wasDone) return;
+  const proj = task.projectId ? st.projects.find((p) => p.id === task.projectId) : undefined;
+  if (proj && task.topic) {
+    const text = `Done: ${task.title}`;
+    if (!(proj.updates ?? []).some((u) => u.text === text && u.date === today())) {
+      (proj.updates ??= []).push({ id: uid("update-"), text, date: today(), updatedAt: now });
+      resetIntervalFollowUp(proj);
+    }
+  }
+  for (const dep of st.tasks) {
+    if (dep.topic?.dependsOnId !== task.id || !open(dep)) continue;
+    // Server parity: only a plain blocked label resets (waiting_* keeps
+    // waiting), a follow-up dated today is set only when none exists
+    // (due now, not at 09:00), and the remark always lands.
+    if (dep.topic.label === "blocked") {
+      dep.topic = { ...dep.topic, label: "not_started" }; stampTopic(dep, now);
+      if (dep.status === "blocked") dep.status = "ready";
+    }
+    if (!dep.followUp) {
+      setDateFollowUp(dep, today(), now);
+      if (dep.followUp!.nextAt! > now) dep.followUp = { ...dep.followUp!, nextAt: now };
+    }
+    dep.remarks.push({ at: now, text: `Unblocked: ${task.title} done`, source: "system" });
+    dep.updatedAt = now;
+  }
+}
+/** Keep an existing topic label in step after a plain status change.
+ *  Specific waiting_* labels survive a move to blocked; done/cancelled
+ *  labels reset when the task reopens. */
+function syncTopicLabelToStatus(task: LocalTask, now: string) {
+  if (!task.topic) return;
+  const label = task.topic.label;
+  let next: TopicLabel | null = label;
+  if (task.status === "done") next = "done";
+  else if (task.status === "cancelled") next = label; // cancelled keeps its label
+  else if (task.status === "blocked") next = label?.startsWith("waiting") ? label : "blocked";
+  else if (task.status === "in_progress") next = "in_progress";
+  else next = "not_started"; // ready/backlog
+  if (next !== label) { task.topic = { ...task.topic, label: next }; stampTopic(task, now); }
+}
+/** Central status-change bookkeeping: completion stamps, label sync,
+ *  done automation. Call after task.status has been changed. */
+function afterStatusChange(task: LocalTask, prevStatus: TaskStatus, now = new Date().toISOString()) {
+  if (task.status === "done") {
+    task.completedAt = task.completedAt ?? now; task.progress = 100;
+    onTaskDone(task, prevStatus === "done", now);
+  } else {
+    task.completedAt = null;
+    if (prevStatus === "done" && task.progress === 100) task.progress = 0;
+    syncTopicLabelToStatus(task, now);
+  }
+  task.updatedAt = now;
+}
+/** PUT /tasks/:id/topic core: partial merge, label drives status (and
+ *  waiting_client gets a 3-day interval follow-up when it has none). */
+function setTopic(task: LocalTask, patch: TopicPatch): TopicMeta | null {
+  if ("dependsOnId" in patch) validateDependency(task, patch.dependsOnId ?? null);
+  const now = new Date().toISOString();
+  const prevStatus = task.status;
+  // Server makeTopicMeta: defaults are not_started + nulls; a null
+  // label beside a real value keeps the current label (whole-meta clear
+  // is {label:null} alone, an all-null partial, or {topic:null} —
+  // isTopicClearPatch, handled in the route).
+  const { label: patchLabel, ...restPatch } = patch;
+  const merged: TopicMeta = { label: patchLabel ?? task.topic?.label ?? "not_started",
+    cost: task.topic?.cost ?? null, material: task.topic?.material ?? null,
+    supplier: task.topic?.supplier ?? null, dependsOnId: task.topic?.dependsOnId ?? null,
+    updatedAt: now, ...restPatch };
+  if (merged.dependsOnId) { // store the canonical id, not an anchor alias
+    const dep = load().tasks.find((x) => x.id === merged.dependsOnId || x.anchor === merged.dependsOnId);
+    if (dep) merged.dependsOnId = dep.id;
+  }
+  task.topic = merged; task.topicUpdatedAt = now;
+  const status = statusForTopicLabel(merged.label ?? "not_started", task.status);
+  if (status !== task.status) {
+    task.status = status;
+    afterStatusChange(task, prevStatus, now);
+  } else if (status === "done") onTaskDone(task, prevStatus === "done", now);
+  if (patch.label === "waiting_client" && !task.followUp) {
+    // 3-day interval follow-up (server parity), only when none exists.
+    task.followUp = { intervalDays: 3, date: null,
+      nextAt: new Date(Date.parse(now) + 3 * 86_400_000).toISOString(),
+      lastUpdateAt: now, snoozedUntil: null, updatedAt: now };
+    task.followUpUpdatedAt = now;
+  }
+  task.updatedAt = now;
+  return task.topic;
+}
+function clearTopic(task: LocalTask) {
+  const now = new Date().toISOString();
+  task.topic = null; task.topicUpdatedAt = now; task.updatedAt = now;
+}
+/** Whole-meta clear contract (server parity): {label:null} alone clears,
+ *  and so does an all-null partial ({label:null, cost:null, material:null,
+ *  supplier:null, dependsOnId:null} — what the UI's clear sends). A null
+ *  label beside a real value still merges (label kept), and clearing one
+ *  non-label field alone ({cost:null}) only clears that field. */
+const isTopicClearPatch = (patch: TopicPatch): boolean =>
+  patch.label === null &&
+  (["cost", "material", "supplier", "dependsOnId"] as const)
+    .every((k) => !(k in patch) || patch[k] === null);
 type LocalPlan = LocalState["plans"][string];
 function validatePlanPatch(b: Body): Partial<LocalPlan> {
   const p = whitelist(b, ["startAt", "sessionMinutes", "triggerText", "firstStep", "stopNote", "parkedUntil", "parkReason"], "plan");
@@ -1306,14 +1933,42 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
 
   if (path === "/me") return done({ authenticated: true, mode: "standalone", username: st.prefs.name || null, hasUser: true }) as T;
   if (path === "/logout") { setStandaloneMode(false); return done({ ok: true }) as T; }
-  if (path === "/prefs") return done(st.prefs) as T;
+  if (path === "/prefs") return done({ ...st.prefs,
+    workWindow: normalizeWorkWindow(st.prefs.workWindow, t) }) as T;
   if (path === "/settings" && method === "GET") return done(settingsPage()) as T;
   if (path === "/settings" && method === "PUT") {
     const now = new Date().toISOString();
+    // Validate work* keys before mutating anything (no partial apply).
+    const incoming = (b?.values ?? {}) as Record<string, string | null>;
+    for (const k of ["workStart", "workEnd"] as const)
+      if (incoming[k] != null && !isRealTime(incoming[k])) throw bad(`${k} must be HH:mm (24h).`);
+    if (incoming.workDays != null && !parseWorkDays(incoming.workDays)) throw bad("workDays must list work days, e.g. sat,sun,mon,tue,wed,thu.");
+    if (incoming.workWindowEnabled != null && parseBoolSetting(incoming.workWindowEnabled) === null)
+      throw bad("workWindowEnabled must be on or off.");
+    // workTodayOff is a date (YYYY-MM-DD) or "" — the UI saves exactly
+    // that; a legacy boolean string is still read for old snapshots.
+    if (incoming.workTodayOff != null && incoming.workTodayOff !== "" &&
+        !isRealDate(incoming.workTodayOff) && parseBoolSetting(incoming.workTodayOff) === null)
+      throw bad("workTodayOff must be a date like 2026-12-31, or blank for no day off.");
     st.settingsFieldUpdatedAt ??= {}; st.prefsFieldUpdatedAt ??= {};
     for (const [k, v] of Object.entries((b?.values ?? {}) as Record<string, string | null>)) {
+      // The quotation login is device-only encrypted storage
+      // (/quotation/settings); it must never land in synced settings.
+      if (QUOTATION_SECRET_KEY.test(k)) continue;
       if (v == null) delete st.settings[k]; else st.settings[k] = v;
       st.settingsFieldUpdatedAt[k] = now; // explicit set/clear travels in snapshot merge
+    }
+    const values = (b?.values ?? {}) as Record<string, string | null>;
+    if (["workWindowEnabled", "workStart", "workEnd", "workDays", "workTodayOff"].some((k) => k in values)) {
+      const flat: Record<string, string> = {};
+      for (const k of ["workWindowEnabled", "workStart", "workEnd", "workDays", "workTodayOff"] as const)
+        if (values[k] != null) flat[k] = values[k]!;
+      st.prefs.workWindow = workWindowFromSettings(flat, normalizeWorkWindow(st.prefs.workWindow, t), t);
+      for (const k of ["workWindowEnabled", "workStart", "workEnd", "workDays", "workTodayOff"] as const)
+        if (values[k] === null) st.prefs.workWindow = workWindowFromSettings(
+          { [k]: workWindowToSettings(DEFAULT_WORK_WINDOW, t)[k]! }, st.prefs.workWindow, t);
+      Object.assign(st.settings, workWindowToSettings(st.prefs.workWindow, t));
+      st.prefsFieldUpdatedAt.workWindow = now;
     }
     if (st.settings.NAME != null) { st.prefs.name = st.settings.NAME; st.prefsFieldUpdatedAt.name = now; }
     else if (b?.values && "NAME" in (b.values as Record<string, unknown>)) {
@@ -1329,6 +1984,15 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     counts: { tasks: st.tasks.filter(open).length, done: st.tasks.filter((x) => x.status === "done").length, notes: st.notes.length, projects: st.projects.length },
     backups: [], docker: false, updater: { available: false, busy: false, state: "idle", kind: null, startedAt: null, finishedAt: null, error: null, log: [] } }) as T;
   if (path === "/account") return done({ username: st.prefs.name || "On this device", hasUser: true, mainTokenSource: "none", tokens: [] }) as T;
+  /* quotation (device-only login; never in LocalState/snapshot/vault) */
+  if (path === "/quotation/settings" && method === "GET")
+    return done(await getQuotationSettings()) as T;
+  if (path === "/quotation/settings" && method === "PUT")
+    return done(await putQuotationSettings(body)) as T;
+  if (path === "/quotation/settings" && method === "DELETE")
+    return done(deleteQuotationSettings()) as T;
+  if (path === "/quotation/open" && method === "POST")
+    return done(await openQuotation(body)) as T;
 
   /* views */
   const openTasks = () => st.tasks.filter(open).sort(byDue);
@@ -1340,12 +2004,85 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       .map((x) => x.r);
   };
   if (path === "/today/board") {
-    const due = openTasks().filter((x) => x.dueDate && x.dueDate <= t);
+    const due = openTasks().filter((x) => (x.dueDate && x.dueDate <= t) || followUpDue(x.followUp, t));
     return done({ date: t, dailyNotePath: `daily/${t}.md`, attention: applyOrder("today:attention", due).map(card),
       later: applyOrder("today:later", openTasks().filter((x) => !due.includes(x) && !(x.kind === "inquiry" && !x.dueDate))).slice(0, 20).map(card),
       pinned: applyOrder("today:pinned", openTasks().filter((x) => x.pinned)).map(card),
       done: st.tasks.filter((x) => x.kind !== "inquiry" && x.status === "done" && x.completedAt?.slice(0, 10) === t).map(card),
       counts: { open: openTasks().filter((x) => !(x.kind === "inquiry" && !x.dueDate)).length, done: st.tasks.filter((x) => x.status === "done" && x.kind !== "inquiry").length } }) as T;
+  }
+  if (path === "/dashboard/work" && method === "GET") {
+    // Work dashboard aggregate — exact server shape/semantics
+    // (packages/core tasks/views.ts workDashboard): one row per Work
+    // project over top-level kind=task topics, stale is a project-level
+    // boolean (open work, no activity for 7+ days), attention sort.
+    const now = new Date(); const staleBefore = now.getTime() - 7 * 86_400_000;
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const dueNow = (f: FollowUp | null | undefined, lastRemarkAt?: string | null) => {
+      if (!f) return false;
+      let base: number | null = null;
+      if (f.intervalDays) {
+        const last = Math.max(f.lastUpdateAt ? Date.parse(f.lastUpdateAt) : -Infinity,
+          lastRemarkAt ? Date.parse(lastRemarkAt) : -Infinity);
+        base = Number.isFinite(last) ? last + f.intervalDays * 86_400_000
+          : f.nextAt ? Date.parse(f.nextAt) : null;
+      } else if (f.nextAt) base = Date.parse(f.nextAt);
+      if (base === null || Number.isNaN(base)) return false;
+      const snoozed = f.snoozedUntil ? Date.parse(f.snoozedUntil) : null;
+      return now.getTime() >= (snoozed !== null && !Number.isNaN(snoozed) ? Math.max(base, snoozed) : base);
+    };
+    const projects = st.projects
+      .filter((p) => (p.area ?? inferProjectArea(p.title, p.slug)) === "work")
+      .map((p) => {
+        const mine = st.tasks.filter((x) => x.projectId === p.id && x.kind === "task" && !x.parentTaskId);
+        const live = mine.filter((x) => x.status !== "cancelled");
+        const openTs = live.filter(open);
+        const labels = Object.fromEntries(TOPIC_LABELS.map((l) => [l, 0])) as Record<TopicLabel, number>;
+        let waitingClient = 0, waitingMaterial = 0, blocked = 0, costTotal = 0;
+        const activity: string[] = [p.createdAt];
+        for (const x of live) {
+          const meta = x.topic;
+          if (meta) {
+            if (meta.label) labels[meta.label]++;
+            if (meta.cost !== null) costTotal += meta.cost;
+            activity.push(meta.updatedAt);
+            if (open(x)) {
+              if (meta.label === "waiting_client") waitingClient++;
+              else if (meta.label === "waiting_material") waitingMaterial++;
+              else if (meta.label === "blocked") blocked++;
+            }
+          }
+          activity.push(x.createdAt);
+          if (x.completedAt) activity.push(x.completedAt);
+          for (const r of x.remarks) activity.push(r.at);
+        }
+        let lastUpdateAt: string | null = null;
+        for (const u of p.updates ?? []) {
+          const at = u.updatedAt ?? (u.date ? `${u.date}T12:00:00.000Z` : null);
+          if (at) { activity.push(at); if (!lastUpdateAt || at > lastUpdateAt) lastUpdateAt = at; }
+        }
+        const lastActivity = activity.filter((a) => a && !Number.isNaN(Date.parse(a))).sort().at(-1) ?? null;
+        const followupsDue = openTs.filter((x) => dueNow(x.followUp, x.remarks.at(-1)?.at)).length +
+          (dueNow(p.followUp, lastUpdateAt) ? 1 : 0);
+        return { id: p.id, title: p.title, slug: p.slug,
+          workType: p.workType ?? null, quoteNo: p.quoteNo ?? null,
+          total: live.length, open: openTs.length,
+          done: live.filter((x) => x.status === "done").length,
+          overdue: openTs.filter((x) => x.dueDate !== null && x.dueDate < t).length,
+          waitingClient, waitingMaterial, waiting: waitingClient + waitingMaterial, blocked, labels,
+          stale: openTs.length > 0 && (lastActivity === null || Date.parse(lastActivity) < staleBefore),
+          lastActivity, followupsDue, costTotal: round2(costTotal) };
+      });
+    projects.sort((a, b) => Number(b.stale) - Number(a.stale) ||
+      b.followupsDue - a.followupsDue || b.overdue - a.overdue || b.waiting - a.waiting ||
+      (a.lastActivity ?? "").localeCompare(b.lastActivity ?? "") || a.title.localeCompare(b.title));
+    const sum = (f: (p: typeof projects[number]) => number) => projects.reduce((n, p) => n + f(p), 0);
+    return done({ date: t, generatedAt: now.toISOString(), projects, totals: {
+      projects: projects.length, open: sum((p) => p.open), done: sum((p) => p.done),
+      overdue: sum((p) => p.overdue), waitingClient: sum((p) => p.waitingClient),
+      waitingMaterial: sum((p) => p.waitingMaterial), waiting: sum((p) => p.waiting),
+      blocked: sum((p) => p.blocked), stale: projects.filter((p) => p.stale).length,
+      followupsDue: sum((p) => p.followupsDue), costTotal: round2(sum((p) => p.costTotal)) } }) as T;
   }
   if (path === "/upcoming") { const days = Number(q.get("days") ?? 14);
     return done(Array.from({ length: days }, (_, i) => { const d = addDays(t, i); return { date: d, tasks: applyOrder(`upcoming:${d}`, openTasks().filter((x) => x.dueDate === d)).map(card) }; })) as T; }
@@ -1391,8 +2128,17 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       dueTomorrow: openTasks().filter((x) => x.dueDate === tm).map((x) => ({ id: x.id, title: x.title, dueTime: x.dueTime })),
       shield: shieldStatus(), scrollBalance: st.shield.scrollBalance }) as T; }
   if (path === "/suggest") return done({ projects: st.projects.map((p) => ({ slug: p.slug, title: p.title, area: p.area })), tags: [...new Set(st.tasks.flatMap((x) => x.tags))] }) as T;
-  if (path === "/search") { const needle = (q.get("q") ?? "").toLowerCase();
-    return done({ tasks: st.tasks.filter((x) => x.title.toLowerCase().includes(needle)).map(card),
+  if (path === "/search") { const raw = q.get("q") ?? ""; const needle = raw.trim().toLowerCase();
+    if (needle.length < 2) return done({ projects: [], tasks: [], notes: [] }) as T;
+    const views = st.projects.map((pr) => ({ id: pr.id, title: pr.title, slug: pr.slug, area: pr.area ?? inferProjectArea(pr.title, pr.slug), workType: pr.workType ?? null, quoteNo: pr.quoteNo ?? null, people: (pr.people ?? []).map((x) => ({ name: x.name, role: x.role ?? null })), total: 0, done: 0, blocked: 0, overdue: 0, dueToday: 0, percent: 0 }));
+    const projects = sortProjectMatches(views.filter((v) => projectMatches(v, raw)), raw).slice(0, 12).map((v) => {
+      const person = (v.people ?? []).find((x) => x.name.toLowerCase().includes(needle) || x.role?.toLowerCase().includes(needle));
+      const matched = v.quoteNo && normQuote(v.quoteNo) === normQuote(raw) ? `Quote ${v.quoteNo}`
+        : person && !v.title.toLowerCase().includes(needle) ? (person.role ? `${person.name} · ${person.role}` : person.name)
+        : v.workType && v.workType.toLowerCase().includes(needle) && !v.title.toLowerCase().includes(needle) ? v.workType : null;
+      return { id: v.id, title: v.title, slug: v.slug, area: v.area, workType: v.workType ?? null, quoteNo: v.quoteNo ?? null, people: v.people ?? [], matched };
+    });
+    return done({ projects, tasks: st.tasks.filter((x) => x.title.toLowerCase().includes(needle)).map(card),
       notes: st.notes.filter((n) => (n.title + n.content).toLowerCase().includes(needle)).map((n) => ({ ...noteItem(n), snippet: n.content.slice(0, 160) })) }) as T; }
   if (path === "/graph") { const nodes = st.notes.map((n) => ({ id: n.id, title: n.title, path: n.path, orphan: true }));
     const edges: { source: string; target: string }[] = []; const dangling: { source: string; targetTitle: string }[] = [];
@@ -1470,12 +2216,36 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     if (seg[2] === "detail") return done({ ...card(task), children: st.tasks.filter((x) => x.parentTaskId === task.id).map(card), reminders: [], parent: null, sourceLine: null, rawLine: taskLine(task) }) as T;
     if (method === "PATCH") { const patch = validateTaskPatch(b);
       if (patch.inquiryPersonId !== undefined) checkPerson(task, patch.inquiryPersonId);
-      Object.assign(task, patch); legacyToPerson(task); task.updatedAt = new Date().toISOString();
+      const prevStatus = task.status;
+      Object.assign(task, patch); legacyToPerson(task);
       if (patch.dueDate !== undefined) task.snoozedUntil = null; // rescheduling clears snooze (server parity)
-      if (task.status === "done" && !task.completedAt) { task.completedAt = new Date().toISOString(); task.progress = 100; }
-      if (task.status !== "done") task.completedAt = null;
+      afterStatusChange(task, prevStatus);
       save(); return done(card(task)) as T; }
-    if (method === "DELETE") { st.tasks = st.tasks.filter((x) => x.id !== task.id);
+    if (seg[2] === "topic" && method === "PUT" && !seg[3]) {
+      // {label,cost,material,supplier,dependsOnId} partial merge, or
+      // {topic: {...}|null}; a null body, {label:null} alone, or an
+      // all-null partial clears the whole meta (server parity;
+      // tombstone stamp travels). Validation runs first, so an unknown
+      // key still errors instead of clearing.
+      const cleared = () => { clearTopic(task); save();
+        return done({ ...card(task), topic: null, topicMeta: null }) as T; };
+      if (body === null) return cleared();
+      if (b && "topic" in b) {
+        if (b.topic === null) return cleared();
+        if (!b.topic || typeof b.topic !== "object" || Array.isArray(b.topic))
+          throw bad("topic must be an object like { label, cost, material, supplier, dependsOnId }, or null to clear.");
+        const patch = validateTopicPatch(b.topic as Body);
+        if (isTopicClearPatch(patch)) return cleared();
+        const topic = setTopic(task, patch);
+        save(); return done({ ...card(task), topic, topicMeta: topic }) as T;
+      }
+      const patch = validateTopicPatch(b);
+      if (isTopicClearPatch(patch)) return cleared();
+      const topic = setTopic(task, patch);
+      save(); return done({ ...card(task), topic, topicMeta: topic }) as T; }
+    if (seg[2] === "topic" && method === "DELETE" && !seg[3]) {
+      clearTopic(task); save(); return done({ ...card(task), ok: true, topic: null, topicMeta: null }) as T; }
+    if (method === "DELETE" && !seg[2]) { st.tasks = st.tasks.filter((x) => x.id !== task.id);
       addTombstone({ kind: "task", id: task.id, anchor: task.anchor ?? undefined });
       const token = uid("undo-"); st.trash.push({ kind: "task", path: task.title, payload: task, at: token }); save();
       return done({ title: task.title, removed: 1, undo: token }) as T; }
@@ -1484,14 +2254,15 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       const text = String(b?.text ?? "").trim().slice(0, 4000);
       if (!text) throw bad("Write what you found first, then mark it answered.");
       task.inquiryAnswer = text; task.inquiryAnsweredAt = new Date().toISOString();
-      task.status = "done"; task.progress = 100; task.completedAt = task.completedAt ?? new Date().toISOString();
-      task.updatedAt = new Date().toISOString(); save(); return done(card(task)) as T; }
+      const prevStatus = task.status; task.status = "done";
+      afterStatusChange(task, prevStatus); save(); return done(card(task)) as T; }
     if (seg[2] === "inquiry" && seg[3] === "to-task") {
       if (task.kind !== "inquiry") throw bad("That isn't an inquiry.");
       if (task.inquiryAnswer) task.remarks.push({ at: new Date().toISOString(), text: `Inquiry answer: ${task.inquiryAnswer}`, source: "system" });
-      task.kind = "task"; task.status = "ready"; task.completedAt = null; task.progress = 0;
+      const prevStatus = task.status;
+      task.kind = "task"; task.status = "ready"; task.progress = 0;
       task.tags = task.tags.filter((x) => x !== "inquiry");
-      task.updatedAt = new Date().toISOString(); save(); return done(card(task)) as T; }
+      afterStatusChange(task, prevStatus); save(); return done(card(task)) as T; }
     if (seg[2] === "inquiry" && seg[3] === "to-note") {
       if (task.kind !== "inquiry") throw bad("That isn't an inquiry.");
       const c = card(task);
@@ -1507,19 +2278,29 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       else { note = { id: uid("note-"), title: `Inquiry: ${task.title}`, path: notePath, content, updatedAt: new Date().toISOString() }; st.notes.push(note); }
       save(); return done({ task: card(task), path: notePath }) as T; }
     if (seg[2] === "actions") { const a = seg[3] ?? "";
+      const prevStatus = task.status;
       if (a === "done") { const wasDone = task.status === "done";
-        task.status = "done"; task.progress = 100; task.completedAt = task.completedAt ?? new Date().toISOString();
+        task.status = "done"; afterStatusChange(task, prevStatus);
         if (task.recurrence && !wasDone) { const next = task.recurrence.includes("week") && !task.recurrence.includes("weekday") ? 7 : task.recurrence.includes("month") ? 30 : 1;
-          const copy = { ...task, id: uid("task-"), anchor: "oc-" + uid().slice(0, 8), status: "ready" as const, progress: 0, completedAt: null, dueDate: addDays(task.dueDate ?? t, next), remarks: [] };
+          // The next occurrence starts clean: no follow-up, no topic
+          // (cost/dependency belong to the occurrence that just finished).
+          const copy = { ...task, id: uid("task-"), anchor: "oc-" + uid().slice(0, 8), status: "ready" as const, progress: 0, completedAt: null, dueDate: addDays(task.dueDate ?? t, next), remarks: [], followUp: null, followUpUpdatedAt: null, topic: null, topicUpdatedAt: null };
           st.tasks.push(copy); } }
-      else if (a === "reopen") { task.status = "ready"; task.completedAt = null; task.progress = 0; }
-      else if (a === "start") task.status = "in_progress";
-      else if (a.startsWith("p")) { task.progress = Number(a.slice(1)); task.status = "in_progress"; }
+      else if (a === "reopen") { task.status = "ready"; task.progress = 0; afterStatusChange(task, prevStatus); }
+      else if (a === "start") { task.status = "in_progress"; afterStatusChange(task, prevStatus); }
+      else if (a.startsWith("p")) { task.progress = Number(a.slice(1)); task.status = "in_progress"; afterStatusChange(task, prevStatus); }
       else if (a === "snooze1h") task.snoozedUntil = new Date(Date.now() + 3600000).toISOString();
       else if (a === "tomorrow") task.dueDate = addDays(t, 1);
       else if (a === "mute") task.snoozedUntil = addDays(t, 7) + "T00:00:00";
       task.updatedAt = new Date().toISOString(); save(); return done({ summary: `${task.title}: ${a}` }) as T; }
-    if (seg[2] === "remarks") { task.remarks.push({ at: new Date().toISOString(), text: String(b?.text ?? ""), source: "app" }); save(); return done({ ok: true }) as T; }
+    if (seg[2] === "remarks") { task.remarks.push({ at: new Date().toISOString(), text: String(b?.text ?? ""), source: "app" });
+      resetIntervalFollowUp(task); task.updatedAt = new Date().toISOString(); save(); return done({ ok: true }) as T; }
+    if (seg[2] === "follow-up" && seg[3] === "snooze" && method === "POST") {
+      const followUp = snoozeFollowUp(task, b); task.updatedAt = followUp.updatedAt; save(); return done({ followUp }) as T; }
+    if (seg[2] === "follow-up" && method === "PUT" && !seg[3]) {
+      const followUp = setFollowUp(task, b); task.updatedAt = followUp.updatedAt; save(); return done({ followUp }) as T; }
+    if (seg[2] === "follow-up" && method === "DELETE" && !seg[3]) {
+      clearFollowUp(task); task.updatedAt = task.followUpUpdatedAt!; save(); return done({ ok: true, followUp: null }) as T; }
     if (seg[2] === "subtasks" && seg[3] === "reorder") {
       const order = Array.isArray(b?.order) ? b.order.map(String) : [];
       const children = st.tasks.filter((x) => x.parentTaskId === task.id);
@@ -1541,14 +2322,15 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     if (seg[2] === "later") { const p = st.plans[task.id] ?? { startAt: null, sessionMinutes: 25, triggerText: null, firstStep: null, stopNote: null, snoozeCount: 0, parkedUntil: null, parkReason: null, updatedAt: "" };
       p.snoozeCount++; if (b?.choice === "reschedule" && b?.newStartAt) p.startAt = String(b.newStartAt);
       if (b?.choice === "park") p.parkedUntil = String(b?.reviewDate ?? addDays(t, 7));
-      if (b?.choice === "drop") task.status = "cancelled";
+      if (b?.choice === "drop") { const prevStatus = task.status; task.status = "cancelled"; afterStatusChange(task, prevStatus); }
       if (b?.sessionMinutes) p.sessionMinutes = Number(b.sessionMinutes);
       p.updatedAt = new Date().toISOString(); st.plans[task.id] = p;
       st.snoozeHistory.push({ taskId: task.id, reason: String(b?.reason ?? ""), choice: String(b?.choice ?? ""), newStartAt: (b?.newStartAt as string) ?? null, createdAt: new Date().toISOString() });
       save(); return done({ plan: { taskId: task.id, ...p, decisionDue: p.snoozeCount >= 3 }, decisionDue: p.snoozeCount >= 3 }) as T; }
     if (seg[2] === "start-now") { const minutes = Number(b?.minutes ?? st.plans[task.id]?.sessionMinutes ?? 25);
       const session = { id: uid("sess-"), title: task.title, minutes, endsAt: new Date(Date.now() + minutes * 60000).toISOString(), taskId: task.id };
-      st.focus.sessions.push(session); task.status = "in_progress"; save();
+      st.focus.sessions.push(session); const prevStatus = task.status; task.status = "in_progress";
+      afterStatusChange(task, prevStatus); save();
       return done({ firstStep: st.plans[task.id]?.firstStep ?? task.title, stopNote: st.plans[task.id]?.stopNote ?? null, session }) as T; }
     if (seg[2] === "ink") return inkSave(task.noteId, b, task);
   }
@@ -1566,7 +2348,8 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   /* projects / ideas / visits */
   const projView = (p: LocalProject): Project => { const all = st.tasks.filter((x) => x.projectId === p.id);
     const ts = all.filter((x) => x.kind !== "inquiry");
-    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, total: ts.length, done: ts.filter((x) => x.status === "done").length,
+    return { id: p.id, title: p.title, slug: p.slug, area: p.area ?? inferProjectArea(p.title, p.slug), workType: p.workType ?? null, quoteNo: p.quoteNo ?? null, people: (p.people ?? []).map((x) => ({ name: x.name, role: x.role ?? null })),
+      ...({ followUp: p.followUp ?? null } as Partial<Project>), total: ts.length, done: ts.filter((x) => x.status === "done").length,
       blocked: ts.filter((x) => x.status === "blocked").length, overdue: ts.filter((x) => open(x) && x.dueDate && x.dueDate < t).length,
       dueToday: ts.filter((x) => open(x) && x.dueDate === t).length,
       inquiryCount: all.filter((x) => x.kind === "inquiry" && open(x)).length,
@@ -1602,6 +2385,79 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
       st.tasks = st.tasks.map((x) => (x.projectId === p.id && x.kind !== "inquiry" && open(x) ? byId.get(order[next++]!)! : x));
       save(); return done({ order }) as T;
     }
+    if (seg[2] === "follow-up" && seg[3] === "snooze" && method === "POST") {
+      const followUp = snoozeFollowUp(p, b); save(); return done({ followUp }) as T; }
+    if (seg[2] === "follow-up" && method === "PUT" && !seg[3]) {
+      const followUp = setFollowUp(p, b); save(); return done({ followUp }) as T; }
+    if (seg[2] === "follow-up" && method === "DELETE" && !seg[3]) {
+      clearFollowUp(p); save(); return done({ ok: true, followUp: null }) as T; }
+    if (seg[2] === "template" && method === "POST" && !seg[3]) {
+      // Apply a topic template: {topics: [title | {title, label, cost,
+      // material, supplier, dependsOnId?, dependsOnTitle?}]}. Dedupe by
+      // normalized title against the project's existing tasks and within
+      // the template itself — re-applying a template creates nothing.
+      if (!Array.isArray(b?.topics) || !b.topics.length) throw bad("Add at least one topic to the template first.");
+      if (b.topics.length > 100) throw bad("That template has too many topics — keep it to 100 or fewer.");
+      interface TemplateTopic { title: string; patch: TopicPatch; dependsOnTitle: string | null }
+      const parsed: TemplateTopic[] = [];
+      for (const raw of b.topics as unknown[]) {
+        const item = typeof raw === "string" ? { title: raw }
+          : raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+        if (!item) throw bad("Each template topic must be a title or an object with a title.");
+        const title = optText(item.title ?? item.name, "title", 2000, false)?.replace(/\s+/g, " ");
+        if (!title) throw bad("Every template topic needs a title.");
+        const { title: _t, name: _n, dependsOnTitle, ...rest } = item;
+        parsed.push({ title, patch: validateTopicPatch(rest as Body, true),
+          dependsOnTitle: typeof dependsOnTitle === "string" && dependsOnTitle.trim() ? dependsOnTitle.trim() : null });
+      }
+      const normTitle = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+      const existing = new Map(st.tasks
+        .filter((x) => x.projectId === p.id && x.kind === "task" && !x.parentTaskId && x.status !== "cancelled")
+        .map((x) => [normTitle(x.title), x]));
+      // Validate everything before creating anything (no partial apply):
+      // dependency titles must resolve, ids must be in this project, and
+      // title-dependency chains must not loop.
+      const knownTitles = new Set([...existing.keys(), ...parsed.map((x) => normTitle(x.title))]);
+      for (const item of parsed) {
+        if (item.dependsOnTitle && !knownTitles.has(normTitle(item.dependsOnTitle)))
+          throw bad(`"${item.title}" depends on "${item.dependsOnTitle}", which isn't a topic in this project.`);
+        if (item.dependsOnTitle && normTitle(item.dependsOnTitle) === normTitle(item.title))
+          throw bad("A topic can't depend on itself.");
+        if (item.patch.dependsOnId) {
+          const dep = st.tasks.find((x) => x.id === item.patch.dependsOnId || x.anchor === item.patch.dependsOnId);
+          if (!dep || dep.projectId !== p.id)
+            throw bad("A topic can only depend on another topic in the same project.");
+        }
+      }
+      const depByTitle = new Map(parsed.filter((x) => x.dependsOnTitle)
+        .map((x) => [normTitle(x.title), normTitle(x.dependsOnTitle!)]));
+      for (const start of depByTitle.keys()) {
+        const seen = new Set<string>(); let cur: string | undefined = start;
+        while (cur && depByTitle.has(cur)) {
+          if (seen.has(cur)) throw bad("That template's dependencies make a loop — topics can't depend on each other in a circle.");
+          seen.add(cur); cur = depByTitle.get(cur);
+        }
+      }
+      const created: LocalTask[] = []; const skipped: string[] = [];
+      const pendingDeps: { task: LocalTask; dependsOnTitle: string }[] = [];
+      for (const item of parsed) {
+        if (existing.has(normTitle(item.title))) { skipped.push(item.title); continue; }
+        const task = createTask(item.title, p.slug);
+        // Every template topic carries topic metadata (label defaults
+        // from its status) even when the template gave no fields.
+        setTopic(task, { label: item.patch.label ?? "not_started", ...item.patch });
+        existing.set(normTitle(item.title), task);
+        created.push(task);
+        if (item.dependsOnTitle) pendingDeps.push({ task, dependsOnTitle: item.dependsOnTitle });
+      }
+      for (const { task, dependsOnTitle } of pendingDeps) {
+        const dep = existing.get(normTitle(dependsOnTitle));
+        if (!dep) throw bad(`"${task.title}" depends on "${dependsOnTitle}", which isn't a topic in this project.`);
+        setTopic(task, { dependsOnId: dep.id }); // validates same-project + no cycle
+      }
+      save();
+      return done({ created: created.map(card), skipped,
+        createdCount: created.length, skippedCount: skipped.length }) as T; }
     if (seg[2] === "area" && method === "PUT") {
       const area = parseProjectArea(b?.area);
       if (!area) throw bad("Pick Personal or Work for this project.");
@@ -1679,7 +2535,7 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     if (seg[2] === "updates" && method === "POST" && !seg[3]) {
       const v = validateUpdatePatch(b);
       const upd: ProjectUpdate = { id: uid("update-"), text: v.text, date: t, updatedAt: new Date().toISOString() };
-      (p.updates ??= []).push(upd); save(); return done(upd) as T; }
+      (p.updates ??= []).push(upd); resetIntervalFollowUp(p); save(); return done(upd) as T; }
     if (seg[2] === "updates" && seg[3]) { const upd = (p.updates ?? []).find((x) => x.id === seg[3]);
       if (!upd) throw new ApiError(404, { message: "Update not found." });
       if (method === "DELETE") { p.updates = p.updates.filter((x) => x.id !== upd.id);
@@ -1733,7 +2589,10 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
   if (path === "/habits" && method === "POST") { const template = (b?.template as HabitTemplate) ?? null;
     const def = template ? TEMPLATE_DEFAULTS[template] : null;
     const now = new Date().toISOString();
-    st.habits.push({ id: uid("habit-"), name: String(b?.name ?? def?.name ?? "Habit"), template, config: { ...(def?.config ?? {}), ...((b?.config as HabitConfig) ?? {}) }, days: {}, prayers: {}, qadaCleared: {}, createdAt: now, updatedAt: now, qadaUpdatedAt: null });
+    const habitConfig: HabitConfig = { ...(def?.config ?? {}), ...((b?.config as HabitConfig) ?? {}) };
+    const createArea = parseProjectArea(b?.area) ?? parseProjectArea(habitConfig.area);
+    if (createArea) habitConfig.area = createArea; else delete habitConfig.area;
+    st.habits.push({ id: uid("habit-"), name: String(b?.name ?? def?.name ?? "Habit"), template, config: habitConfig, days: {}, prayers: {}, qadaCleared: {}, createdAt: now, updatedAt: now, qadaUpdatedAt: null });
     save(); return done({ habits: st.habits.map(habitView) }) as T; }
   if (seg[0] === "habits" && seg[1]) { const h = st.habits.find((x) => x.id === seg[1]); if (!h) throw new ApiError(404, { message: "Habit not found." });
     if (seg[2] === "tick") { const target = h.config.dailyTarget ?? 1; h.days[t] = (h.days[t] ?? 0) >= target ? 0 : target; }
@@ -1746,7 +2605,12 @@ export async function localReq<T>(method: string, rawPath: string, body?: unknow
     else if (seg[2] === "qada") { const k = seg[3] === "clear" ? String(b?.prayer) as PrayerKey : seg[3] as PrayerKey;
       h.qadaCleared[k] = (h.qadaCleared[k] ?? 0) + 1; h.qadaUpdatedAt = new Date().toISOString(); }
     else if (method === "DELETE") { st.habits = st.habits.filter((x) => x.id !== h.id); addTombstone({ kind: "habit", id: h.id }); }
-    else if (method === "PUT") { if (b?.name) h.name = String(b.name); if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) };
+    else if (method === "PUT") { if (b?.name) h.name = String(b.name);
+      if (b?.config) h.config = { ...h.config, ...(b.config as HabitConfig) };
+      if (b && "area" in b) { const a = parseProjectArea(b.area);
+        if (a) h.config.area = a; else if (b.area === null) delete h.config.area; }
+      const keptArea = parseProjectArea(h.config.area);
+      if (keptArea) h.config.area = keptArea; else delete h.config.area;
       h.updatedAt = new Date().toISOString(); }
     save(); return done({ habits: st.habits.map(habitView) }) as T; }
   if (path === "/health") return done({ health: { days: st.health, lastSync: st.health.map((d) => d.updatedAt).sort().pop() ?? null } }) as T;

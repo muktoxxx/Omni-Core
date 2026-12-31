@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { ProjectArea } from "../tasks/area.js";
+import type { FollowUp } from "../tasks/followup.js";
+import type { TopicMeta } from "../tasks/topic.js";
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
 
@@ -27,6 +29,8 @@ export const projects = sqliteTable("projects", {
   workType: text("work_type"),
   quoteNo: text("quote_no"),
   workInfoUpdatedAt: text("work_info_updated_at"),
+  /** Follow-up JSON (migration 0021); null = none. DB-only, like remarks. */
+  followUp: text("follow_up", { mode: "json" }).$type<FollowUp | null>(),
   /** Manual position in the projects list; null = never reordered. */
   sortOrder: integer("sort_order"),
   createdAt: text("created_at").notNull().default(now),
@@ -104,6 +108,10 @@ export const tasks = sqliteTable(
     tags: text("tags", { mode: "json" }).$type<string[]>().notNull().default([]),
     rolloverCount: integer("rollover_cnt").notNull().default(0),
     remarks: text("remarks", { mode: "json" }).$type<Remark[]>().notNull().default([]),
+    /** Follow-up JSON (migration 0021); null = none. DB-only, like remarks. */
+    followUp: text("follow_up", { mode: "json" }).$type<FollowUp | null>(),
+    /** Topic meta JSON (migration 0022); null = none. DB-only, like remarks. */
+    topicMeta: text("topic_meta", { mode: "json" }).$type<TopicMeta | null>(),
     pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
     /** 0–100, set via "Partial" actions. Subtask completion is computed separately. */
     progress: integer("progress").notNull().default(0),

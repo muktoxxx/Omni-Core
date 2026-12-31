@@ -141,3 +141,7 @@ Sia note: the hosted sia.storage app exposes no public S3 endpoint.
 Run the self-hosted **s3d** S3 gateway against your Sia account and use
 its endpoint (usually LAN — allowed with a warning; cloud-metadata
 addresses are always blocked, redirects refused).
+
+
+## 0.9.26 additions
+Work window settings (`workWindowEnabled`, `workStart`, `workEnd`, `workDays`, `workTodayOff`) drive Today/habits/reminders; prayer and urgent/pinned bypass. Follow-ups: `PUT|DELETE /api/tasks/:id/follow-up`, `POST …/snooze`, same under `/api/projects/:slug/`. Topics: `PUT /api/tasks/:id/topic`, `POST /api/projects/:slug/template`, `GET /api/dashboard/work` (read-token gated; cost/supplier scrubbed). Quotation: `GET|PUT|DELETE /api/quotation/settings` (password write-only, encrypted, never exported), `POST /api/quotation/open {quoteNo}` returns the quote URL; read-token gated. Project search: Projects screen search bar filters Work/Personal by name/work type/quote number/person; `GET /api/search?q=` returns `projects` (exact quote number first, dash optional) alongside separate `tasks` and `notes`; Telegram `/search` shows a Projects section too.

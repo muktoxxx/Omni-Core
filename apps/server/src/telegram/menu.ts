@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { aiFeatures } from "../ai.js";
 import type { AppContext } from "../context.js";
 import { esc, formatProject, formatTaskCreated, formatTasksCreated, formatToday, getMiniAppUrl, HELP, reminderKeyboard, shortDate } from "./format.js";
+import { filterTodayView, followUpLines, windowState } from "../windows.js";
 
 /**
  * The button-driven side of the bot: a persistent keyboard, a menu, a step-by-step "new task"
@@ -112,9 +113,10 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
 
   // ---------- menu ----------
   const menuView = () => {
-    const v = todayView(db, tz);
+    const v = filterTodayView(app, todayView(db, tz));
     const open = new Set([...v.overdue, ...v.dueToday, ...v.pinned].map((t) => t.id)).size;
-    const status = [`${open} open`, v.overdue.length ? `⚠️ ${v.overdue.length} overdue` : "", v.completed.length ? `✅ ${v.completed.length} done` : ""].filter(Boolean).join(" · ");
+    const fu = followUpLines(app).length;
+    const status = [`${open} open`, v.overdue.length ? `⚠️ ${v.overdue.length} overdue` : "", fu ? `🔁 ${fu} follow-up${fu === 1 ? "" : "s"} due` : "", v.completed.length ? `✅ ${v.completed.length} done` : ""].filter(Boolean).join(" · ");
     const kb = new InlineKeyboard()
       .text("📋 Today", "m:today").text("➕ New task", "m:new").row()
       .text("📁 Projects", "m:proj").text("🔍 Search", "m:search").row();
@@ -143,7 +145,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
   };
 
   const todayScreen = (ctx: Context) => {
-    const { text, keyboard } = formatToday(todayView(db, tz));
+    const { text, keyboard } = formatToday(filterTodayView(app, todayView(db, tz)), followUpLines(app));
     return show(ctx, text, keyboard);
   };
 
@@ -304,7 +306,9 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
   // ---------- projects ----------
   const projectList = () => {
     // Work projects first, then Personal (same grouping as the app).
+    const { area } = windowState(app);
     const all = db.select().from(projects).orderBy(asc(projects.title)).all()
+      .filter((p) => !area || p.area === area)
       .sort((a, b) => (a.area === "personal" ? 1 : 0) - (b.area === "personal" ? 1 : 0) || a.title.localeCompare(b.title));
     const counts = new Map(
       (db.$client.prepare("SELECT project_id AS id, sum(status = 'done') AS done, sum(status != 'cancelled') AS total FROM tasks WHERE project_id IS NOT NULL GROUP BY project_id").all() as { id: string; done: number; total: number }[]).map((r) => [r.id, r]),
@@ -315,7 +319,7 @@ export function installMenus(bot: Bot, app: AppContext, deps: MenuDeps) {
       kb.text(`${p.area === "personal" ? "🏠" : "💼"} ${clip(p.title, 28)}${c?.total ? `  ${c.done}/${c.total}` : ""}`, `pj:${p.id}`).row();
     }
     kb.text("➕ New project", "pj:new").text("⬅️ Menu", "m:menu");
-    const text = all.length ? `📁 <b>Projects</b> (${all.length})\nTap one to see its tasks.` : "📁 <b>No projects yet</b>\nCreate one, then add tasks to it.";
+    const text = all.length ? `📁 <b>Projects</b> (${all.length})${area ? ` · ${area === "work" ? "💼 work" : "🏠 personal"} time` : ""}\nTap one to see its tasks.` : "📁 <b>No projects yet</b>\nCreate one, then add tasks to it.";
     return { text, kb };
   };
   const projectScreen = (projectId: string) => {

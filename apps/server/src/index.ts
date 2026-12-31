@@ -17,6 +17,7 @@ import { dueCheckins, dueStartPrompts, markCheckinPrompted, markPrompted } from 
 import { watchQuickTunnel } from "./quicktunnel.js";
 import { browserAlertsEnabled, CompositeNotifier, ensureVapidKeys, sendWebPush } from "./notify.js";
 import { duePrayerReminders } from "./habits.js";
+import { filterVisible, followUpLines } from "./windows.js";
 import { applyPendingRestore } from "./s3-backup.js";
 import { runDueDriveBackups } from "./drive-backup.js";
 
@@ -73,7 +74,12 @@ async function main() {
   hooks.digest = async () => {
     const d = await runDigest(ctx, "standup");
     const n = telegramNotifier;
-    if (n) await n.sendDigest(ctx.db, config.TIMEZONE, d.empty ? undefined : d.text);
+    if (n) {
+      await n.sendDigest(ctx.db, config.TIMEZONE, d.empty ? undefined : d.text, {
+        filter: (t) => filterVisible(ctx, [t]).length > 0,
+        followUpLines: followUpLines(ctx),
+      });
+    }
   };
   hooks.retro = async () => {
     const d = await runDigest(ctx, "retro");

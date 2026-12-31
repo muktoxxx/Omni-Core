@@ -4,7 +4,7 @@
  * browsers/PWA. Telegram nagging stays the aggressive channel; these are the polite ones
  * and share the same quiet-hours + pause settings, so they never fight each other.
  */
-import { addDays, listTasks, localTimeHHMM, todayInTz, zonedToInstant, type Notifier, type ReminderPayload, type SentRef } from "@omnicore/core";
+import { addDays, areaVisible, followUpDueAt, listTasks, localTimeHHMM, nextWindowOpen, parseFollowUp, todayInTz, zonedToInstant, type Notifier, type ReminderPayload, type SentRef } from "@omnicore/core";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as webpush from "web-push";
@@ -12,6 +12,7 @@ import type { Config } from "./config.js";
 import type { AppContext } from "./context.js";
 import type { DuePrompt } from "./antipro.js";
 import { prayerScheduleEntries } from "./habits.js";
+import { dueFollowUps, projectAreas, taskArea, taskVisible } from "./windows.js";
 
 /**
  * VAPID keys: .env wins when both are set; otherwise a pair is generated once
@@ -94,7 +95,11 @@ function openDated(ctx: AppContext) {
 export function notificationCenter(ctx: AppContext) {
   const today = todayInTz(ctx.config.TIMEZONE);
   const soon = addDays(today, 7);
-  const rows = openDated(ctx);
+  const now = new Date();
+  const areas = projectAreas(ctx);
+  const win = ctx.settings.workWindow(now);
+  // Held-area tasks wait for their window (p1/pinned break through).
+  const rows = openDated(ctx).filter((t) => taskVisible(ctx, t, areas, now, win));
   const card = (t: (typeof rows)[number]) => ({
     id: t.id, title: t.title, dueDate: t.dueDate, dueTime: t.dueTime, priority: t.priority,
     tags: t.tags, rolloverCount: t.rolloverCount,
@@ -108,6 +113,13 @@ export function notificationCenter(ctx: AppContext) {
   return {
     prefs: notifyPrefs(ctx),
     quietNow: inQuietHours(ctx.settings.get("quietHours"), ctx.config.TIMEZONE),
+    followUps: (() => {
+      const due = dueFollowUps(ctx, now);
+      return [
+        ...due.tasks.map(({ task, projectTitle, followUp }) => ({ kind: "task" as const, id: task.id, title: task.title, projectTitle, followUp })),
+        ...due.projects.map((p) => ({ kind: "project" as const, id: p.slug, title: p.title, projectTitle: null, followUp: p.followUp })),
+      ];
+    })(),
     overdue: rows.filter((t) => t.dueDate! < today).map(card),
     dueToday: rows.filter((t) => t.dueDate === today).map(card),
     upcoming: rows.filter((t) => t.dueDate! > today && t.dueDate! <= soon).slice(0, 30).map(card),
@@ -127,9 +139,14 @@ export function notificationSchedule(ctx: AppContext) {
   const today = todayInTz(ctx.config.TIMEZONE);
   const horizon = addDays(today, 14);
   const out: {
-    id: number; kind: "task" | "prayer" | "unmarked"; taskId?: string; habitId?: string;
-    prayer?: string; date?: string; title: string; body: string; at: string; url: string; silent?: boolean;
+    id: number; kind: "task" | "prayer" | "unmarked" | "followup"; taskId?: string; habitId?: string;
+    prayer?: string; date?: string; projectSlug?: string; title: string; body: string; at: string; url: string; silent?: boolean;
   }[] = [];
+  const areas = projectAreas(ctx);
+  const win = ctx.settings.workWindow();
+  /** Held-area alert → shift to when its window opens (null = never; drop it). */
+  const shift = (at: Date, area: "work" | "personal", bypass: { priority?: number; pinned?: boolean }): Date | null =>
+    areaVisible(win, area, at, ctx.config.TIMEZONE, bypass) ? at : nextWindowOpen(win, area, at, ctx.config.TIMEZONE);
   const idFor = (taskId: string, slot: number) => {
     let h = 0;
     for (const c of taskId) h = (h * 31 + c.charCodeAt(0)) % 1_000_000_000;
@@ -139,12 +156,41 @@ export function notificationSchedule(ctx: AppContext) {
     if (t.dueDate! > horizon) continue;
     const due = zonedToInstant(t.dueDate!, t.dueTime ?? ctx.config.NAG_DEFAULT_DUE_TIME, ctx.config.TIMEZONE);
     const lead = new Date(due.getTime() - prefs.leadMinutes * 60_000);
-    if (lead.getTime() > Date.now()) {
-      out.push({ id: idFor(t.id, 0), kind: "task", taskId: t.id, title: `In ${prefs.leadMinutes} min: ${t.title}`, body: `Due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}`, at: lead.toISOString(), url: `/task/${t.id}` });
+    const area = taskArea(t, areas);
+    const bypass = { priority: t.priority, pinned: t.pinned };
+    const dueAt = shift(due, area, bypass);
+    const leadAt = shift(lead, area, bypass);
+    // A lead alert shifted to/after the due alert would double-fire; keep the due one.
+    if (leadAt && leadAt.getTime() > Date.now() && (!dueAt || leadAt.getTime() < dueAt.getTime())) {
+      out.push({ id: idFor(t.id, 0), kind: "task", taskId: t.id, title: `In ${prefs.leadMinutes} min: ${t.title}`, body: `Due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}`, at: leadAt.toISOString(), url: `/task/${t.id}` });
     }
-    if (due.getTime() > Date.now()) {
-      out.push({ id: idFor(t.id, 1), kind: "task", taskId: t.id, title: `Due now: ${t.title}`, body: "Tap to open, snooze, or mark done.", at: due.toISOString(), url: `/task/${t.id}` });
+    if (dueAt && dueAt.getTime() > Date.now()) {
+      out.push({ id: idFor(t.id, 1), kind: "task", taskId: t.id, title: `Due now: ${t.title}`, body: "Tap to open, snooze, or mark done.", at: dueAt.toISOString(), url: `/task/${t.id}` });
     }
+  }
+  // Follow-up alerts (task + project): at the due instant, shifted out of
+  // the held area; already-due ones fire shortly after the next sync.
+  const horizonAt = zonedToInstant(horizon, "23:59", ctx.config.TIMEZONE).getTime();
+  const followUpAt = (dueAt: Date, area: "work" | "personal", bypass: { priority?: number; pinned?: boolean }): Date | null => {
+    const base = dueAt.getTime() > Date.now() ? dueAt : new Date(Date.now() + 60_000);
+    if (base.getTime() > horizonAt) return null;
+    return shift(base, area, bypass);
+  };
+  for (const t of listTasks(ctx.db, { limit: 2000 })) {
+    const f = parseFollowUp(t.followUp);
+    if (!f || t.parentTaskId || !["backlog", "ready", "in_progress", "blocked"].includes(t.status)) continue;
+    const dueAt = followUpDueAt(f, t.remarks.at(-1)?.at);
+    if (!dueAt) continue;
+    const at = followUpAt(dueAt, taskArea(t, areas), { priority: t.priority, pinned: t.pinned });
+    if (at) out.push({ id: idFor(t.id, 4), kind: "followup", taskId: t.id, title: `Follow-up: ${t.title}`, body: "No update for a while — check in, snooze, or clear the follow-up.", at: at.toISOString(), url: `/task/${t.id}` });
+  }
+  for (const p of areas.values()) {
+    const f = parseFollowUp(p.followUp);
+    if (!f) continue;
+    const dueAt = followUpDueAt(f, null);
+    if (!dueAt) continue;
+    const at = followUpAt(dueAt, p.area, {});
+    if (at) out.push({ id: idFor(`project:${p.slug}`, 5), kind: "followup", projectSlug: p.slug, title: `Follow-up: ${p.title}`, body: "No project update for a while — add one, snooze, or clear the follow-up.", at: at.toISOString(), url: `/projects/${p.slug}` });
   }
   // Prayer reminders (per-prayer toggles honoured in habits.ts) ride the same
   // schedule; silent ones are flagged so the phone can post them quietly.
@@ -236,6 +282,7 @@ type PushSender = typeof sendWebPush;
 interface TelegramLike extends Notifier {
   sendStartPrompt(p: DuePrompt): Promise<void>;
   sendCheckin(s: { id: string; title: string; minutes: number }): Promise<void>;
+  sendText?(html: string): Promise<void>;
 }
 
 /**
@@ -263,10 +310,21 @@ export class CompositeNotifier implements Notifier {
 
   async sendReminder(p: ReminderPayload): Promise<SentRef[]> {
     const refs: SentRef[] = this.telegram ? await this.telegram.sendReminder(p) : [];
-    const due = p.task.dueDate ? `Due ${p.task.dueDate}${p.task.dueTime ? ` ${p.task.dueTime}` : ""}. Tap to open.` : "Tap to open.";
-    const sent = await this.browser(`Reminder: ${p.task.title}`, due, `/task/${p.task.id}`, p.task.id);
+    const due = p.kind === "followup"
+      ? "Follow-up due — no update for a while. Tap to open."
+      : p.task.dueDate ? `Due ${p.task.dueDate}${p.task.dueTime ? ` ${p.task.dueTime}` : ""}. Tap to open.` : "Tap to open.";
+    const sent = await this.browser(`${p.kind === "followup" ? "Follow-up" : "Reminder"}: ${p.task.title}`, due, `/task/${p.task.id}`, p.task.id);
     if (sent > 0) refs.push({ chatId: "web-push", messageId: 0, channel: "web-push" });
     return refs;
+  }
+
+  /** Plain text (project follow-ups, window-switch digest): Telegram + browser. */
+  async sendText(html: string): Promise<void> {
+    let delivered = false;
+    if (this.telegram?.sendText) { await this.telegram.sendText(html); delivered = true; }
+    const plain = html.replace(/<[^>]+>/g, "");
+    const sent = await this.browser("OmniCore", plain, "/");
+    if (!delivered && sent === 0) throw new Error("no channel delivered the message");
   }
 
   /** Returns true when at least one channel delivered (caller marks prompted). */

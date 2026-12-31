@@ -12,6 +12,9 @@ import { useBack, usePlatform, usePrimary, useTo } from "./platform";
 import { Button, Card, Confirm, DateField, DraggableList, Explain, hint, TaskCheck, TimeField, useToast } from "./ui";
 import { PRIORITY, STATUS } from "./words";
 import { LaterSheet, PlanCard } from "./AntiPro";
+import { FollowUpControls, TopicEditSheet, TopicMetaLine } from "./screens";
+import { isFollowUpDue, nextWindowOpen, taskArea, workWindowOf } from "../lib/windows";
+import { topicMetaParts, topicOf } from "../lib/topic";
 const InkEditor = lazy(() => import("../web/InkEditor").then((m) => ({ default: m.InkEditor })));
 
 /** One task: everything about it, and every action, in plain words. Same screen on web and in Telegram. */
@@ -35,6 +38,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
   const { tg } = usePlatform();
   const today = useQuery({ queryKey: ["today"], queryFn: api.today });
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60_000 });
+  const prefs = useQuery({ queryKey: ["prefs"], queryFn: api.prefs, staleTime: 60_000 });
   const [title, setTitle] = useState(t.title);
   const [update, setUpdate] = useState("");
   const [step, setStep] = useState("");
@@ -43,6 +47,12 @@ function TaskBody({ t }: { t: TaskDetail }) {
   const [answer, setAnswer] = useState(t.inquiryAnswer ?? "");
   const peopleQ = useQuery({ queryKey: ["people", t.projectSlug], queryFn: () => api.people(t.projectSlug!), enabled: t.kind === "inquiry" && !!t.projectSlug });
   const people = peopleQ.data?.people ?? [];
+  const [editingTopic, setEditingTopic] = useState(false);
+  // Sibling topics for the depends-on select (and its title lookup).
+  const projectQ = useQuery({ queryKey: ["project", t.projectSlug], queryFn: () => api.project(t.projectSlug!), enabled: !!t.projectSlug });
+  const siblings = projectQ.data
+    ? [...projectQ.data.openTasks, ...(projectQ.data.inquiries ?? []), ...projectQ.data.doneTasks]
+    : [t];
   useEffect(() => setTitle(t.title), [t.title]);
   const open = t.status !== "done" && t.status !== "cancelled";
   const pct = progressOf(t);
@@ -110,6 +120,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
               {t.priority < 4 && <><span>·</span><span style={{ color: t.priority === 1 ? "var(--tg-danger)" : "var(--tg-warn)", fontWeight: 600 }}>{PRIORITY[t.priority]!.word}</span></>}
               {t.recurrence && <><span>·</span><span>🔁 {t.recurrence}</span></>}
               {t.rolloverCount > 0 && <><span>·</span><span style={{ color: "var(--tg-warn)" }}>moved from yesterday {t.rolloverCount === 1 ? "once" : `${t.rolloverCount} times`}</span></>}
+              {isFollowUpDue(t.followUp) && <span className="rounded-full px-2 py-0.5 text-[11.5px] font-bold" style={{ background: "var(--tg-block-bg)", color: "var(--tg-danger)" }}>Follow-up due</span>}
             </div>
           </div>
         </div>
@@ -151,6 +162,56 @@ function TaskBody({ t }: { t: TaskDetail }) {
           </div>
         </div>
       </Card>
+
+      {/* Follow-up: chase me if no update lands in time */}
+      <section aria-label="Follow-up" className="flex flex-col gap-2">
+        <h2 className="m-0 flex items-center gap-2 px-1.5 font-display text-[14.5px] font-bold" style={{ color: "var(--tg-fg-2)" }}>
+          Follow-up
+          <Explain text="Set a follow-up and this task comes back to Needs you now when the time passes with no update. Adding an update below resets the clock. Snooze pushes the follow-up without clearing it." />
+        </h2>
+        <Card>
+          <div className="flex flex-col gap-2.5 px-4 py-3.5">
+            <FollowUpControls followUp={t.followUp}
+              onSet={async (body) => { await run(() => api.setTaskFollowUp(t.id, body), "Follow-up set"); }}
+              onClear={async () => { await run(() => api.clearTaskFollowUp(t.id), "Follow-up cleared"); }}
+              onSnooze={async (days) => { await run(() => api.snoozeTaskFollowUp(t.id, days), "Follow-up snoozed"); }} />
+            {workWindowOf(prefs.data).enabled && (() => {
+              const at = nextWindowOpen(prefs.data, new Date(), taskArea(t));
+              return at ? (
+                <button type="button" className="self-start rounded-full px-3 py-2 text-[13px] font-semibold" style={soft}
+                  onClick={() => void run(() => api.patch(t.id, { snoozedUntil: at.toISOString() }),
+                    `Snoozed until the ${taskArea(t)} window opens (${at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })})`)}>
+                  Snooze to next {taskArea(t)} window · {at.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
+                </button>
+              ) : null;
+            })()}
+          </div>
+        </Card>
+      </section>
+
+      {/* Topic meta: label / cost / material / supplier / depends-on */}
+      <section aria-label="Topic" className="flex flex-col gap-2">
+        <h2 className="m-0 flex items-center gap-2 px-1.5 font-display text-[14.5px] font-bold" style={{ color: "var(--tg-fg-2)" }}>
+          Topic
+          <Explain text="Work details for this topic: a status label (Not started, Waiting client, Blocked…), its cost, material and supplier, and which other topic it depends on. Waiting client sets a follow-up in 3 days automatically; Done adds a log entry automatically." />
+        </h2>
+        <Card>
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              {topicMetaParts(topicOf(t), siblings).length > 0 ? (
+                <TopicMetaLine t={t} siblings={siblings} />
+              ) : (
+                <span className="text-[14px] leading-snug" style={hint}>No label, cost, material, supplier or dependency yet.</span>
+              )}
+            </span>
+            <button type="button" onClick={() => setEditingTopic(true)}
+              className="inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full px-4 text-[14px] font-medium" style={soft}>
+              {topicOf(t) ? "Edit topic" : "Add topic details"}
+            </button>
+          </div>
+        </Card>
+        {editingTopic && <TopicEditSheet t={t} siblings={siblings} onClose={() => setEditingTopic(false)} />}
+      </section>
 
       {/* Inquiry: who/where, answer record, convert */}
       <section aria-label="Inquiry" className="flex flex-col gap-2">
@@ -266,6 +327,7 @@ function TaskBody({ t }: { t: TaskDetail }) {
             <input id="update" value={update} onChange={(e) => setUpdate(e.target.value)} placeholder={t.remarks.length ? "Add another update" : "What's happening? e.g. waiting for parts"} className="h-10 flex-1 bg-transparent text-[15.5px] outline-none" />
             <Button tone="accent" type="submit" disabled={!update.trim()} className="min-h-9 px-3 text-[14px]">Save</Button>
           </form>
+          {t.followUp && <p className="m-0 px-4 pb-3 text-[12.5px]" style={hint}>Saving an update resets an interval follow-up's clock (a date follow-up stays on its date).</p>}
         </Card>
       </section>
 

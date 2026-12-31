@@ -15,7 +15,59 @@ export interface InquiryFields {
   inquiryLocationUrl?: string | null;
   inquiryAnswer?: string | null;
 }
+export interface FollowUp {
+  intervalDays: number | null;
+  date: string | null;
+  nextAt: string | null;
+  lastUpdateAt: string | null;
+  snoozedUntil: string | null;
+  updatedAt: string;
+}
+export interface WorkWindow { enabled: boolean; start: string; end: string; days: string[]; todayOff: boolean }
+
+/** Per-topic work meta (v0.9.26): status label, cost/material/supplier and a
+ *  dependency on another topic in the same project. */
+export type TopicLabel = "not_started" | "in_progress" | "waiting_client" | "waiting_material" | "blocked" | "done";
+export interface TopicMeta {
+  label: TopicLabel | null;
+  cost: number | null;
+  material: string | null;
+  supplier: string | null;
+  dependsOnId: string | null;
+  updatedAt: string;
+}
+/** What api.setTopic accepts: any subset; null clears a field. */
+export type TopicPatch = Partial<Omit<TopicMeta, "updatedAt">>;
+
+export interface WorkDashboardProject {
+  id: string; title: string; slug: string;
+  workType: string | null; quoteNo: string | null;
+  total: number; open: number; done: number; overdue: number;
+  waitingClient: number; waitingMaterial: number; waiting: number; blocked: number;
+  labels: Record<TopicLabel, number>;
+  /** Open work with no activity for 7+ days. */
+  stale: boolean;
+  lastActivity: string | null;
+  followupsDue: number;
+  costTotal: number;
+}
+export interface WorkDashboard {
+  date: string;
+  generatedAt?: string;
+  projects: WorkDashboardProject[];
+  totals: {
+    projects: number; open: number; done: number; overdue: number;
+    waitingClient: number; waitingMaterial: number; waiting: number;
+    blocked: number; stale: number; followupsDue: number; costTotal: number;
+  };
+}
+
 export interface TaskCard extends Required<Omit<InquiryFields, "kind">> {
+  followUp: FollowUp | null;
+  /** Topic meta (server card field). Optional only so older payloads type-check. */
+  topicMeta?: TopicMeta | null;
+  /** @deprecated Standalone alias for topicMeta; read via lib/topic topicOf(). */
+  topic?: TopicMeta | null;
   id: string;
   title: string;
   kind: TaskKind;
@@ -63,11 +115,33 @@ export interface TodayBoard {
 }
 
 export type ProjectArea = "work" | "personal";
-export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
+export interface Project { id: string; title: string; slug: string; area: ProjectArea; locationLabel?: string | null; locationUrl?: string | null; workType?: string | null; quoteNo?: string | null; /** Names/roles only (no phones) — powers the Projects search bar. */ people?: { name: string; role: string | null }[]; total: number; done: number; blocked: number; overdue: number; dueToday: number; inquiryCount?: number; percent: number }
 export interface ProjectPerson { id: string; name: string; role: string | null; phone: string | null; /** Last explicit edit (standalone snapshot merge stamp); absent on legacy/server records. */ updatedAt?: string | null }
 export interface ProjectLocation { label: string | null; url: string | null }
 export interface ProjectWorkInfo { workType: string | null; quoteNo: string | null }
-export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[]; location?: ProjectLocation; workInfo?: ProjectWorkInfo }
+
+/** Quotation site sign-in (Settings → Quotation). The password is write-only:
+ *  it is sent on save and never returned — `hasPassword` is all the UI sees. */
+export interface QuotationSettings {
+  url: string;
+  username: string;
+  configured: boolean;
+  hasPassword: boolean;
+}
+/** PUT /quotation/settings body. Omit `password` to keep the saved one. */
+export interface QuotationSettingsInput {
+  url: string;
+  username: string;
+  password?: string;
+}
+/** POST /quotation/open result: where to open, and whether the server could
+ *  sign in first (`detail` explains when it could not). */
+export interface QuotationOpenResult {
+  url: string;
+  authenticated: boolean;
+  detail?: string | null;
+}
+export interface ProjectDetail extends Project { openTasks: TaskCard[]; doneTasks: TaskCard[]; inquiries?: TaskCard[]; people?: ProjectPerson[]; location?: ProjectLocation; workInfo?: ProjectWorkInfo; followUp: FollowUp | null }
 export interface InquiryGroup { projectTitle: string | null; projectSlug: string | null; projectArea?: ProjectArea | null; open: TaskCard[]; answered: TaskCard[] }
 export interface Inquiries { groups: InquiryGroup[]; counts: { open: number; answered: number } }
 export interface ProjectIdea { id: string; text: string; topic: string | null; pinned: boolean; created: string | null }
@@ -123,6 +197,7 @@ export interface Prefs {
   weekStart: "sat" | "sun" | "mon";
   timeFormat: "24h" | "12h";
   pausedUntil: string | null;
+  workWindow: WorkWindow;
 }
 export interface SettingItem {
   key: string;
@@ -181,6 +256,7 @@ export interface NotificationCenter {
 export type HabitTemplate = "prayer" | "reading" | "exercise" | "language" | "quran" | "water" | "sleep" | "coding";
 export type PrayerKey = "fajr" | "dhuhr" | "asr" | "maghrib" | "isha";
 export interface HabitConfig {
+  area?: ProjectArea;
   unit?: string; dailyTarget?: number;
   bookName?: string; totalPages?: number; exerciseType?: string; language?: string;
   quranUnit?: "pages" | "ayahs" | "minutes"; bedtime?: string;
@@ -199,6 +275,7 @@ export interface PrayerState {
 }
 export interface Habit {
   id: string; name: string; doneToday: boolean; streak: number; totalDays: number;
+  area?: ProjectArea;
   last7: { date: string; done: boolean; value?: number }[];
   template?: HabitTemplate | null; config?: HabitConfig; unit?: string | null;
   dailyTarget?: number; todayValue?: number; totalValue?: number; progressPct?: number | null;
@@ -226,3 +303,6 @@ export interface TomorrowPreview {
   dueTomorrow: { id: string; title: string; dueTime: string | null }[];
   shield: ShieldStatus; scrollBalance: number;
 }
+
+/** One project hit from global search (GET /search). */
+export interface ProjectSearchHit { id: string; title: string; slug: string; area: ProjectArea; workType: string | null; quoteNo: string | null; people: { name: string; role: string | null }[]; matched: string | null }
