@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, HelpCircle as InquiryIcon, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
+import { Bell, Briefcase, CalendarDays, ChevronLeft, Flame, FolderOpen, HelpCircle, HelpCircle as InquiryIcon, LayoutGrid, ListChecks, LogOut, Mic, MoonStar, MoreHorizontal, Network, NotebookPen, Plus, Search, Settings as SettingsIcon, Sun, Target } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { api, ApiError, flushOfflineQueue, queuedItems, refreshAll } from "../lib/api";
@@ -10,7 +10,7 @@ import { clearNativeConnection, consumeLaunch, isNative, listenNativeBack, liste
 import { autoSyncVault } from "./vaultSync";
 import { HelpScreen, Welcome } from "./HelpScreen";
 import { usePlatform, usePrefsTheme, usePrimary, useBack, useTo } from "./platform";
-import { MORE_GROUPS, MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen } from "./screens";
+import { MORE_GROUPS, MoreScreen, ProjectScreen, ProjectsScreen, TodayScreen, UpcomingScreen, WorkDashboardScreen } from "./screens";
 import { TaskScreen } from "./TaskScreen";
 import { InquiryScreen } from "./InquiryScreen";
 import { hint, Logo, Sheet, ToastHost } from "./ui";
@@ -48,6 +48,7 @@ function Tabs({ items }: { items: [string, string][] }) {
 }
 const TodayTabs = () => <Tabs items={[["/", "Today"], ["/upcoming", "Upcoming"], ["/agenda", "Agenda"], ["/triage", "Triage"], ["/review", "Review"]]} />;
 const NotesTabs = () => <Tabs items={[["/notes", "Notes"], ["/board", "Board"], ["/map", "Map"]]} />;
+const ProjectsTabs = () => <Tabs items={[["/projects", "Projects"], ["/dashboard", "Work dashboard"]]} />;
 
 function ScreenFallback() {
   return (
@@ -146,7 +147,8 @@ export function AppFrame({ onSignOut }: { onSignOut?: () => void }) {
       <Route index element={<><TodayTabs /><TodayScreen /></>} />
       <Route path="today" element={<Navigate to={to("/")} replace />} />
       <Route path="upcoming" element={<><TodayTabs /><UpcomingScreen /></>} />
-      <Route path="projects" element={<ProjectsScreen />} />
+      <Route path="projects" element={<><ProjectsTabs /><ProjectsScreen /></>} />
+      <Route path="dashboard" element={<><ProjectsTabs /><WorkDashboardScreen /></>} />
       <Route path="project/:slug" element={<ProjectScreen />} />
       <Route path="task/:id" element={<TaskScreen />} />
       <Route path="more" element={<MoreScreen />} />
@@ -275,7 +277,7 @@ function BottomNav({ onAdd, onMore }: { onAdd: () => void; onMore: () => void })
   const loc = useLocation();
   const keyboard = useKeyboardOpen();
   const path = loc.pathname.slice(base.length) || "/";
-  const active = ["/", "/upcoming", "/agenda", "/triage", "/review"].includes(path) ? "/" : path.startsWith("/project") ? "/projects" : path.startsWith("/notes") || path === "/board" || path === "/map" ? "/notes" : "/more";
+  const active = ["/", "/upcoming", "/agenda", "/triage", "/review"].includes(path) ? "/" : path.startsWith("/project") || path === "/dashboard" ? "/projects" : path.startsWith("/notes") || path === "/board" || path === "/map" ? "/notes" : "/more";
   const item = (dest: string, label: string, Icon: typeof Sun) => {
     const on = active === dest;
     return (
@@ -367,7 +369,7 @@ function Sidebar({ onSearch, onAdd, onSignOut }: { onSearch: () => void; onAdd: 
       </button>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2 pr-0.5">
         {([
-          ["Main", [["/", "Today", Sun, n], ["/projects", "Projects", FolderOpen], ["/notes", "Notes", NotebookPen]]],
+          ["Main", [["/", "Today", Sun, n], ["/projects", "Projects", FolderOpen], ["/dashboard", "Work dashboard", Briefcase], ["/notes", "Notes", NotebookPen]]],
           ["More", [["/inquiry", "Inquiry", InquiryIcon], ["/habits", "Habits", Flame], ["/focus", "Focus", Target], ["/notifications", "Notifications", Bell]]],
         ] as [string, [string, string, typeof Sun, number?][]][]).map(([group, items]) => (
           <div key={group} className="flex flex-col gap-0.5">

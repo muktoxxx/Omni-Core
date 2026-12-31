@@ -9,6 +9,7 @@ import { cleanTemplateTopics, formatCost, STANDARD_TOPICS, TOPIC_LABELS, TOPIC_L
 import { contactOf, contactText, copyText, shareText, shareVcf } from "../lib/contact";
 import { openQuote, parseQuoteNos, QUOTE_NO_HINT } from "../lib/quotation";
 import { projectMatches, sortProjectMatches } from "../lib/projectSearch";
+import { DASHBOARD_FILTER_LABEL, filterDashboardProjects, visibleQuoteNos, type DashboardFilter } from "../lib/dashboardFilter";
 import { ageDays, currentArea, followUpLabel, heldCount, isFollowUpDue, isStale, nextWindowOpen, SNOOZE_OPTIONS, taskArea, visibleInWindow, workWindowOf, type WindowView } from "../lib/windows";
 import { dayLabel } from "../lib/format";
 import { haptic } from "../tg/telegram";
@@ -553,12 +554,46 @@ export function AreaToggle({ value, onChange, label }: { value: ProjectArea; onC
 const collapseKey = (a: ProjectArea) => `oc-projects-collapsed-${a}`;
 const loadCollapsed = (a: ProjectArea) => { try { return localStorage.getItem(collapseKey(a)) === "1"; } catch { return false; } };
 
-/** Work dashboard: totals + one tappable row per work project. Work area
- *  only — personal projects never appear here. */
-function WorkDashboardCard() {
+/** Quote chips with overflow collapse: first 3, then "+N more" / "Show
+ *  less", so a quote range never floods the row (v0.9.29). */
+function QuoteChips({ quoteNos, opening, onTap, labelFor, align = "end" }: {
+  quoteNos: string[];
+  opening: string | null;
+  onTap: (quoteNo: string) => void;
+  labelFor: (quoteNo: string) => string;
+  align?: "end" | "start";
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { shown, hidden } = visibleQuoteNos(quoteNos, expanded);
+  return (
+    <span className={`flex flex-wrap gap-1.5 ${align === "end" ? "justify-end" : ""}`}>
+      {shown.map((qn) => (
+        <button key={qn} type="button" disabled={opening !== null} onClick={() => onTap(qn)}
+          aria-label={labelFor(qn)}
+          className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
+          style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
+          <span>{opening === qn ? "Opening…" : qn}</span>
+          <ExternalLink size={12} className="flex-none" aria-hidden />
+        </button>
+      ))}
+      {(hidden > 0 || expanded) && quoteNos.length > 3 && (
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}
+          className="rounded-full px-2.5 py-1.5 text-[12.5px] font-semibold" style={chipStyle}>
+          {expanded ? "Show less" : `+${hidden} more`}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Work dashboard on its OWN screen (v0.9.29) — not a panel inside
+ *  Projects. The summary numbers are controls: tapping one filters the
+ *  project list below to that state; tapping it again (or All) clears. */
+export function WorkDashboardScreen() {
   const navigate = useNavigate();
   const to = useTo();
   const toast = useToast();
+  const [filter, setFilter] = useState<DashboardFilter>("all");
   const [openingQuote, setOpeningQuote] = useState<string | null>(null);
   const tapQuote = async (slug: string, quoteNo: string) => {
     if (openingQuote) return;
@@ -567,12 +602,20 @@ function WorkDashboardCard() {
   };
   const q = useQuery({ queryKey: ["work-dashboard"], queryFn: api.workDashboard, staleTime: 60_000 });
   const d = q.data;
-  const stat = (label: string, value: string | number, danger = false) => (
-    <span className="flex flex-col">
-      <strong className="text-[17px] leading-tight" style={danger ? { color: "var(--tg-danger)" } : undefined}>{value}</strong>
-      <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]" style={hint}>{label}</span>
-    </span>
-  );
+  const shown = d ? filterDashboardProjects(d.projects, filter) : [];
+  const stat = (key: DashboardFilter, value: string | number, danger = false) => {
+    const active = filter === key;
+    return (
+      <button key={key} type="button" aria-pressed={active}
+        aria-label={`Show projects: ${DASHBOARD_FILTER_LABEL[key]}`}
+        onClick={() => setFilter(active ? "all" : key)}
+        className="flex flex-col rounded-[14px] px-3 py-2 text-left"
+        style={active ? { background: "var(--tg-accent)", color: "var(--tg-accent-fg)" } : { background: "var(--tg-secondary)" }}>
+        <strong className="text-[17px] leading-tight" style={!active && danger ? { color: "var(--tg-danger)" } : undefined}>{value}</strong>
+        <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]" style={active ? undefined : hint}>{DASHBOARD_FILTER_LABEL[key]}</span>
+      </button>
+    );
+  };
   const badge = (text: string, danger = false) => (
     <span key={text} className="rounded-full px-2 py-0.5 text-[11.5px] font-bold"
       style={danger ? { background: "var(--tg-block-bg)", color: "var(--tg-danger)" } : { background: "var(--tg-note-bg)", color: "var(--tg-note-fg)" }}>
@@ -580,12 +623,10 @@ function WorkDashboardCard() {
     </span>
   );
   return (
-    <section aria-label="Work dashboard" className="flex flex-col gap-2 px-4">
-      <div className="flex items-center gap-2 px-1">
-        <Briefcase size={17} style={{ color: "var(--tg-accent)" }} aria-hidden />
-        <span className="font-display text-[17px] font-extrabold">Work dashboard</span>
-        {d && <span className="text-[13px]" style={hint}>{d.totals.projects} project{d.totals.projects === 1 ? "" : "s"}</span>}
-      </div>
+    <div className="flex flex-col gap-4 pb-6 pt-2">
+      <PageTitle icon={<Briefcase size={26} style={{ color: "var(--tg-accent)" }} aria-hidden />} title="Work dashboard"
+        sub={d ? `${d.totals.projects} work project${d.totals.projects === 1 ? "" : "s"}. Tap a number to filter the list.` : "Tap a number to filter the list."} />
+      <section aria-label="Work dashboard" className="flex flex-col gap-2 px-4">
       <Card>
         {!d ? (
           <p className="m-0 px-4 py-3.5 text-[14px]" style={hint}>
@@ -593,28 +634,38 @@ function WorkDashboardCard() {
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap gap-x-5 gap-y-2 px-4 py-3.5">
-              {stat("Remaining", d.totals.open)}
-              {stat("Waiting", d.totals.waiting)}
-              {stat("Blocked", d.totals.blocked, d.totals.blocked > 0)}
-              {stat("Stale", d.totals.stale, d.totals.stale > 0)}
-              {stat("Overdue", d.totals.overdue, d.totals.overdue > 0)}
-              {stat("Follow-ups due", d.totals.followupsDue, d.totals.followupsDue > 0)}
-              {stat("Cost total", formatCost(d.totals.costTotal) ?? "0")}
+            <div className="flex flex-wrap gap-2 px-4 py-3.5" role="group" aria-label="Filter projects by state">
+              {stat("remaining", d.totals.open)}
+              {stat("waiting", d.totals.waiting)}
+              {stat("blocked", d.totals.blocked, d.totals.blocked > 0)}
+              {stat("stale", d.totals.stale, d.totals.stale > 0)}
+              {stat("overdue", d.totals.overdue, d.totals.overdue > 0)}
+              {stat("followups", d.totals.followupsDue, d.totals.followupsDue > 0)}
+              {stat("cost", formatCost(d.totals.costTotal) ?? "0")}
             </div>
             {(d.totals.waitingClient > 0 || d.totals.waitingMaterial > 0) && (
               <p className="m-0 px-4 pb-2 text-[13px]" style={hint}>
                 Waiting: {d.totals.waitingClient} on client · {d.totals.waitingMaterial} on material
               </p>
             )}
+            <p className="m-0 px-4 pb-2 text-[13px]" style={hint} role="status">
+              {filter === "all"
+                ? `Showing all ${shown.length} work project${shown.length === 1 ? "" : "s"}.`
+                : <>Showing {shown.length} project{shown.length === 1 ? "" : "s"} — {DASHBOARD_FILTER_LABEL[filter]}.{" "}
+                    <button type="button" className="font-semibold underline" onClick={() => setFilter("all")}>Show all</button></>}
+            </p>
             {d.projects.length === 0 && (
               <p className="m-0 px-4 pb-3.5 text-[14px]" style={hint}>No work projects yet — they will show here with waiting, stale, overdue and cost totals.</p>
             )}
-            {d.projects.map((proj) => {
+            {d.projects.length > 0 && shown.length === 0 && (
+              <p className="m-0 px-4 pb-3.5 text-[14px]" style={hint}>No projects are {DASHBOARD_FILTER_LABEL[filter].toLowerCase()} right now. Tap the number again to show all.</p>
+            )}
+            {shown.map((proj) => {
               const labelLine = TOPIC_LABELS
                 .filter((l) => proj.labels[l.value] > 0)
                 .map((l) => `${TOPIC_LABEL_WORD[l.value]} ${proj.labels[l.value]}`)
                 .join(" · ");
+              const quoteNos = proj.quoteNos ?? parseQuoteNos(proj.quoteNo);
               return (
               <div key={proj.slug} className="flex w-full items-center gap-2 px-4 py-3">
               <button type="button" onClick={() => navigate(to(`/project/${encodeURIComponent(proj.slug)}`))}
@@ -642,18 +693,11 @@ function WorkDashboardCard() {
                   )}
                 </span>
               </button>
-              {(proj.quoteNos ?? parseQuoteNos(proj.quoteNo)).length > 0 && (
-                <span className="flex max-w-[46%] flex-none flex-wrap justify-end gap-1">
-                  {(proj.quoteNos ?? parseQuoteNos(proj.quoteNo)).map((qn) => (
-                    <button key={qn} type="button" disabled={openingQuote !== null}
-                      aria-label={`Open quote ${qn} for ${proj.title}`}
-                      onClick={() => void tapQuote(proj.slug, qn)}
-                      className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12.5px] font-semibold disabled:opacity-50"
-                      style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
-                      <span>{openingQuote === `${proj.slug}:${qn}` ? "Opening…" : qn}</span>
-                      <ExternalLink size={12} className="flex-none" aria-hidden />
-                    </button>
-                  ))}
+              {quoteNos.length > 0 && (
+                <span className="max-w-[46%] flex-none">
+                  <QuoteChips quoteNos={quoteNos} labelFor={(qn) => `Open quote ${qn} for ${proj.title}`}
+                    opening={openingQuote?.startsWith(`${proj.slug}:`) ? openingQuote.slice(proj.slug.length + 1) : null}
+                    onTap={(qn) => void tapQuote(proj.slug, qn)} />
                 </span>
               )}
               <ChevronRight size={16} className="flex-none" style={hint} aria-hidden />
@@ -663,7 +707,8 @@ function WorkDashboardCard() {
           </>
         )}
       </Card>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -739,7 +784,6 @@ export function ProjectsScreen() {
           </p>
         )}
       </div>
-      {!searching && <WorkDashboardCard />}
       <div className="flex flex-col gap-5 px-4">
         {(["work", "personal"] as ProjectArea[]).map((area) => {
           const items = sortProjectMatches((q.data ?? []).filter((x) => (x.area ?? "work") === area && projectMatches(x, projectSearch)), projectSearch);
@@ -816,8 +860,8 @@ export function ProjectScreen() {
           Ideas → Visit reports. Project info (work/location/people) stays
           below those five. Nothing is deleted by ticking: a done topic
           moves to Done with its date, unticking moves it back. */}
-      <ProjectSummary p={p} />
-      <Group title={`Remaining ${p.openTasks.length + (p.inquiries?.length ?? 0)}`} help="Open topics and tasks for this project. Tick one done and it moves to Done below with its date — ticking deletes nothing. Drag the grip handle to put tasks in the order you want to finish them.">
+      <ProjectSummary p={p} onShowDone={() => setShowDone(true)} />
+      <div id="project-remaining"><Group title={`Remaining ${p.openTasks.length + (p.inquiries?.length ?? 0)}`} help="Open topics and tasks for this project. Tick one done and it moves to Done below with its date — ticking deletes nothing. Drag the grip handle to put tasks in the order you want to finish them.">
         {p.openTasks.length > 0 || p.inquiries?.length ? (
           <Card>
             {p.openTasks.length > 0 && <DraggableList items={p.openTasks} onSave={(order) => api.reorderProject(p.slug, order)} renderItem={(t) => <TaskRow t={t} chevron inProject />} />}
@@ -831,9 +875,9 @@ export function ProjectScreen() {
         ) : (
           <Card><p className="m-0 px-4 py-3.5 text-[14.5px]" style={hint}>{p.total ? "All done here. Add the next thing when it comes up." : "No tasks yet. Add the first one with the button below."}</p></Card>
         )}
-      </Group>
-      <UpdatesSection slug={p.slug} />
-      <section className="flex flex-col gap-2 px-4" aria-label="Done">
+      </Group></div>
+      <div id="project-updates"><UpdatesSection slug={p.slug} /></div>
+      <section id="project-done" className="flex flex-col gap-2 px-4" aria-label="Done">
         <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
           className="flex items-center gap-2 px-1 text-left">
           <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Done {p.doneTasks.length}</span>
@@ -898,7 +942,7 @@ const shortDate = (iso: string | null | undefined) => iso
  *  update, follow-up), stale highlight, last activity, next follow-up,
  *  people/location shortcuts, share, and follow-up controls per topic and
  *  for the whole project. */
-function ProjectSummary({ p }: { p: ProjectDetail }) {
+function ProjectSummary({ p, onShowDone }: { p: ProjectDetail; onShowDone: () => void }) {
   const toast = useToast();
   const navigate = useNavigate();
   const to = useTo();
@@ -957,14 +1001,24 @@ function ProjectSummary({ p }: { p: ProjectDetail }) {
     <Group title="Summary" help="The whole project on one card: counts, each open topic with its last update and follow-up, and anything stale (no update in 7+ days). Share sends this as plain text.">
       <Card>
         <div className="flex flex-col gap-2.5 px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px]">
-            <span><strong>{topics.length}</strong> Remaining</span>
-            <span><strong>{p.doneTasks.length}</strong> Done</span>
-            <span><strong>{p.inquiries?.length ?? 0}</strong> Inquiries</span>
-            <span><strong>{updates.length}</strong> Updates</span>
-            {costTotal > 0 && <span><strong>{formatCost(costTotal)}</strong> Cost</span>}
-            {isFollowUpDue(p.followUp, now) && <span className="rounded-full px-2 py-0.5 text-[11.5px] font-bold" style={{ background: "var(--tg-block-bg)", color: "var(--tg-danger)" }}>Project follow-up due</span>}
+          <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>At a glance — tap a number to jump there</span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Project counts">
+            {([
+              [`${topics.length}`, "Remaining", () => { setLabelFilter("all"); scrollTo("project-remaining"); }],
+              [`${p.doneTasks.length}`, "Done", () => { onShowDone(); scrollTo("project-done"); }],
+              [`${p.inquiries?.length ?? 0}`, "Inquiries", () => scrollTo("project-remaining")],
+              [`${updates.length}`, "Updates", () => scrollTo("project-updates")],
+              ...(costTotal > 0 ? [[formatCost(costTotal) ?? "0", "Cost", () => setLabelFilter("all")] as [string, string, () => void]] : []),
+            ] as [string, string, () => void][]).map(([value, label, go]) => (
+              <button key={label} type="button" onClick={go} aria-label={`Go to ${label.toLowerCase()}`}
+                className="flex flex-col rounded-[14px] px-3 py-2 text-left" style={{ background: "var(--tg-secondary)" }}>
+                <strong className="text-[17px] leading-tight">{value}</strong>
+                <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em]" style={hint}>{label}</span>
+              </button>
+            ))}
+            {isFollowUpDue(p.followUp, now) && <span className="self-center rounded-full px-2 py-0.5 text-[11.5px] font-bold" style={{ background: "var(--tg-block-bg)", color: "var(--tg-danger)" }}>Project follow-up due</span>}
           </div>
+          <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Filter topics by status</span>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter topics by status label">
             {(["all", ...TOPIC_LABELS.map((l) => l.value)] as (TopicLabel | "all")[]).map((value) => {
               const count = value === "all" ? topics.length : labelCounts[value];
@@ -982,6 +1036,7 @@ function ProjectSummary({ p }: { p: ProjectDetail }) {
             {lastActivity ? `Last activity ${shortDate(lastActivity)}` : "No activity yet"}
             {nextFollow?.nextAt ? ` · next follow-up ${shortDate(nextFollow.nextAt)}${isFollowUpDue(nextFollow, now) ? " (due)" : ""}` : ""}
           </span>
+          <span className="text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Actions</span>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className={chipBtn} style={chipStyle} onClick={() => scrollTo("project-people")}>
               <Users size={13} className="mr-1 inline" aria-hidden />People{people.length ? ` (${people.length})` : ""}
@@ -1006,7 +1061,7 @@ function ProjectSummary({ p }: { p: ProjectDetail }) {
             </button>
           </div>
           <div className="rounded-[14px] px-3 py-2.5" style={{ background: "var(--tg-secondary)" }}>
-            <span className="mb-1 block text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Project follow-up</span>
+            <span className="mb-1 block text-[12px] font-semibold uppercase tracking-[0.08em]" style={hint}>Edit — project follow-up</span>
             <FollowUpControls followUp={p.followUp}
               onSet={(body) => run(() => api.setProjectFollowUp(p.slug, body), "Project follow-up set")}
               onClear={() => run(() => api.clearProjectFollowUp(p.slug), "Project follow-up cleared")}
@@ -1117,17 +1172,10 @@ function WorkInfoSection({ slug, initial }: { slug: string; initial?: ProjectWor
         {info?.quoteNo ? (
           <div className="flex items-start gap-3 px-4 py-3">
             <span className="w-24 flex-none pt-1.5 text-[13px] font-semibold" style={hint}>Quote No</span>
-            <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            <span className="min-w-0 flex-1">
               {(info.quoteNos ?? parseQuoteNos(info.quoteNo)).length
-                ? (info.quoteNos ?? parseQuoteNos(info.quoteNo)).map((qn) => (
-                  <button key={qn} type="button" disabled={openingQuote !== null} onClick={() => void tapQuote(qn)}
-                    aria-label={`Open quote ${qn}`}
-                    className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[14.5px] font-semibold disabled:opacity-50"
-                    style={{ background: "var(--tg-accent-soft)", color: "var(--tg-link)" }}>
-                    <span>{openingQuote === qn ? "Opening…" : qn}</span>
-                    <ExternalLink size={13} className="flex-none" aria-hidden />
-                  </button>
-                ))
+                ? <QuoteChips quoteNos={info.quoteNos ?? parseQuoteNos(info.quoteNo)} align="start"
+                    opening={openingQuote} onTap={(qn) => void tapQuote(qn)} labelFor={(qn) => `Open quote ${qn}`} />
                 : <span className="text-[15px] font-semibold" style={{ color: "var(--tg-danger)" }}>{info.quoteNo} — not recognised, edit it</span>}
             </span>
           </div>
@@ -1784,6 +1832,7 @@ export function NewProjectSheet({ onClose, initialArea = "work" }: { onClose: ()
  * in one and lost in the other. */
 export const MORE_GROUPS: [string, [string, string, string, typeof Sun][]][] = [
   ["Check & daily", [
+    ["/dashboard", "Work dashboard", "Work projects by waiting, blocked, stale, overdue and cost", Briefcase],
     ["/inquiry", "Inquiry", "Things to check or ask later, grouped by project", HelpCircle],
     ["/habits", "Habits", "Daily streaks and prayer times", Flame],
     ["/focus", "Focus", "Today's top 3 and a focus timer", Target],

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.29] — 2026-12-31 · Work dashboard gets its own screen
+- **Work dashboard:** now its own screen (Projects tab → Work
+  dashboard), not a panel inside Projects. Its numbers are buttons —
+  tap Waiting, Blocked, Stale, Overdue, Follow-ups due or Cost total
+  and the list below filters to those projects; tap again to show all.
+- **Project summary:** the Remaining / Done / Inquiries / Updates
+  numbers are tappable and jump to that section, and summary counts,
+  status filters, actions and follow-up editing are labelled apart.
+- **Quote chips:** long quote lists collapse to three chips with a
+  "+N more" toggle, on the dashboard and in Project info.
+
 ## [0.9.28] — 2026-12-31 · Multiple quote numbers per project
 - **Quote No lists and ranges:** a project can carry several quotes —
   write them as a list (AJ-57276, AJ-57277) or a range
