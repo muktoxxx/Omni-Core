@@ -10,14 +10,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fastify/compress": "^8.3.1",
+    "@fastify/compress": "^9.4.3",
     "@fastify/cors": "^11.4.1",
     "@fastify/static": "^11.0.0",
-    "bullmq": "^6.7.4",
+    "bullmq": "^6.9.4",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.9",
-    "grammy": "^1.46.0",
+    "grammy": "^1.48.1",
     "ioredis": "^6.0.0",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
