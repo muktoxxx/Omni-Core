@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
@@ -14,7 +14,7 @@ RUN npx tsc -b && npm run build -w @omnicore/web
 ARG TARGETARCH
 RUN rm -rf node_modules && npm ci --omit=dev --cpu=$TARGETARCH --os=linux --ignore-scripts --no-audit --no-fund
 
-FROM node:24-trixie-slim
+FROM node:26-trixie-slim
 # Filled in by scripts/update.sh and the GitHub release workflow; shown in /health and the app.
 ARG GIT_SHA=unknown
 ARG BUILT_AT=
